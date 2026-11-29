@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
   private String messageOwner;
   private String messagePeer;
   private ValueCallback<Uri[]> files;
-  private PermissionRequest cameraRequest;
+  private PermissionRequest mediaRequest;
   private GeolocationPermissions.Callback locationRequest;
   private String locationOrigin;
   private boolean destroyed;
@@ -231,26 +231,35 @@ public final class MainActivity extends Activity {
 
           @Override
           public void onPermissionRequest(PermissionRequest request) {
-            boolean cameraOnly =
-                request.getResources().length == 1
-                    && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0]);
-            if (!isOwnOrigin(request.getOrigin()) || !cameraOnly) {
+            String[] resources = request.getResources();
+            boolean video =
+                resources.length == 1
+                    && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0]);
+            boolean audio =
+                resources.length == 1
+                    && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]);
+            if (!isOwnOrigin(request.getOrigin()) || (!video && !audio)) {
               request.deny();
               return;
             }
-            if (checkSelfPermission(Manifest.permission.CAMERA)
-                == PackageManager.PERMISSION_GRANTED)
-              request.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            String permission =
+                video ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+            if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+              request.grant(resources);
             else {
-              if (cameraRequest != null) cameraRequest.deny();
-              cameraRequest = request;
-              requestPermissions(new String[] {Manifest.permission.CAMERA}, 11);
+              // Keep the permission result tied to the request which opened it.
+              if (mediaRequest != null) {
+                request.deny();
+                return;
+              }
+              mediaRequest = request;
+              requestPermissions(new String[] {permission}, 11);
             }
           }
 
           @Override
           public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (cameraRequest == request) cameraRequest = null;
+            if (mediaRequest == request) mediaRequest = null;
           }
         });
     showContent(browser);
@@ -333,11 +342,17 @@ public final class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(code, permissions, results);
-    if (code == 11 && cameraRequest != null) {
-      if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
-        cameraRequest.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-      else cameraRequest.deny();
-      cameraRequest = null;
+    if (code == 11 && mediaRequest != null) {
+      String permission =
+          PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(mediaRequest.getResources()[0])
+              ? Manifest.permission.CAMERA
+              : Manifest.permission.RECORD_AUDIO;
+      if (results.length > 0
+          && results[0] == PackageManager.PERMISSION_GRANTED
+          && checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+          && isOwnOrigin(mediaRequest.getOrigin())) mediaRequest.grant(mediaRequest.getResources());
+      else mediaRequest.deny();
+      mediaRequest = null;
     }
     if (code == 12) finishLocationRequest(hasLocationPermission());
   }
@@ -400,7 +415,7 @@ public final class MainActivity extends Activity {
     destroyed = true;
     finishLocationRequest(false);
     handler.removeCallbacksAndMessages(null);
-    if (cameraRequest != null) cameraRequest.deny();
+    if (mediaRequest != null) mediaRequest.deny();
     if (files != null) files.onReceiveValue(null);
     if (browser != null) browser.destroy();
     super.onDestroy();

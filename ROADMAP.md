@@ -24,7 +24,7 @@ Acceptance: migrate a test identity and supported history into ciXnet, retain it
 
 - Establish a client/version matrix for Sideband, NomadNet, Columba, MeshChat and MeshChatX. Keep discontinued clients as migration and interoperability targets.
 - Test text, titles, Unicode, appearance, files, images, stamps, delivery proofs and duplicate delivery in both directions.
-- Add received audio playback, then voice recording using standard LXMF audio fields and compatible codecs.
+- Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Codec2 playback remains open.
 - Show unsupported content clearly and preserve it for export. Do not silently discard unknown fields.
 - Add quoted replies and reactions only after checking field conventions used by other clients.
 

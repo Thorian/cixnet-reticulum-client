@@ -55,7 +55,10 @@ class DatabaseMigrationTests(unittest.TestCase):
                 peer,
                 f"Hello {index}",
                 "A title",
-                fields={LXMF.FIELD_FILE_ATTACHMENTS: [["note.txt", b"binary\x00file"]]},
+                fields={
+                    LXMF.FIELD_FILE_ATTACHMENTS: [["note.txt", b"binary\x00file"]],
+                    LXMF.FIELD_AUDIO: [3, b"codec2 voice"],
+                },
                 desired_method=LXMF.LXMessage.DIRECT,
             )
             message.timestamp = 1234 + index
@@ -96,6 +99,10 @@ class DatabaseMigrationTests(unittest.TestCase):
             )
             self.assertEqual(
                 base64.b64decode(row["attachments"][0]["data"]), b"binary\x00file"
+            )
+            self.assertEqual(row["attachments"][1]["audio"], 3)
+            self.assertEqual(
+                base64.b64decode(row["attachments"][1]["data"]), b"codec2 voice"
             )
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
         with self.assertRaisesRegex(ValueError, "selected identity"):

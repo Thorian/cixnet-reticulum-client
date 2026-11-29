@@ -129,6 +129,23 @@ def _sideband(db, owner):
             if not isinstance(extra, bytes):
                 raise ValueError("Invalid Sideband message extras")
             metadata["extras"] = base64.b64encode(extra).decode("ascii")
+        audio = fields.get(LXMF.FIELD_AUDIO)
+        if audio is not None:
+            if (
+                not isinstance(audio, (list, tuple))
+                or len(audio) != 2
+                or type(audio[0]) is not int
+                or not isinstance(audio[1], bytes)
+            ):
+                raise ValueError("Invalid Sideband audio")
+            files.append(
+                dict(
+                    name="voice.opus" if audio[0] == 16 else "voice.audio",
+                    data=base64.b64encode(audio[1]).decode("ascii"),
+                    image=False,
+                    audio=audio[0],
+                )
+            )
         messages.append(
             dict(
                 id=ident.hex(),

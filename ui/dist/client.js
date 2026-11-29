@@ -12773,6 +12773,275 @@
     }[status] || { mark: "", tone: "pending", label: status || "" };
   }
 
+  // ui/opus-audio.js
+  function oggCRC(bytes) {
+    let crc = 0;
+    for (const byte of bytes) {
+      crc ^= byte << 24;
+      for (let bit = 0; bit < 8; bit++)
+        crc = crc << 1 ^ (crc & 2147483648 ? 79764919 : 0);
+    }
+    return crc >>> 0;
+  }
+  function opusOgg(header, packets, samples, serial = crypto.getRandomValues(new Uint32Array(1))[0]) {
+    if (new TextDecoder().decode(header.slice(0, 8)) !== "OpusHead" || header.length < 19 || !packets.length)
+      throw new Error("The browser did not produce Opus audio.");
+    const preSkip = new DataView(header.buffer, header.byteOffset).getUint16(
+      10,
+      true
+    );
+    const tags = new Uint8Array(22);
+    tags.set(new TextEncoder().encode("OpusTags"));
+    new DataView(tags.buffer).setUint32(8, 6, true);
+    tags.set(new TextEncoder().encode("ciXnet"), 12);
+    let sequence = 0;
+    function page(packet, flags, granule) {
+      const segments = Math.floor(packet.length / 255) + 1;
+      if (segments > 255) throw new Error("Audio packet is too large.");
+      const bytes = new Uint8Array(27 + segments + packet.length);
+      bytes.set(new TextEncoder().encode("OggS"));
+      bytes[5] = flags;
+      const view = new DataView(bytes.buffer);
+      view.setBigUint64(6, BigInt(granule), true);
+      view.setUint32(14, serial, true);
+      view.setUint32(18, sequence++, true);
+      bytes[26] = segments;
+      bytes.fill(255, 27, 27 + segments - 1);
+      bytes[26 + segments] = packet.length % 255;
+      bytes.set(packet, 27 + segments);
+      view.setUint32(22, oggCRC(bytes), true);
+      return bytes;
+    }
+    const pages = [page(header, 2, 0), page(tags, 0, 0)];
+    let elapsed = 0;
+    for (let index = 0; index < packets.length; index++) {
+      const packet = packets[index];
+      elapsed += packet.samples;
+      const last = index === packets.length - 1;
+      if (last && elapsed < samples + preSkip)
+        throw new Error("Audio encoding ended early.");
+      pages.push(
+        page(packet.bytes, last ? 4 : 0, last ? samples + preSkip : elapsed)
+      );
+    }
+    return new Blob(pages, { type: "audio/ogg" });
+  }
+  async function recordingToOgg(blob) {
+    const prefix = new Uint8Array(await blob.slice(0, 256).arrayBuffer());
+    if (new TextDecoder().decode(prefix.slice(0, 4)) === "OggS" && new TextDecoder().decode(prefix).includes("OpusHead"))
+      return blob;
+    if (!globalThis.AudioEncoder || !globalThis.AudioData)
+      throw new Error(
+        "Voice recording needs a browser with Opus encoding support."
+      );
+    const context = new AudioContext();
+    let decoded;
+    try {
+      decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    } finally {
+      await context.close();
+    }
+    const frames = Math.ceil(decoded.duration * 48e3);
+    if (!frames || frames > 61 * 48e3)
+      throw new Error("Record between a moment and 60 seconds.");
+    const offline = new OfflineAudioContext(1, frames, 48e3);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    const pcm = (await offline.startRendering()).getChannelData(0);
+    const config = {
+      codec: "opus",
+      sampleRate: 48e3,
+      numberOfChannels: 1,
+      bitrate: 16e3,
+      opus: { format: "opus", frameDuration: 2e4 }
+    };
+    if (!(await AudioEncoder.isConfigSupported(config)).supported)
+      throw new Error("This browser cannot encode Opus voice notes.");
+    let header, failure;
+    const packets = [];
+    const encoder = new AudioEncoder({
+      output(chunk, metadata) {
+        if (metadata?.decoderConfig?.description)
+          header = new Uint8Array(metadata.decoderConfig.description).slice();
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        packets.push({
+          bytes,
+          samples: Math.round((chunk.duration || 2e4) * 48e3 / 1e6)
+        });
+      },
+      error(error) {
+        failure = error;
+      }
+    });
+    try {
+      encoder.configure(config);
+      for (let offset = 0; offset < pcm.length; offset += 960) {
+        const frame = new Float32Array(960);
+        frame.set(pcm.subarray(offset, offset + 960));
+        const data = new AudioData({
+          format: "f32",
+          sampleRate: 48e3,
+          numberOfFrames: 960,
+          numberOfChannels: 1,
+          timestamp: Math.round(offset * 1e6 / 48e3),
+          data: frame
+        });
+        try {
+          encoder.encode(data);
+        } finally {
+          data.close();
+        }
+        if (encoder.encodeQueueSize > 20) await encoder.flush();
+      }
+      await encoder.flush();
+      if (failure) throw failure;
+      if (!header) throw new Error("The browser omitted the Opus header.");
+      return opusOgg(header, packets, pcm.length);
+    } finally {
+      if (encoder.state !== "closed") encoder.close();
+    }
+  }
+
+  // ui/audio-ui.js
+  var activeDialog2;
+  function stopVoiceCapture() {
+    activeDialog2?.close();
+  }
+  function openVoiceRecorder(onRecording) {
+    stopVoiceCapture();
+    const dialog = document.createElement("dialog");
+    activeDialog2 = dialog;
+    dialog.className = "camera-dialog";
+    dialog.innerHTML = `<div class="dialog-top"><h2>Voice message</h2><button type="button" aria-label="Close recorder">\xD7</button></div>
+    <p role="status">Record up to 60 seconds, then listen before attaching.</p>
+    <audio controls hidden aria-label="Recording preview"></audio>
+    <div class="camera-actions"><button type="button" class="primary record-start">Record</button><button type="button" class="record-stop" hidden>Stop</button><button type="button" class="primary record-use" hidden>Attach recording</button></div>`;
+    const status = dialog.querySelector("[role=status]");
+    const start2 = dialog.querySelector(".record-start");
+    const stop = dialog.querySelector(".record-stop");
+    const use = dialog.querySelector(".record-use");
+    const player = dialog.querySelector("audio");
+    let stream2, recorder, timer3, limit, previewURL, recording, closed = false;
+    function releaseMicrophone() {
+      clearInterval(timer3);
+      clearTimeout(limit);
+      stream2?.getTracks().forEach((track) => track.stop());
+      stream2 = null;
+    }
+    function finish() {
+      if (recorder?.state === "recording") recorder.stop();
+      releaseMicrophone();
+      stop.hidden = true;
+    }
+    const onHidden = () => {
+      if (document.hidden) finish();
+    };
+    dialog.querySelector('[aria-label="Close recorder"]').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      closed = true;
+      finish();
+      player.pause();
+      player.removeAttribute("src");
+      if (previewURL) URL.revokeObjectURL(previewURL);
+      document.removeEventListener("visibilitychange", onHidden);
+      if (activeDialog2 === dialog) activeDialog2 = null;
+      dialog.remove();
+    };
+    start2.onclick = async () => {
+      start2.disabled = true;
+      use.hidden = true;
+      recording = null;
+      player.pause();
+      player.hidden = true;
+      if (previewURL) {
+        URL.revokeObjectURL(previewURL);
+        previewURL = null;
+      }
+      try {
+        if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder)
+          throw new Error("Microphone recording is unavailable in this browser.");
+        const mimeType = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find(
+          (type) => MediaRecorder.isTypeSupported(type)
+        );
+        if (!mimeType || !mimeType.startsWith("audio/ogg") && !globalThis.AudioEncoder)
+          throw new Error("This browser cannot record LXMF Opus voice notes.");
+        status.textContent = "Waiting for microphone permission\u2026";
+        stream2 = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true },
+          video: false
+        });
+        if (closed || document.hidden) {
+          releaseMicrophone();
+          if (!closed) {
+            start2.disabled = false;
+            status.textContent = "Return to the app and tap Record to start.";
+          }
+          return;
+        }
+        const parts = [];
+        recorder = new MediaRecorder(stream2, {
+          mimeType,
+          audioBitsPerSecond: 16e3
+        });
+        recorder.ondataavailable = (event) => {
+          if (event.data.size) parts.push(event.data);
+        };
+        recorder.onstop = async () => {
+          releaseMicrophone();
+          if (closed) return;
+          status.textContent = "Preparing recording\u2026";
+          try {
+            const blob = await recordingToOgg(
+              new Blob(parts, { type: mimeType })
+            );
+            if (closed) return;
+            recording = new File([blob], "voice.opus", { type: "audio/ogg" });
+            previewURL = URL.createObjectURL(blob);
+            player.src = previewURL;
+            player.hidden = false;
+            use.hidden = false;
+            status.textContent = "Listen, then attach or record again.";
+          } catch (error) {
+            if (!closed) status.textContent = error.message;
+          } finally {
+            start2.disabled = false;
+            start2.textContent = "Record again";
+          }
+        };
+        recorder.onerror = () => {
+          finish();
+          status.textContent = "Recording failed. Please try again.";
+        };
+        const began = Date.now();
+        status.textContent = "Recording \xB7 0s / 60s";
+        timer3 = setInterval(() => {
+          status.textContent = `Recording \xB7 ${Math.floor((Date.now() - began) / 1e3)}s / 60s`;
+        }, 250);
+        limit = setTimeout(finish, 6e4);
+        stop.hidden = false;
+        recorder.start();
+      } catch (error) {
+        releaseMicrophone();
+        start2.disabled = false;
+        status.textContent = error.message;
+      }
+    };
+    stop.onclick = finish;
+    use.onclick = () => {
+      if (recording) {
+        const file = recording;
+        dialog.close();
+        onRecording(file);
+      }
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   // ui/camera-ui.js
   function stopCamera(stream2) {
     stream2?.getTracks().forEach((track) => track.stop());
@@ -12935,11 +13204,16 @@
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES)
       throw new Error("Attachments must total at most 8 MiB per message.");
   }
-  function encodeFile(file, image) {
+  function encodeFile(file, image, audio) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-      reader.onload = () => resolve({ name: file.name, data: reader.result.split(",")[1], image });
+      reader.onload = () => resolve({
+        name: file.name,
+        data: reader.result.split(",")[1],
+        image,
+        ...audio != null ? { audio } : {}
+      });
       reader.readAsDataURL(file);
     });
   }
@@ -12954,7 +13228,14 @@
     return response.blob();
   }
   var previewURLs = [];
+  var audioPlayers = [];
   function clearAttachmentPreviews() {
+    audioPlayers.forEach((player) => {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    });
+    audioPlayers = [];
     previewURLs.forEach((url) => URL.revokeObjectURL(url));
     previewURLs = [];
   }
@@ -13002,6 +13283,36 @@
       preview.textContent = "Show image";
       preview.onclick = () => load(preview, true);
       row.append(preview);
+    }
+    if (item.audio === 16) {
+      const play = document.createElement("button");
+      play.type = "button";
+      play.textContent = "Load voice message";
+      play.onclick = async () => {
+        play.disabled = true;
+        try {
+          const blob = await fetchAttachment(owner, message, item.position);
+          if (!row.isConnected) return;
+          const player = document.createElement("audio");
+          player.controls = true;
+          player.preload = "metadata";
+          player.setAttribute("aria-label", "Voice message");
+          const url = URL.createObjectURL(blob);
+          previewURLs.push(url);
+          audioPlayers.push(player);
+          player.src = url;
+          row.append(player);
+          play.remove();
+        } catch (failure) {
+          error.textContent = failure.message;
+          play.disabled = false;
+        }
+      };
+      row.append(play);
+    } else if (item.audio != null) {
+      const format = document.createElement("small");
+      format.textContent = `LXMF audio mode ${item.audio} \xB7 download to play in a compatible client`;
+      row.append(format);
     }
     row.append(error);
     return row;
@@ -13170,6 +13481,7 @@
       );
     }
     selectedFiles = [];
+    stopVoiceCapture();
     clearAttachmentPreviews();
     model.conversation = peer;
     model.draftPeer = peer;
@@ -13186,7 +13498,7 @@
       <div class="composer-actions"><div class="attachment-controls">
       <button type="button" id="attach-open" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu" title="Attach">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path transform="rotate(35 12 12)" d="M8 9v8a4 4 0 0 0 8 0V7a3 3 0 0 0-6 0v10a1 1 0 0 0 2 0V8"/></svg></button>
-      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><small>Up to 8 files \xB7 8 MiB total</small></div>
+      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><button type="button" id="record-audio">Voice message</button><small>Up to 8 files \xB7 8 MiB total</small></div>
       <input type="file" id="file-picker" multiple hidden><input type="file" id="image-picker" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       <input type="file" id="camera-picker" accept="image/*" capture="user" hidden>
       </div><button class="primary" id="send-message" aria-label="Send message" title="Send message"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button></div></div>
@@ -13215,6 +13527,28 @@
     $("attach-image").onclick = () => {
       closeAttachmentMenu();
       $("image-picker").click();
+    };
+    $("record-audio").onclick = () => {
+      closeAttachmentMenu();
+      const owner = model.active.id;
+      openVoiceRecorder((file) => {
+        if (model.active?.id !== owner || model.conversation !== peer) return;
+        try {
+          validateSelection([...selectedFiles.map((item) => item.file), file]);
+          if (selectedFiles.some((item) => item.audio != null))
+            throw new Error("Attach one voice recording per message.");
+          selectedFiles.push({
+            file,
+            original: file,
+            image: false,
+            audio: 16,
+            sizeChoice: "original"
+          });
+          renderSelectedFiles();
+        } catch (error) {
+          $("send-error").textContent = error.message;
+        }
+      });
     };
     const cameraOwner = model.active.id;
     const addPhoto = (file) => {
@@ -13353,7 +13687,7 @@
     const stillHere = () => model.active?.id === owner && model.conversation === peer && $("send-form") === composer;
     try {
       const attachments = await Promise.all(
-        files.map((item) => encodeFile(item.file, item.image))
+        files.map((item) => encodeFile(item.file, item.image, item.audio))
       );
       await api("messaging/send", { owner, peer, content, attachments });
       if (stillHere()) {
@@ -13487,6 +13821,7 @@
     searchState = { key: "", matches: [] };
     searchContext = null;
     selectedFiles = [];
+    stopVoiceCapture();
     clearAttachmentPreviews();
   }
 

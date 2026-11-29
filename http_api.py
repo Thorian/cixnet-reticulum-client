@@ -290,7 +290,13 @@ class Application:
             )
             kind = image_type(data) if image else None
             return IdentityDownload(
-                name, data, kind[1] if kind else "application/octet-stream"
+                name,
+                data,
+                kind[1]
+                if kind
+                else "audio/ogg"
+                if data.startswith(b"OggS") and b"OpusHead" in data[:256]
+                else "application/octet-stream",
             )
         if path == "/api/network/start":
             self.network.start(

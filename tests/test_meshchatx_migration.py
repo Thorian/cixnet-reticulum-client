@@ -47,7 +47,7 @@ class MeshChatXMigrationTests(unittest.TestCase):
             self.store.db.execute(
                 "SELECT data FROM attachments ORDER BY position"
             ).fetchall(),
-            [(b"hello",), (b"\x89PNG\r\n\x1a\n",)],
+            [(b"hello",), (b"\x89PNG\r\n\x1a\n",), (b"abc",)],
         )
         self.assertEqual(self.store.peer_names["ab" * 16], "Test friend")
         exported = json.loads(export_history(self.store, self.owner))

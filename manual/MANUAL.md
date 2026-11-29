@@ -245,6 +245,14 @@ The current limit is **eight attachments and 8 MiB total per message**. Attachme
 
 Disabling image display stops automatic preview loading in the interface. It does not remove the image bytes from an LXMF message already being received. Resumable transfers and per-byte progress are not available yet.
 
+### Voice messages (next version)
+
+Open a conversation, choose the paperclip and **Voice message**. Tap **Record**, allow microphone access, and tap **Stop** when finished. Recording stops after 60 seconds or when the app goes into the background. Listen to the preview, then choose **Attach recording**. Send it with the normal send arrow; recording does not send anything by itself.
+
+For a received Ogg/Opus voice note, choose **Load voice message** to fetch the audio, then use the playback controls. Loading is explicit so a slow radio link does not start a large transfer unexpectedly. Other LXMF audio modes remain downloadable, but ciXnet cannot play Codec2 yet.
+
+Voice notes use the standard LXMF audio field, with one recording per message. They are included in message archives and full profile backups. Browser recording requires microphone access and an Opus-capable browser; Chromium uses its audio encoder to convert recordings into Ogg/Opus.
+
 ## Messages when connections disappear
 
 Propagation servers act like mailboxes. A sender leaves a copy, and the recipient collects it later. A mailbox can be useful even if it is isolated and people only encounter it while passing through an area.

@@ -48,11 +48,21 @@ def validate(items):
         total += len(data)
         if total > MAX_BYTES:
             raise ValueError("Attachments must total at most 8 MiB per message")
+        mode = item.get("audio")
+        if mode is not None and (type(mode) is not int or not 0 <= mode <= 255):
+            raise ValueError("Invalid LXMF audio mode")
+        if mode == LXMF.AM_OPUS_OGG and not (
+            data.startswith(b"OggS") and b"OpusHead" in data[:256]
+        ):
+            raise ValueError("Voice recording must contain Ogg Opus audio")
+        if mode is not None and item.get("image"):
+            raise ValueError("An attachment cannot be both image and audio")
         result.append(
             {
                 "name": safe_name(item.get("name")),
                 "data": data,
                 "image": bool(item.get("image")) and image_type(data) is not None,
+                **({"audio": mode} if mode is not None else {}),
             }
         )
     return result
@@ -71,12 +81,14 @@ def from_upload(items):
 
 
 def to_fields(items):
-    """Translate validated attachments into standard LXMF file and image fields."""
+    """Translate validated attachments into standard LXMF content fields."""
     fields = {}
     files = []
     for item in items:
-        # LXMF has one dedicated image slot; further images travel as files.
-        if item["image"] and LXMF.FIELD_IMAGE not in fields:
+        # LXMF has one dedicated slot each for audio and images.
+        if item.get("audio") is not None and LXMF.FIELD_AUDIO not in fields:
+            fields[LXMF.FIELD_AUDIO] = [item["audio"], item["data"]]
+        elif item["image"] and LXMF.FIELD_IMAGE not in fields:
             fields[LXMF.FIELD_IMAGE] = [image_type(item["data"])[0], item["data"]]
         else:
             files.append([item["name"], item["data"]])
@@ -122,6 +134,27 @@ def from_fields(fields):
                 "image": kind is not None,
             },
         )
+    audio = fields.get(LXMF.FIELD_AUDIO)
+    if (
+        isinstance(audio, (list, tuple))
+        and len(audio) == 2
+        and type(audio[0]) is int
+        and 0 <= audio[0] <= 255
+        and isinstance(audio[1], bytes)
+    ):
+        mode, data = audio
+        valid_ogg = data.startswith(b"OggS") and b"OpusHead" in data[:256]
+        if mode != LXMF.AM_OPUS_OGG or valid_ogg:
+            extension = "opus" if mode == LXMF.AM_OPUS_OGG else f"lxmf-audio-{mode}"
+            items.insert(
+                0,
+                {
+                    "name": f"voice.{extension}",
+                    "data": data,
+                    "image": False,
+                    "audio": mode,
+                },
+            )
     try:
         return validate(items)
     except ValueError:

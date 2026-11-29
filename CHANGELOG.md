@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Receive and play standard LXMF Ogg/Opus voice messages.
+- Record, review and attach voice notes up to 60 seconds.
+- Preserve audio modes and bytes in profile backups and message imports.
+
 ## 0.1.6 — 29 November 2026
 
 - Add full profile backup and restore, including optional shared DNS and connection preferences.

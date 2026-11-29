@@ -56,7 +56,7 @@ export function validateSelection(files) {
 }
 
 /** Read an attachment into the bounded upload representation used by the API. */
-export function encodeFile(file, image) {
+export function encodeFile(file, image, audio) {
   return new Promise((resolve, reject) => {
     /** Bridge FileReader completion and failure into the upload promise. */
 
@@ -65,7 +65,12 @@ export function encodeFile(file, image) {
     reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
     /** Return the selected file's name, encoded bytes and image flag. */
     reader.onload = () =>
-      resolve({ name: file.name, data: reader.result.split(",")[1], image });
+      resolve({
+        name: file.name,
+        data: reader.result.split(",")[1],
+        image,
+        ...(audio != null ? { audio } : {}),
+      });
     reader.readAsDataURL(file);
   });
 }
@@ -83,8 +88,15 @@ async function fetchAttachment(owner, message, position) {
 }
 
 let previewURLs = [];
+let audioPlayers = [];
 /** Release object URLs retained by the previous conversation's previews. */
 export function clearAttachmentPreviews() {
+  audioPlayers.forEach((player) => {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  });
+  audioPlayers = [];
   previewURLs.forEach((url) => URL.revokeObjectURL(url));
   previewURLs = [];
 }
@@ -138,6 +150,36 @@ export function attachmentView(owner, message, item) {
     /** Load a permitted image preview for this attachment. */
     preview.onclick = () => load(preview, true);
     row.append(preview);
+  }
+  if (item.audio === 16) {
+    const play = document.createElement("button");
+    play.type = "button";
+    play.textContent = "Load voice message";
+    play.onclick = async () => {
+      play.disabled = true;
+      try {
+        const blob = await fetchAttachment(owner, message, item.position);
+        if (!row.isConnected) return;
+        const player = document.createElement("audio");
+        player.controls = true;
+        player.preload = "metadata";
+        player.setAttribute("aria-label", "Voice message");
+        const url = URL.createObjectURL(blob);
+        previewURLs.push(url);
+        audioPlayers.push(player);
+        player.src = url;
+        row.append(player);
+        play.remove();
+      } catch (failure) {
+        error.textContent = failure.message;
+        play.disabled = false;
+      }
+    };
+    row.append(play);
+  } else if (item.audio != null) {
+    const format = document.createElement("small");
+    format.textContent = `LXMF audio mode ${item.audio} · download to play in a compatible client`;
+    row.append(format);
   }
   row.append(error);
   return row;

@@ -39,8 +39,8 @@ def export_history(messaging, owner):
         for ident, peer, direction, content, timestamp, status in rows:
             files = []
             size += len(content.encode("utf-8"))
-            for name, data, image in messaging.db.execute(
-                "SELECT name,data,image FROM attachments WHERE owner=? AND message=? ORDER BY position",
+            for name, data, image, audio in messaging.db.execute(
+                "SELECT name,data,image,audio FROM attachments WHERE owner=? AND message=? ORDER BY position",
                 (owner, ident),
             ):
                 size += (len(data) + 2) // 3 * 4
@@ -51,6 +51,7 @@ def export_history(messaging, owner):
                         "name": name,
                         "data": base64.b64encode(data).decode("ascii"),
                         "image": bool(image),
+                        **({"audio": audio} if audio is not None else {}),
                     }
                 )
             messages.append(
@@ -160,7 +161,12 @@ def import_history(messaging, owner, text):
                 data = base64.b64decode(encoded, validate=True)
             except ValueError:
                 raise ValueError("Invalid attachment encoding") from None
-            decoded.append((name, data, int(image)))
+            audio = item.get("audio")
+            if audio is not None and (
+                type(audio) is not int or not 0 <= audio <= 255 or image
+            ):
+                raise ValueError("Invalid archived audio mode")
+            decoded.append((name, data, int(image), audio))
         metadata = row.get("metadata", {})
         if not isinstance(metadata, dict):
             raise ValueError("Invalid message metadata")
@@ -202,10 +208,10 @@ def import_history(messaging, owner, text):
                         "INSERT INTO message_metadata VALUES (?,?,?)",
                         (owner, ident, metadata),
                     )
-                for position, (name, data, image) in enumerate(files):
+                for position, (name, data, image, audio) in enumerate(files):
                     messaging.db.execute(
-                        "INSERT INTO attachments VALUES (?,?,?,?,?,?)",
-                        (owner, ident, position, name, data, image),
+                        "INSERT INTO attachments (owner,message,position,name,data,image,audio) VALUES (?,?,?,?,?,?,?)",
+                        (owner, ident, position, name, data, image, audio),
                     )
         messaging.db.executemany(
             "INSERT OR IGNORE INTO peer_names VALUES (?,?)", names.items()

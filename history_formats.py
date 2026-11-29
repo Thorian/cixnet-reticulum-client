@@ -54,7 +54,23 @@ def convert_meshchatx(archive, owner, max_messages):
             if extension not in ("png", "jpg", "jpeg", "webp", "gif"):
                 extension = "bin"
             files.append(
-                dict(name=f"image.{extension}", data=image.get("image_bytes"), image=True)
+                dict(
+                    name=f"image.{extension}", data=image.get("image_bytes"), image=True
+                )
+            )
+        audio = fields.get("audio")
+        if audio is not None:
+            if not isinstance(audio, dict):
+                raise ValueError("Invalid MeshChatX audio")
+            files.append(
+                dict(
+                    name="voice.opus"
+                    if audio.get("audio_mode") == 16
+                    else "voice.audio",
+                    data=audio.get("audio_bytes"),
+                    image=False,
+                    audio=audio.get("audio_mode"),
+                )
             )
         messages.append(
             dict(

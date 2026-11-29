@@ -67,6 +67,10 @@ class Messaging:
             )
             """
         )
+        if "audio" not in {
+            row[1] for row in self.db.execute("PRAGMA table_info(attachments)")
+        }:
+            self.db.execute("ALTER TABLE attachments ADD COLUMN audio INTEGER")
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS message_metadata "
             "(owner TEXT, message TEXT, metadata TEXT, PRIMARY KEY(owner,message))"
@@ -316,7 +320,7 @@ class Messaging:
             )
             for position, item in enumerate(files or []):
                 self.db.execute(
-                    "INSERT OR IGNORE INTO attachments VALUES (?,?,?,?,?,?)",
+                    "INSERT OR IGNORE INTO attachments (owner,message,position,name,data,image,audio) VALUES (?,?,?,?,?,?,?)",
                     (
                         owner,
                         ident,
@@ -324,6 +328,7 @@ class Messaging:
                         item["name"],
                         item["data"],
                         int(item["image"]),
+                        item.get("audio"),
                     ),
                 )
             if commit:
@@ -410,7 +415,7 @@ class Messaging:
                 placeholders = ",".join("?" for _ in ids)
                 file_rows.extend(
                     self.db.execute(
-                        "SELECT message,position,name,length(data),image FROM attachments "
+                        "SELECT message,position,name,length(data),image,audio FROM attachments "
                         f"WHERE owner=? AND message IN ({placeholders})",
                         (owner, *ids),
                     ).fetchall()
@@ -428,9 +433,15 @@ class Messaging:
                 )
             }
         metadata = {}
-        for message, position, name, size, image in file_rows:
+        for message, position, name, size, image, audio in file_rows:
             metadata.setdefault(message, []).append(
-                {"position": position, "name": name, "size": size, "image": bool(image)}
+                {
+                    "position": position,
+                    "name": name,
+                    "size": size,
+                    "image": bool(image),
+                    "audio": audio,
+                }
             )
         return [
             dict(
