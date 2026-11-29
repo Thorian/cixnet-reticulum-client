@@ -68,6 +68,10 @@ class Messaging:
             """
         )
         self.db.execute(
+            "CREATE TABLE IF NOT EXISTS message_metadata "
+            "(owner TEXT, message TEXT, metadata TEXT, PRIMARY KEY(owner,message))"
+        )
+        self.db.execute(
             "CREATE TABLE IF NOT EXISTS peer_names (peer TEXT PRIMARY KEY, name TEXT)"
         )
         self.db.execute(

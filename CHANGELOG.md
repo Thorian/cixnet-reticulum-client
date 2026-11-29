@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.5 � 29 November 2026
+## 0.1.6 — 29 November 2026
+
+- Add full profile backup and restore, including optional shared DNS and connection preferences.
+
+- Import MeshChatX v2 message exports with text, files, images and contact names.
+- Preserve unsupported per-message source fields through ciXnet archive export/restore.
+- Add read-only Sideband and original MeshChat database conversion tools.
+
+## 0.1.5 — 29 November 2026
 
 - Export and restore conversation archives with attachments, contact names and blocked contacts.
 - Add a compatibility roadmap and identity/history migration instructions.

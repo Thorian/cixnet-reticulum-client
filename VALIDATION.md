@@ -1,6 +1,21 @@
-# Validation — 25 November 2026
+# Validation — 29 November 2026
 
-## 0.1.5 � 29 November 2026
+## 0.1.6 — profile backup
+
+- New-device restoration preserves the key, messaging address, history, attachments, profile appearance, bookmarks, identification choices and optional shared DNS/settings.
+- Repeated restoration skips existing messages; no restored message enters the outgoing queue.
+- Invalid keys and a simulated late disk failure leave no partial identity, history or bookmarks.
+- The restore dialog was checked in the local client. Windows and Android packages include the feature; real-device restore feedback remains part of tester validation.
+
+## Unreleased — migration adapters
+
+- The MeshChatX migration change passed 103 Python tests and 45 frontend tests.
+- Four additional database migration tests passed, including command-line conversion and refusal to overwrite an output file.
+- Sideband fixtures use real packed LXMF messages and its paper-message wrapper. Tests check preserved bytes, names, identity ownership and an unchanged source database hash.
+- Original MeshChat schema fixtures cover databases with and without custom destination names. Views and active WAL files are rejected.
+- Fixtures are synthetic; live installation migration checks remain. These tools are not in a packaged release yet.
+
+## 0.1.5 — 29 November 2026
 
 - All 99 Python tests and 45 frontend tests passed. Python lint and UI formatting checks passed.
 - Identity export opens through Reticulum's native file loader and preserves the LXMF destination on import.

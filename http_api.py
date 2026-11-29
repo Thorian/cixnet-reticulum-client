@@ -13,6 +13,7 @@ from urllib.parse import quote
 from attachments import from_upload, image_type
 from history_archive import MAX_BYTES, export_history, import_history
 from nomad_browser import NomadBrowser
+from profile_backup import export_profile, restore_profile
 from protection import IdentityProtection
 from web_services import WebServices
 
@@ -213,6 +214,17 @@ class Application:
                     body.get("remove", False),
                 )
             }
+        if path == "/api/backup/export":
+            profile = self.profiles.get(body.get("owner"))
+            self.protection.require_unlocked(profile["id"])
+            return IdentityDownload(
+                f"cixnet-{profile['id']}-backup.json",
+                export_profile(self, profile["id"]),
+            )
+        if path == "/api/backup/import":
+            return restore_profile(
+                self, body.get("archive"), body.get("restore_settings", False)
+            )
         if path in ("/api/history/export", "/api/history/import"):
             profile = self.profiles.get(body.get("owner"))
             self.protection.require_unlocked(profile["id"])
@@ -458,7 +470,7 @@ class Handler(SimpleHTTPRequestHandler):
             length = int(lengths[0])
             limit = (
                 2 * MAX_BYTES + 1024 * 1024
-                if self.path == "/api/history/import"
+                if self.path in ("/api/history/import", "/api/backup/import")
                 else 12 * 1024 * 1024
                 if self.path == "/api/messaging/send"
                 else 5 * 1024 * 1024

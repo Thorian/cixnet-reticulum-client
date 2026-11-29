@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.1.5
+## Download 0.1.6
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.5/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.5/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.5)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.6/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.6/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.6)
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -19,7 +19,9 @@ The screenshot uses demonstration messages. Read the [user guide](manual/MANUAL.
 - Direct LXMF messaging, saved conversations and message search.
 - Files, images and photos, with optional image reduction before sending.
 - Multiple identities, editable names and symbols, key import/export and contact blocking.
-- Conversation archive export/import with attachments and duplicate-safe restore.
+- Full profile backup and restore with identity keys, history, bookmarks and preferences.
+- Conversation archive export/import with attachments and duplicate-safe restore; MeshChatX v2 message import.
+- Read-only source tools for converting Sideband and original MeshChat history databases.
 - Several propagation mailboxes, persistent retries and recipient receipts.
 - Standard NomadNet pages and separate NomadPL HTML browsing.
 - DNS authorities with locally assigned suffixes, persistent bookmarks and an external-browser bridge.

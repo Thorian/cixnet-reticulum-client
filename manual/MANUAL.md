@@ -475,4 +475,14 @@ This application is independently developed and does not imply endorsement by up
 
 ## Moving to another device
 
-Export the identity key and conversation archive separately in **Manage identity**. Import the key on the new device, select it, then import the conversation archive. Existing history is merged, and restored messages are not sent again. Archives include attachments and blocked contacts; they do not include settings or bookmarks. Both exported files are unencrypted. See [the migration guide](../MIGRATION.md) for limits and supported formats.
+Export the identity key and conversation archive separately in **Manage identity**. Import the key on the new device, select it, then import the conversation archive. Existing history is merged, and restored messages are not sent again. Archives include attachments and blocked contacts; they do not include settings or bookmarks. Both exported files are unencrypted. MeshChatX v2 JSON message exports can also be selected in Import conversations after importing the matching identity. See [the migration guide](../MIGRATION.md) for restored fields, limits and supported formats.
+
+
+### Converting another client's database
+
+The source tools can convert a closed Sideband or original MeshChat database into a ciXnet conversation archive. This currently runs on a computer, not directly from the Android interface. Follow the database conversion steps in [the migration guide](../MIGRATION.md), then import the resulting JSON file through Manage identity. Keep the original app data until the migration has been checked.
+
+
+### Full profile backup
+
+Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.

@@ -1,0 +1,36 @@
+{
+  "format": "meshchatx/messages/v2",
+  "messages": [
+    {
+      "hash": "1212121212121212121212121212121212121212121212121212121212121212",
+      "source_hash": "abababababababababababababababab",
+      "destination_hash": "fae321c442e3c9bdcd7a3e79d850e03c",
+      "is_incoming": 1,
+      "peer_hash": "abababababababababababababababab",
+      "content": "Hello 🌲",
+      "title": "A title",
+      "timestamp": 1234.5,
+      "fields": "{\"file_attachments\": [{\"file_name\": \"notes.txt\", \"file_bytes\": \"aGVsbG8=\"}], \"image\": {\"image_type\": \"png\", \"image_bytes\": \"iVBORw0KGgo=\"}, \"audio\": {\"audio_mode\": 1, \"audio_bytes\": \"YWJj\"}, \"future_extension\": {\"answer\": 42}}"
+    },
+    {
+      "hash": "3434343434343434343434343434343434343434343434343434343434343434",
+      "source_hash": "fae321c442e3c9bdcd7a3e79d850e03c",
+      "destination_hash": "abababababababababababababababab",
+      "is_incoming": 0,
+      "peer_hash": "abababababababababababababababab",
+      "content": "Reply",
+      "title": "",
+      "timestamp": 1235,
+      "fields": "{}"
+    }
+  ],
+  "contacts": [],
+  "display_names": [
+    {
+      "destination_hash": "abababababababababababababababab",
+      "display_name": "Test friend"
+    }
+  ],
+  "conversation_read_state": [],
+  "notification_viewed_state": []
+}

@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/Quad4-Software/MeshChatX",
+  "revision": "11e751af721fd989e540d7b8ab3e571dd5ff92a8",
+  "exporter": "meshchatx/src/backend/message_export_bundle.py",
+  "reference_sha256": "fd3470bda83a437b341f1fbc0a4d0a7d9a042661479e6033e0e033c5839323e0",
+  "owner": "aca31af0441d81dbec71e82da0b4b5f5",
+  "local_lxmf": "fae321c442e3c9bdcd7a3e79d850e03c",
+  "fixture": "Synthetic records passed through the upstream export bundle builder. No private user data."
+}
