@@ -471,3 +471,8 @@ Original ciXnet code and artwork are provided under the [MIT license](../LICENSE
 See the [third-party notices](../THIRD_PARTY_NOTICES.md) and license files included with each package for the full details. Dependencies vary by platform.
 
 This application is independently developed and does not imply endorsement by upstream authors.
+
+
+## Moving to another device
+
+Export the identity key and conversation archive separately in **Manage identity**. Import the key on the new device, select it, then import the conversation archive. Existing history is merged, and restored messages are not sent again. Archives include attachments and blocked contacts; they do not include settings or bookmarks. Both exported files are unencrypted. See [the migration guide](../MIGRATION.md) for limits and supported formats.

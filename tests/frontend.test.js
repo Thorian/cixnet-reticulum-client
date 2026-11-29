@@ -840,3 +840,20 @@ test("automatic images are not skipped after four entries or an earlier render",
     model.active = previousActive;
   }
 });
+
+test("Micron accepts local link shorthand used by RSS pages", () => {
+  const page = parseMicron(
+    "[CBC News`:/page/feed_cbc.mu]\n`[Standard`:/page/index.mu]\n[Download`/file/news.txt]\n[ordinary brackets]\nText \\[Escaped`:/page/no.mu]",
+  );
+  const links = page.blocks
+    .flatMap((block) => block.inlines || [])
+    .filter((token) => token.type === "link");
+  assert.deepEqual(
+    links.map(({ label, target }) => [label, target]),
+    [
+      ["CBC News", ":/page/feed_cbc.mu"],
+      ["Standard", ":/page/index.mu"],
+      ["Download", "/file/news.txt"],
+    ],
+  );
+});

@@ -1,5 +1,13 @@
 # Validation â€” 25 November 2026
 
+## 0.1.5 — 29 November 2026
+
+- All 99 Python tests and 45 frontend tests passed. Python lint and UI formatting checks passed.
+- Identity export opens through Reticulum's native file loader and preserves the LXMF destination on import.
+- Conversation archives preserve attachment bytes and timestamps, reject wrong owners and malformed records, skip duplicates without overwriting data, and do not populate the outgoing queue.
+- The running test client exported 39 messages through Manage identity. That file restored all 39 messages into a temporary empty database.
+- Android and Windows release builds use the new archive controls. Android retains the existing signing key and uses version code 19.
+
 ## 0.1.4 release checks
 
 - All 94 Python tests and 44 frontend tests passed; UI formatting and Python lint checks passed.

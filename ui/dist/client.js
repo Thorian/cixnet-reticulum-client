@@ -11849,6 +11849,7 @@
     "messaging/sync": "Checking mailboxes",
     "messaging/activate": "Opening identity",
     "messaging/block": "Updating contact",
+    "history/import": "Restoring conversations",
     "identity/update": "Saving identity",
     "identities/announce": "Announcing identity",
     "dns/save": "Saving name server",
@@ -12567,6 +12568,52 @@
         $("manage-error").textContent = error.message;
       } finally {
         button.disabled = false;
+      }
+    };
+    $("history-export").onclick = async () => {
+      const button = $("history-export");
+      button.disabled = true;
+      try {
+        const response = await apiResponse("history/export", {
+          owner: editingIdentity.id
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          throw Error(result.error || "History export failed");
+        }
+        await saveBlob(
+          await response.blob(),
+          `cixnet-${editingIdentity.id}-history.json`
+        );
+        showToast("Conversations exported");
+      } catch (error) {
+        $("manage-error").textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    $("history-import").onclick = () => $("history-file").click();
+    $("history-file").onchange = async () => {
+      const input = $("history-file");
+      const file = input.files[0];
+      if (!file) return;
+      $("history-import").disabled = true;
+      try {
+        if (file.size > 16 * 1024 * 1024)
+          throw Error("Choose an archive smaller than 16 MB");
+        const result = await api("history/import", {
+          owner: editingIdentity.id,
+          archive: await file.text()
+        });
+        showToast(
+          `${result.imported} messages imported \uFFFD ${result.skipped} already present`
+        );
+        $("manage-error").textContent = "";
+      } catch (error) {
+        $("manage-error").textContent = error.message;
+      } finally {
+        input.value = "";
+        $("history-import").disabled = false;
       }
     };
     $("create-open").onclick = () => openIdentityForm(false);
@@ -13568,13 +13615,14 @@
         i += 2;
         continue;
       }
-      if (text[i] !== "`" || i + 1 >= text.length) {
+      const bareLink = text[i] === "[" && /^\[[^`\]\n]+`(?::?\/(?:page|file)\/)[^`\]\n]+\]/.test(text.slice(i));
+      if (!bareLink && (text[i] !== "`" || i + 1 >= text.length)) {
         buffer += text[i++];
         continue;
       }
       flush();
-      const command = text[i + 1];
-      i += 2;
+      const command = bareLink ? "[" : text[i + 1];
+      i += bareLink ? 1 : 2;
       const toggle = { "!": "bold", "*": "italic", _: "underline" }[command];
       if (toggle) state.style[toggle] = !state.style[toggle];
       else if (command === "`") {

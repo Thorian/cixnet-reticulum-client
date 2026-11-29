@@ -588,6 +588,27 @@
           <button id="manage-export" type="button">Export identity</button
           ><button id="manage-import" type="button">Import identity</button>
         </div>
+        <h3>Conversation archive</h3>
+        <p class="field-hint">
+          Save messages, attachments, contact names and blocked contacts for
+          this identity. Restore merges history without sending messages.
+          Archives are unencrypted and do not include your identity key or
+          settings.
+        </p>
+        <div class="backup-actions">
+          <button id="history-export" type="button">
+            Export conversations
+          </button>
+          <button id="history-import" type="button">
+            Import conversations
+          </button>
+          <input
+            id="history-file"
+            type="file"
+            accept=".json,application/json"
+            hidden
+          />
+        </div>
         <p id="manage-error" class="error" role="alert"></p>
         <button id="manage-save" class="primary">Save identity</button>
       </form>

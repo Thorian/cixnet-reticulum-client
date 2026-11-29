@@ -1,0 +1,196 @@
+"""Portable history archives. Import never submits messages to the network."""
+
+import base64
+import json
+import math
+
+MAX_BYTES = 16 * 1024 * 1024
+MAX_MESSAGES = 10000
+FORMAT = "cixnet-history"
+
+
+def address(value):
+    """Validate an identity or destination hash without interpreting it as a path."""
+    if not isinstance(value, str) or len(value) != 32:
+        raise ValueError("Invalid archive address")
+    try:
+        if len(bytes.fromhex(value)) != 16:
+            raise ValueError()
+    except ValueError:
+        raise ValueError("Invalid archive address") from None
+    return value.lower()
+
+
+def export_history(messaging, owner):
+    """Export all saved conversations for one identity, including attachments."""
+    owner = address(owner)
+    messages = []
+    size = 0
+    with messaging.lock:
+        rows = messaging.db.execute(
+            "SELECT id,peer,direction,content,timestamp,status FROM messages "
+            "WHERE owner=? AND direction IN ('in','out') ORDER BY timestamp,id LIMIT ?",
+            (owner, MAX_MESSAGES + 1),
+        ).fetchall()
+        if len(rows) > MAX_MESSAGES:
+            raise ValueError("This archive exceeds 10,000 messages")
+        for ident, peer, direction, content, timestamp, status in rows:
+            files = []
+            size += len(content.encode("utf-8"))
+            for name, data, image in messaging.db.execute(
+                "SELECT name,data,image FROM attachments WHERE owner=? AND message=? ORDER BY position",
+                (owner, ident),
+            ):
+                size += (len(data) + 2) // 3 * 4
+                if size > MAX_BYTES:
+                    raise ValueError("This archive exceeds 16 MB")
+                files.append(
+                    {
+                        "name": name,
+                        "data": base64.b64encode(data).decode("ascii"),
+                        "image": bool(image),
+                    }
+                )
+            messages.append(
+                dict(
+                    id=ident,
+                    peer=peer,
+                    direction=direction,
+                    content=content,
+                    timestamp=timestamp,
+                    status=status,
+                    attachments=files,
+                )
+            )
+        peers = {row[1] for row in rows}
+        names = {
+            peer: name
+            for peer, name in messaging.db.execute("SELECT peer,name FROM peer_names")
+            if peer in peers
+        }
+        blocked = messaging.blocked_contacts(owner)
+    archive = dict(
+        format=FORMAT,
+        version=1,
+        owner=owner,
+        messages=messages,
+        names=names,
+        blocked=blocked,
+    )
+    data = json.dumps(archive, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    if len(data) > MAX_BYTES:
+        raise ValueError("This archive exceeds 16 MB")
+    return data
+
+
+def import_history(messaging, owner, text):
+    """Validate the entire archive before merging it in one database transaction."""
+    owner = address(owner)
+    if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("Choose a history archive smaller than 16 MB")
+    archive = json.loads(text)
+    if (
+        not isinstance(archive, dict)
+        or archive.get("format") != FORMAT
+        or archive.get("version") != 1
+    ):
+        raise ValueError("Unsupported history archive format or version")
+    if archive.get("owner") != owner:
+        raise ValueError(
+            "Import the archive's identity first, then restore its history"
+        )
+    rows = archive.get("messages")
+    if not isinstance(rows, list) or len(rows) > MAX_MESSAGES:
+        raise ValueError("Invalid archive message list")
+    prepared = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid archived message")
+        ident = row.get("id")
+        if not isinstance(ident, str) or len(ident) != 64:
+            raise ValueError("Invalid message hash")
+        try:
+            if len(bytes.fromhex(ident)) != 32:
+                raise ValueError()
+        except ValueError:
+            raise ValueError("Invalid message hash") from None
+        peer = address(row.get("peer"))
+        direction, content, timestamp = (
+            row.get("direction"),
+            row.get("content"),
+            row.get("timestamp"),
+        )
+        if direction not in ("in", "out") or not isinstance(content, str):
+            raise ValueError("Invalid message content or direction")
+        if (
+            type(timestamp) not in (int, float)
+            or not 0 <= timestamp <= 253402300799
+            or not math.isfinite(timestamp)
+            or timestamp < 0
+        ):
+            raise ValueError("Invalid message timestamp")
+        files = row.get("attachments", [])
+        if not isinstance(files, list) or len(files) > 100:
+            raise ValueError("Invalid attachment list")
+        decoded = []
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid attachment")
+            name, encoded, image = item.get("name"), item.get("data"), item.get("image")
+            if (
+                not isinstance(name, str)
+                or not 1 <= len(name) <= 255
+                or any(ord(c) < 32 for c in name)
+            ):
+                raise ValueError("Invalid attachment name")
+            if not isinstance(encoded, str) or not isinstance(image, bool):
+                raise ValueError("Invalid attachment data")
+            try:
+                data = base64.b64decode(encoded, validate=True)
+            except ValueError:
+                raise ValueError("Invalid attachment encoding") from None
+            decoded.append((name, data, int(image)))
+        prepared.append((ident.lower(), peer, direction, content, timestamp, decoded))
+    names, blocked = archive.get("names", {}), archive.get("blocked", [])
+    if (
+        not isinstance(names, dict)
+        or len(names) > MAX_MESSAGES
+        or not isinstance(blocked, list)
+        or len(blocked) > MAX_MESSAGES
+    ):
+        raise ValueError("Invalid contact list")
+    for peer, name in names.items():
+        address(peer)
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name) <= 256
+            or any(ord(c) < 32 for c in name)
+        ):
+            raise ValueError("Invalid contact name")
+    blocked = [address(peer) for peer in blocked]
+    added = 0
+    with messaging.lock, messaging.db:
+        for ident, peer, direction, content, timestamp, files in prepared:
+            inserted = messaging.db.execute(
+                "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?)",
+                (ident, owner, peer, direction, content, timestamp, "imported"),
+            ).rowcount
+            if inserted:
+                added += 1
+                for position, (name, data, image) in enumerate(files):
+                    messaging.db.execute(
+                        "INSERT INTO attachments VALUES (?,?,?,?,?,?)",
+                        (owner, ident, position, name, data, image),
+                    )
+        messaging.db.executemany(
+            "INSERT OR IGNORE INTO peer_names VALUES (?,?)", names.items()
+        )
+        messaging.db.executemany(
+            "INSERT OR IGNORE INTO blocked_contacts VALUES (?,?)",
+            [(owner, peer) for peer in blocked],
+        )
+    with messaging.lock:
+        messaging.peer_names = dict(
+            messaging.db.execute("SELECT peer,name FROM peer_names")
+        )
+    return {"imported": added, "skipped": len(prepared) - added}

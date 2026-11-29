@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 — 29 November 2026
+
+- Export and restore conversation archives with attachments, contact names and blocked contacts.
+- Add a compatibility roadmap and identity/history migration instructions.
+- Accept local Micron links missing their opening backtick, as used by some RSS pages.
+
 ## 0.1.4 â€” 28 November 2026
 
 - Save Android downloads in Downloads/ciXnet, with progress reporting and long-press photo saving.

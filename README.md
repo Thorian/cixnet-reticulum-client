@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.1.4
+## Download 0.1.5
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.4/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.4/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.4)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.5/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.5/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.5)
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -19,6 +19,7 @@ The screenshot uses demonstration messages. Read the [user guide](manual/MANUAL.
 - Direct LXMF messaging, saved conversations and message search.
 - Files, images and photos, with optional image reduction before sending.
 - Multiple identities, editable names and symbols, key import/export and contact blocking.
+- Conversation archive export/import with attachments and duplicate-safe restore.
 - Several propagation mailboxes, persistent retries and recipient receipts.
 - Standard NomadNet pages and separate NomadPL HTML browsing.
 - DNS authorities with locally assigned suffixes, persistent bookmarks and an external-browser bridge.
@@ -86,6 +87,8 @@ Tests create temporary identities and loopback connections. They do not need you
 - [Android build and phone checks](ANDROID.md)
 - [Development guide](DEVELOPMENT.md)
 - [Phone pairing](PHONE_PAIRING.md)
+- [Identity and conversation migration](MIGRATION.md)
+- [Compatibility roadmap](ROADMAP.md)
 - [Radio station directory](STATIONS.md)
 - [Contributing](CONTRIBUTING.md)
 

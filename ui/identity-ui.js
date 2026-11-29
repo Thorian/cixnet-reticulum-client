@@ -138,6 +138,53 @@ export function initIdentities({ onSelect }) {
     }
   };
 
+  $("history-export").onclick = async () => {
+    const button = $("history-export");
+    button.disabled = true;
+    try {
+      const response = await apiResponse("history/export", {
+        owner: editingIdentity.id,
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw Error(result.error || "History export failed");
+      }
+      await saveBlob(
+        await response.blob(),
+        `cixnet-${editingIdentity.id}-history.json`,
+      );
+      showToast("Conversations exported");
+    } catch (error) {
+      $("manage-error").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  $("history-import").onclick = () => $("history-file").click();
+  $("history-file").onchange = async () => {
+    const input = $("history-file");
+    const file = input.files[0];
+    if (!file) return;
+    $("history-import").disabled = true;
+    try {
+      if (file.size > 16 * 1024 * 1024)
+        throw Error("Choose an archive smaller than 16 MB");
+      const result = await api("history/import", {
+        owner: editingIdentity.id,
+        archive: await file.text(),
+      });
+      showToast(
+        `${result.imported} messages imported � ${result.skipped} already present`,
+      );
+      $("manage-error").textContent = "";
+    } catch (error) {
+      $("manage-error").textContent = error.message;
+    } finally {
+      input.value = "";
+      $("history-import").disabled = false;
+    }
+  };
+
   /** Open the form for creating a new independent identity. */
   $("create-open").onclick = () => openIdentityForm(false);
   /** Open the form for restoring an existing identity key. */

@@ -99,6 +99,7 @@ const actionLabels = {
   "messaging/sync": "Checking mailboxes",
   "messaging/activate": "Opening identity",
   "messaging/block": "Updating contact",
+  "history/import": "Restoring conversations",
   "identity/update": "Saving identity",
   "identities/announce": "Announcing identity",
   "dns/save": "Saving name server",
