@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 — 29 November 2026
+
+- Add RRC Groups: discover hubs, join and leave rooms, exchange text and retain per-identity history.
+- Keep outgoing group messages unconfirmed until the hub echoes them.
+- Replace radio-station cards with a table of distances, radio settings and navigation links.
+- Retain discovered services across restarts and show announce age in five background levels.
+- Close popups on outside taps, with Save, Discard and Keep editing for edited identity/settings forms.
 
 - Preconfigure station updates from the existing ciXnet NomadNet website, with progress and cancellation.
 

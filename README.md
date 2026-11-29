@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.1.6
+## Download 0.1.7
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.6/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.6/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.6)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.7/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.7/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.7)
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -17,6 +17,9 @@ The screenshot uses demonstration messages. Read the [user guide](manual/MANUAL.
 ## What it does
 
 - Direct LXMF messaging, saved conversations and message search.
+- RRC group rooms with hub discovery and saved text history.
+- Ogg/Opus voice notes with recording and playback.
+- Day, night and device-following appearance.
 - Files, images and photos, with optional image reduction before sending.
 - Multiple identities, editable names and symbols, key import/export and contact blocking.
 - Full profile backup and restore with identity keys, history, bookmarks and preferences.
