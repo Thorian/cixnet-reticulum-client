@@ -5,14 +5,17 @@ The goal is to let people change clients and communicate across them without los
 ## 1. Identity and history portability — in progress
 
 Implemented:
+- Full per-identity backup/restore with optional shared preferences and rollback on failure.
+- Read-only Sideband and original MeshChat database converters with synthetic schema fixtures and real LXMF wire-message tests. Live migration checks remain.
 - Raw 64-byte Reticulum identity import/export. A regression check opens the exported key with Reticulum itself and checks that its LXMF destination stays unchanged.
+- MeshChatX `meshchatx/messages/v2` importer tested against an upstream-generated synthetic bundle; unsupported per-message fields survive archive round-trips. A live migration check remains.
 - Versioned ciXnet conversation archives: text, timestamps, files, images, contact names and blocked contacts.
 - Restore into the matching identity, merge duplicates without overwriting existing messages, and never queue imported history for transmission.
 
 Next:
-- Obtain representative exports from Sideband, NomadNet, MeshChat and MeshChatX, record their originating versions, and build format-specific adapters.
+- Check the Sideband, MeshChat and MeshChatX adapters against live application exports; add NomadNet history conversion and fixtures.
 - Test adapters against fixtures with text, Unicode, images, files, received/sent messages and duplicates. Keep unsupported fields in the interchange format where possible.
-- Add complete profile backup/restore: appearance, bookmarks, DNS authorities and client preferences. Keep machine-specific interfaces and credentials separate.
+- Test complete profile restores on real devices, including cross-platform interface adjustments.
 - Add password-encrypted archives and streaming archives for histories larger than the current 16 MB limit.
 
 Acceptance: migrate a test identity and supported history into ciXnet, retain its messaging address, and exchange messages with another client. Do not advertise another app's archive support until its actual export has passed this test.

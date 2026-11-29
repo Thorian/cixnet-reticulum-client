@@ -4,6 +4,8 @@ import base64
 import json
 import math
 
+from history_formats import MESHCHATX_FORMAT, convert_meshchatx
+
 MAX_BYTES = 16 * 1024 * 1024
 MAX_MESSAGES = 10000
 FORMAT = "cixnet-history"
@@ -62,6 +64,13 @@ def export_history(messaging, owner):
                     attachments=files,
                 )
             )
+        for message in messages:
+            metadata = messaging.db.execute(
+                "SELECT metadata FROM message_metadata WHERE owner=? AND message=?",
+                (owner, message["id"]),
+            ).fetchone()
+            if metadata:
+                message["metadata"] = json.loads(metadata[0])
         peers = {row[1] for row in rows}
         names = {
             peer: name
@@ -89,6 +98,8 @@ def import_history(messaging, owner, text):
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BYTES:
         raise ValueError("Choose a history archive smaller than 16 MB")
     archive = json.loads(text)
+    if isinstance(archive, dict) and archive.get("format") == MESHCHATX_FORMAT:
+        archive = convert_meshchatx(archive, owner, MAX_MESSAGES)
     if (
         not isinstance(archive, dict)
         or archive.get("format") != FORMAT
@@ -150,7 +161,16 @@ def import_history(messaging, owner, text):
             except ValueError:
                 raise ValueError("Invalid attachment encoding") from None
             decoded.append((name, data, int(image)))
-        prepared.append((ident.lower(), peer, direction, content, timestamp, decoded))
+        metadata = row.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid message metadata")
+        try:
+            metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
+        except (ValueError, TypeError):
+            raise ValueError("Invalid message metadata") from None
+        prepared.append(
+            (ident.lower(), peer, direction, content, timestamp, decoded, metadata_json)
+        )
     names, blocked = archive.get("names", {}), archive.get("blocked", [])
     if (
         not isinstance(names, dict)
@@ -170,13 +190,18 @@ def import_history(messaging, owner, text):
     blocked = [address(peer) for peer in blocked]
     added = 0
     with messaging.lock, messaging.db:
-        for ident, peer, direction, content, timestamp, files in prepared:
+        for ident, peer, direction, content, timestamp, files, metadata in prepared:
             inserted = messaging.db.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?)",
                 (ident, owner, peer, direction, content, timestamp, "imported"),
             ).rowcount
             if inserted:
                 added += 1
+                if metadata != "{}":
+                    messaging.db.execute(
+                        "INSERT INTO message_metadata VALUES (?,?,?)",
+                        (owner, ident, metadata),
+                    )
                 for position, (name, data, image) in enumerate(files):
                     messaging.db.execute(
                         "INSERT INTO attachments VALUES (?,?,?,?,?,?)",

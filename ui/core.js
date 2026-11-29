@@ -100,6 +100,7 @@ const actionLabels = {
   "messaging/activate": "Opening identity",
   "messaging/block": "Updating contact",
   "history/import": "Restoring conversations",
+  "backup/import": "Restoring profile",
   "identity/update": "Saving identity",
   "identities/announce": "Announcing identity",
   "dns/save": "Saving name server",

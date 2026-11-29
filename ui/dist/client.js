@@ -11850,6 +11850,7 @@
     "messaging/activate": "Opening identity",
     "messaging/block": "Updating contact",
     "history/import": "Restoring conversations",
+    "backup/import": "Restoring profile",
     "identity/update": "Saving identity",
     "identities/announce": "Announcing identity",
     "dns/save": "Saving name server",
@@ -12568,6 +12569,59 @@
         $("manage-error").textContent = error.message;
       } finally {
         button.disabled = false;
+      }
+    };
+    $("backup-export").onclick = async () => {
+      $("backup-export").disabled = true;
+      try {
+        const response = await apiResponse("backup/export", {
+          owner: editingIdentity.id
+        });
+        if (!response.ok)
+          throw Error((await response.json()).error || "Backup failed");
+        await saveBlob(
+          await response.blob(),
+          `cixnet-${editingIdentity.id}-backup.json`
+        );
+        showToast("Profile backup saved");
+      } catch (error) {
+        $("manage-error").textContent = error.message;
+      } finally {
+        $("backup-export").disabled = false;
+      }
+    };
+    const openRestore = () => {
+      $("manage-dialog").close();
+      $("backup-form").reset();
+      $("backup-error").textContent = "";
+      showDialog("backup-dialog");
+    };
+    $("backup-restore-open").onclick = openRestore;
+    $("backup-restore-manage").onclick = openRestore;
+    $("backup-form").onsubmit = async (event) => {
+      event.preventDefault();
+      $("backup-submit").disabled = true;
+      try {
+        const file = $("backup-file").files[0];
+        if (!file || file.size > 16 * 1024 * 1024)
+          throw Error("Choose a backup smaller than 16 MB");
+        const result = await api("backup/import", {
+          archive: await file.text(),
+          restore_settings: $("backup-settings").checked
+        });
+        const state = await api("state");
+        model.profiles = state.profiles;
+        model.settings = state.settings;
+        renderProfiles();
+        $("backup-dialog").close();
+        showToast(
+          result.restart_required ? "Profile restored. Restart ciXnet to apply connection settings." : "Profile restored"
+        );
+        await onSelectIdentity(result.profile);
+      } catch (error) {
+        $("backup-error").textContent = error.message;
+      } finally {
+        $("backup-submit").disabled = false;
       }
     };
     $("history-export").onclick = async () => {

@@ -27,6 +27,7 @@
         <div class="identity-actions">
           <button id="create-open" class="primary">＋ Create identity</button
           ><button id="import-open">Import identity</button
+          ><button id="backup-restore-open" type="button">Restore backup</button
           ><button id="pairing-open" type="button">Pair with phone</button>
         </div>
         <p>
@@ -588,12 +589,23 @@
           <button id="manage-export" type="button">Export identity</button
           ><button id="manage-import" type="button">Import identity</button>
         </div>
+        <h3>Full profile backup</h3>
+        <p class="field-hint">
+          Includes your private key, conversations, bookmarks and preferences in
+          one unencrypted file. Keep it safe.
+        </p>
+        <div class="backup-actions">
+          <button id="backup-export" type="button">Back up profile</button
+          ><button id="backup-restore-manage" type="button">
+            Restore backup
+          </button>
+        </div>
         <h3>Conversation archive</h3>
         <p class="field-hint">
           Save messages, attachments, contact names and blocked contacts for
-          this identity. Restore merges history without sending messages.
-          Archives are unencrypted and do not include your identity key or
-          settings.
+          this identity. Restore accepts ciXnet archives and MeshChatX v2
+          message exports, and merges history without sending messages. Archives
+          are unencrypted and do not include your identity key or settings.
         </p>
         <div class="backup-actions">
           <button id="history-export" type="button">
@@ -611,6 +623,39 @@
         </div>
         <p id="manage-error" class="error" role="alert"></p>
         <button id="manage-save" class="primary">Save identity</button>
+      </form>
+    </dialog>
+    <dialog id="backup-dialog" aria-label="Restore profile backup">
+      <div class="dialog-top">
+        <h2>Restore profile backup</h2>
+        <button data-close aria-label="Close backup restore" type="button">
+          ×
+        </button>
+      </div>
+      <form id="backup-form">
+        <p>
+          Restore the identity, profile, conversations and bookmarks. Existing
+          messages and bookmarks are kept. Imported messages are not sent again.
+        </p>
+        <label class="field"
+          >Profile backup<input
+            id="backup-file"
+            type="file"
+            accept=".json,application/json"
+            required
+        /></label>
+        <label
+          ><input id="backup-settings" type="checkbox" /> Also restore shared
+          DNS and connection settings</label
+        >
+        <p class="field-hint">
+          Restart ciXnet after restoring connection settings. Device unlock
+          credentials and paired devices are not restored.
+        </p>
+        <p id="backup-error" class="error" role="alert"></p>
+        <button id="backup-submit" type="submit" class="primary">
+          Restore profile
+        </button>
       </form>
     </dialog>
     <dialog id="about-dialog" aria-label="About ciXnet">
