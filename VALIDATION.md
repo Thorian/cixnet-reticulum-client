@@ -101,3 +101,10 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - Standard LXMF audio fields and history/archive audio preservation pass automated checks. MeshChatX audio is now extracted as an attachment as well as retained in source metadata.
 - Android Java compilation passed with microphone access restricted to the client origin. Physical-device recording and independent-client audio exchanges remain to be checked.
 - These changes are not included in the published 0.1.6 downloads.
+
+## Day mode — working source
+
+- All 51 frontend checks pass, including saved appearance, system changes, other-tab changes and disabled browser storage. Frontend compilation and UI formatting pass.
+- Day mode was checked in the running client with existing conversations. Appearance changes do not submit settings or restart network interfaces.
+- The white, charcoal and forest-green palette follows ciXnet Search. Day-specific service colours preserve protocol distinctions.
+- The 1.0 scope now excludes operator tools and group communication; maps remain undecided.

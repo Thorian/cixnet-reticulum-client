@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ciXnet · Client</title>
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -321,6 +322,17 @@
         <button data-close aria-label="Close">×</button>
       </div>
       <form id="settings-form">
+        <label
+          >Appearance
+          <select id="theme-mode">
+            <option value="dark">Night</option>
+            <option value="light">Day</option>
+            <option value="system">Follow device</option>
+          </select>
+        </label>
+        <p class="muted">
+          Applies immediately and is remembered on this device.
+        </p>
         <p class="muted">
           Nickname, display name, and avatar are managed separately.
         </p>

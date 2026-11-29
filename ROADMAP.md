@@ -2,6 +2,20 @@
 
 The goal is to let people change clients and communicate across them without losing their identity or conversation history. Standard Reticulum and LXMF remain the common transport and messaging protocols. NomadPL and retdns remain separate services.
 
+## Agreed 1.0 scope
+
+The client will cover everyday communication and connection troubleshooting. MeshChatX is an interoperability reference; its server and administration features are outside this release.
+
+- Messaging: quoted replies, reactions, unread counts, pinned conversations, folders and forwarding.
+- Audio: voice notes, calls, push-to-talk and voicemail.
+- Connections: interface settings, path inspection, ping and transfer progress.
+- Appearance: day, night and device-following modes using ciXnet colours.
+- Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
+
+Maps are undecided. The existing nearby-station list remains available. Group communication stays outside 1.0. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
+
+The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
+
 ## 1. Identity and history portability — in progress
 
 Implemented:
@@ -51,4 +65,4 @@ Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension
 - Test USB/Bluetooth radio connections and station-profile selection before automatic tuning.
 - Publish the compatibility matrix, migration instructions and known limits with each release.
 
-Later: LXST calls, RRC group chat, optional onion connectivity and further service integrations.
+Later: optional group-chat integration, onion connectivity and further service integrations. LXST calls are part of the 1.0 scope.

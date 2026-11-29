@@ -139,6 +139,10 @@ An identity export backs up the key only. You can also copy the complete data fo
 | Startup after reboot | Not automatic. | Not automatic. | Not supplied by this preview. |
 | Use phone's existing history | Pair with phone. | Authorise the paired computer. | Requires verified Linux desktop runtime. |
 
+## Day and night appearance
+
+Open **Settings → Appearance** and choose **Day**, **Night** or **Follow device**. The change applies immediately, without saving or restarting the network. Day uses the white backgrounds, charcoal text and forest green of ciXnet Search. The choice is remembered in this browser or app on this device.
+
 ## Your identity
 
 Your identity contains the keys that identify you on the network. Its nickname, public name and symbol make it easier to recognise.

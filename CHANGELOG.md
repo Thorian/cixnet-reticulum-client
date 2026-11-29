@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add day and night appearance, with an option to follow the device theme.
+
 - Receive and play standard LXMF Ogg/Opus voice messages.
 - Record, review and attach voice notes up to 60 seconds.
 - Preserve audio modes and bytes in profile backups and message imports.
