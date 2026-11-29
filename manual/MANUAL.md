@@ -496,3 +496,21 @@ The source tools can convert a closed Sideband or original MeshChat database int
 ### Full profile backup
 
 Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.
+
+## Groups
+
+![Groups and discovered hubs](images/groups-hubs.png)
+
+Open **Groups** to see discovered RRC hubs, or paste a hub destination and press **Connect**. Connecting identifies your selected Reticulum identity to that hub. Enter a room name and press **Join room**. Sending becomes available after the hub confirms your membership. **Leave room** parts the selected room; **Disconnect** closes the hub connection.
+
+The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Reconnect manually after restarting. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
+
+## Station table and discovery age
+
+![Station distances and navigation links](images/station-table.png)
+
+Settings → **Saved stations and radio profiles** shows station names, distance, frequency, bandwidth, spreading factor, coding rate and last-heard date. Use your location or enter coordinates to sort by distance. **Map** opens Google Maps; **Navigate** asks the phone’s navigation app to open the coordinates. Directory updates are under **Update station directory**.
+
+Browse remembers discovered services across restarts, bounded to 10,000 destinations. The background fades in five stages: under 15 minutes, under one hour, under six hours, under 24 hours and older. The protocol colour remains the same. Last-heard time is retained; a saved service is not proof that it is currently reachable.
+
+Tap outside a popup to close it. Edited identity/settings forms offer **Save**, **Discard** or **Keep editing**. Invalid or failed saves leave the editor open.

@@ -1,3 +1,4 @@
+import { freshness, applyFreshness } from "./announce-freshness.js";
 import { lxmfAddress } from "./lxmf-links.js";
 import {
   browseKinds,
@@ -334,7 +335,8 @@ export function renderBrowseNodes() {
         address,
         display_name,
         kind,
-      }) => ({ address, display_name, kind }),
+        received,
+      }) => ({ address, display_name, kind, freshness: freshness(received) }),
     ),
     query,
     model.active.id,
@@ -361,6 +363,7 @@ export function renderBrowseNodes() {
       nodes.map((item) => ({
         name: item.display_name || "Unnamed station",
         kind: item.kind,
+        received: item.received,
         address: item.address,
         url:
           item.kind === "nomadpl"
@@ -445,6 +448,7 @@ export function renderBrowseNodes() {
       const button = document.createElement("button");
       button.className = "browser-site";
       button.title = entry.url;
+      if (entry.received) applyFreshness(button, entry.received);
       const name = document.createElement("strong");
       name.textContent = entry.name
         .replace(/^nomadpl:\/\//, "")

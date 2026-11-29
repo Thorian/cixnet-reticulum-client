@@ -11731,6 +11731,102 @@
     }
   });
 
+  // ui/dialogs.js
+  var baselines = /* @__PURE__ */ new WeakMap();
+  var guardedForms = /* @__PURE__ */ new Set(["settings-form", "identity-form", "manage-form"]);
+  function dialogSnapshot(dialog) {
+    const form = [...dialog.querySelectorAll("form")].find(
+      (f) => guardedForms.has(f.id)
+    );
+    if (!form) return null;
+    const fields = [...form.querySelectorAll("input,select,textarea")].filter((e) => e.id !== "theme-mode" && !e.disabled).map((e) => [
+      e.id,
+      e.type === "checkbox" || e.type === "radio" ? e.checked : e.type === "file" ? [...e.files].map((f) => f.name).join(";") : e.value
+    ]);
+    return JSON.stringify([fields, dialog.unsavedState?.()]);
+  }
+  function openDialog(dialog) {
+    if (dialog.open) return;
+    baselines.set(dialog, dialogSnapshot(dialog));
+    dialog.showModal();
+  }
+  function outsideDialog(dialog, event) {
+    const box = dialog.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  }
+  function requestDialogClose(dialog) {
+    if (!dialog?.open) return;
+    const baseline = baselines.get(dialog);
+    if (baseline == null || baseline === dialogSnapshot(dialog)) {
+      dialog.close();
+      return;
+    }
+    if (document.getElementById("unsaved-dialog")?.open) return;
+    const prompt = document.createElement("dialog");
+    prompt.id = "unsaved-dialog";
+    prompt.innerHTML = '<h2>Save changes?</h2><p>You have unsaved changes.</p><div class="group-controls"><button type="button" data-choice="save" class="primary">Save</button><button type="button" data-choice="discard">Discard</button><button type="button" data-choice="keep">Keep editing</button></div>';
+    prompt.addEventListener("close", () => prompt.remove(), { once: true });
+    prompt.onclick = (event) => {
+      const choice = event.target.closest("[data-choice]")?.dataset.choice;
+      if (!choice) return;
+      prompt.close();
+      if (choice === "discard") dialog.close();
+      else if (choice === "save") {
+        const form = [...dialog.querySelectorAll("form")].find(
+          (f) => guardedForms.has(f.id)
+        );
+        form?.requestSubmit();
+      }
+    };
+    document.body.append(prompt);
+    prompt.showModal();
+  }
+  function initDialogs() {
+    let down = null;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        const dialog = event.target.closest("dialog[open]");
+        down = dialog && event.target === dialog && outsideDialog(dialog, event) ? dialog : null;
+      },
+      true
+    );
+    document.addEventListener(
+      "pointerup",
+      (event) => {
+        if (down && event.target === down && outsideDialog(down, event))
+          requestDialogClose(down);
+        down = null;
+      },
+      true
+    );
+    document.addEventListener(
+      "cancel",
+      (event) => {
+        if (event.target.matches("dialog")) {
+          event.preventDefault();
+          requestDialogClose(event.target);
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "click",
+      (event) => {
+        const close = event.target.closest(
+          '[data-close],.dialog-top button[aria-label="Close"]'
+        );
+        if (!close) return;
+        const dialog = close.closest("dialog");
+        if (!dialog) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        requestDialogClose(dialog);
+      },
+      true
+    );
+  }
+
   // ui/activity.js
   var activities = /* @__PURE__ */ new Map();
   var indicator;
@@ -11892,7 +11988,7 @@
     toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
   }
   function showDialog(id) {
-    if (!$(id).open) $(id).showModal();
+    openDialog($(id));
   }
   function peerName(address) {
     return model.network.announces.find((entry) => entry.address === address)?.display_name || model.peerNames[address] || `${address.slice(0, 12)}\u2026`;
@@ -11902,6 +11998,168 @@
       hour: "2-digit",
       minute: "2-digit"
     });
+  }
+
+  // ui/groups-ui.js
+  var selectedHub = null;
+  var selectedRoom = null;
+  var currentOwner = null;
+  var busy = false;
+  var signature = "";
+  var renderEpoch = 0;
+  function resetGroups() {
+    selectedHub = selectedRoom = currentOwner = null;
+    signature = "";
+    $("groups-detail").replaceChildren();
+  }
+  async function perform(path, body) {
+    if (busy || !model.active) return;
+    busy = true;
+    const owner = model.active.id;
+    $("groups-detail").setAttribute("aria-busy", "true");
+    try {
+      await api("groups/" + path, { owner, ...body });
+      if (model.active?.id !== owner) return;
+      signature = "";
+      await renderGroups();
+      return true;
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      busy = false;
+      $("groups-detail").removeAttribute("aria-busy");
+    }
+  }
+  async function renderGroups() {
+    if (model.tab !== "groups" || !model.active) return;
+    const epoch = ++renderEpoch;
+    const owner = model.active.id;
+    if (currentOwner !== owner) {
+      resetGroups();
+      currentOwner = owner;
+    }
+    const result = await api("groups/status", {
+      owner,
+      hub: selectedHub,
+      room: selectedRoom
+    });
+    if (model.active?.id !== owner || model.tab !== "groups" || epoch !== renderEpoch)
+      return;
+    const query = $("search").value.trim().toLowerCase();
+    const discovered = model.network.announces.filter((a) => a.kind === "group");
+    const next = JSON.stringify([
+      result,
+      discovered,
+      selectedHub,
+      selectedRoom,
+      query,
+      busy
+    ]);
+    if (next === signature) return;
+    signature = next;
+    const list = $("list-content");
+    list.innerHTML = `<h3 class="browser-list-heading">Group hubs</h3>`;
+    const all = new Map(
+      discovered.map((h) => [
+        h.address,
+        {
+          address: h.address,
+          name: h.display_name || "RRC hub",
+          rooms: [],
+          phase: "discovered"
+        }
+      ])
+    );
+    for (const hub2 of result.hubs) all.set(hub2.address, hub2);
+    for (const hub2 of [...all.values()].sort(
+      (a, b) => a.name.localeCompare(b.name)
+    )) {
+      if (!`${hub2.name} ${hub2.address} ${hub2.rooms.join(" ")}`.toLowerCase().includes(query))
+        continue;
+      const button = document.createElement("button");
+      button.className = "browser-site entry-group";
+      button.classList.toggle("entry-selected", hub2.address === selectedHub);
+      button.innerHTML = `<strong>${escapeHTML(hub2.name)}</strong><small>${escapeHTML(hub2.phase.replaceAll("_", " "))}</small>`;
+      button.onclick = () => {
+        selectedHub = hub2.address;
+        selectedRoom = hub2.rooms[0] || null;
+        signature = "";
+        renderGroups().catch((e) => showToast(e.message));
+      };
+      list.append(button);
+    }
+    if (!all.size)
+      list.insertAdjacentHTML(
+        "beforeend",
+        '<p class="list-empty">Listening for RRC hubs. You can also enter a hub address.</p>'
+      );
+    const pane = $("groups-detail");
+    if (!pane.querySelector("#group-connect")) {
+      pane.innerHTML = `<div class="groups-panel"><h2>Groups</h2><p class="muted">RRC relay rooms \xB7 compatible with MeshChatX</p>
+      <form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button></form>
+      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button><button type="button" id="group-part">Leave room</button></form>
+      <div id="group-rooms" class="group-controls"></div><div id="group-messages" role="log" aria-label="Room messages"></div>
+      <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
+      $("group-connect").onsubmit = (e) => {
+        e.preventDefault();
+        selectedHub = $("group-hub").value.trim();
+        perform("connect", {
+          hub: selectedHub,
+          name: all.get(selectedHub)?.name
+        });
+      };
+      $("group-disconnect").onclick = () => perform("action", { hub: selectedHub, action: "disconnect" });
+      $("group-join").onsubmit = (e) => {
+        e.preventDefault();
+        selectedRoom = $("group-room").value.trim().toLowerCase();
+        perform("action", {
+          hub: selectedHub,
+          room: selectedRoom,
+          action: "join"
+        });
+      };
+      $("group-part").onclick = () => perform("action", {
+        hub: selectedHub,
+        room: selectedRoom,
+        action: "part"
+      });
+      $("group-send").onsubmit = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const input = $("group-text"), text = input.value;
+        const sent = await perform("action", {
+          hub: selectedHub,
+          room: selectedRoom,
+          action: "send",
+          text
+        });
+        if (sent && input.value === text) input.value = "";
+      };
+    }
+    const hub = all.get(selectedHub);
+    if (selectedHub && document.activeElement !== $("group-hub"))
+      $("group-hub").value = selectedHub;
+    $("group-status").textContent = hub ? `${hub.name} \xB7 ${hub.phase.replaceAll("_", " ")}${hub.error ? " \xB7 " + hub.error : ""}` : "Choose or connect to a hub";
+    $("group-rooms").replaceChildren();
+    for (const room of hub?.rooms || []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = room;
+      button.setAttribute("aria-pressed", String(room === selectedRoom));
+      button.onclick = () => {
+        selectedRoom = room;
+        signature = "";
+        renderGroups().catch((e) => showToast(e.message));
+      };
+      $("group-rooms").append(button);
+    }
+    $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
+    $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
+    const log = $("group-messages"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.innerHTML = result.messages.map(
+      (m) => `<article class="group-message"><strong>${escapeHTML(m.nick || m.sender.slice(0, 8))}</strong><time>${escapeHTML(new Date(m.received * 1e3).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</time><p>${escapeHTML(m.body)}</p>${m.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`
+    ).join("");
+    if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
   // ui/downloads.js
@@ -12400,10 +12658,10 @@
   }
 
   // ui/protection-ui.js
-  var busy = false;
+  var busy2 = false;
   async function verify(profile, action) {
-    if (busy) throw new Error("Finish the current Windows Hello prompt first");
-    busy = true;
+    if (busy2) throw new Error("Finish the current Windows Hello prompt first");
+    busy2 = true;
     try {
       const { job } = await api(`identity/protection/${action}`, {
         owner: profile.id
@@ -12419,7 +12677,7 @@
         await new Promise((resolve) => setTimeout(resolve, 700));
       }
     } finally {
-      busy = false;
+      busy2 = false;
     }
   }
   async function ensureIdentityUnlocked(profile) {
@@ -12506,7 +12764,7 @@
     $("manage-error").textContent = "";
     previewIdentity();
     renderIconChoices(previewIdentity);
-    $("manage-dialog").showModal();
+    showDialog("manage-dialog");
   }
   function previewIdentity() {
     applyAvatar($("manage-preview-avatar"), {
@@ -13425,7 +13683,7 @@
     if (model.tab !== "contacts") return;
     const query = $("search").value.trim().toLocaleLowerCase();
     scheduleSearch(query);
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       model.messages,
       model.conversation,
       model.draftPeer,
@@ -13436,9 +13694,9 @@
       model.network.announces,
       query
     ]);
-    if (signature === listSignature && $("list-content").firstElementChild?.dataset.conversationList)
+    if (signature2 === listSignature && $("list-content").firstElementChild?.dataset.conversationList)
       return;
-    listSignature = signature;
+    listSignature = signature2;
     const latestMessages = conversationMatches(
       model.messages,
       query,
@@ -13721,10 +13979,10 @@
     const relevant = model.messages.filter(
       (message) => message.peer === model.conversation
     );
-    const signature = JSON.stringify(relevant);
-    if (box.dataset.signature === signature) return;
+    const signature2 = JSON.stringify(relevant);
+    if (box.dataset.signature === signature2) return;
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
-    box.dataset.signature = signature;
+    box.dataset.signature = signature2;
     clearAttachmentPreviews();
     box.replaceChildren();
     for (const message of relevant) {
@@ -13823,6 +14081,20 @@
     selectedFiles = [];
     stopVoiceCapture();
     clearAttachmentPreviews();
+  }
+
+  // ui/announce-freshness.js
+  function freshness(received, now = Date.now() / 1e3) {
+    const age = Math.max(0, now - Number(received));
+    if (!Number.isFinite(age)) return 4;
+    return [15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60].filter(
+      (limit) => age >= limit
+    ).length;
+  }
+  function applyFreshness(element, received) {
+    element.dataset.freshness = String(freshness(received));
+    if (received)
+      element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
   }
 
   // ui/lxmf-links.js
@@ -14608,7 +14880,7 @@
       discoveredPage = 0;
     }
     const nodes = discoveredNodes(model.network.announces, selectedKinds);
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       state.bookmarks,
       [...selectedKinds],
       state.history[state.index]?.url,
@@ -14617,16 +14889,17 @@
         ({
           address,
           display_name,
-          kind
-        }) => ({ address, display_name, kind })
+          kind,
+          received
+        }) => ({ address, display_name, kind, freshness: freshness(received) })
       ),
       query,
       model.active.id,
       discoveredPage
     ]);
-    if (signature === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
+    if (signature2 === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
       return;
-    nodeSignature = signature;
+    nodeSignature = signature2;
     $("list-content").dataset.browserNodes = "true";
     $("list-content").replaceChildren();
     for (const [title, entries] of [
@@ -14642,6 +14915,7 @@
         nodes.map((item) => ({
           name: item.display_name || "Unnamed station",
           kind: item.kind,
+          received: item.received,
           address: item.address,
           url: item.kind === "nomadpl" ? `nomadpl://${item.address}/` : `${item.address}:/page/index.mu`
         }))
@@ -14717,6 +14991,7 @@
         const button = document.createElement("button");
         button.className = "browser-site";
         button.title = entry.url;
+        if (entry.received) applyFreshness(button, entry.received);
         const name = document.createElement("strong");
         name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
         const address = document.createElement("small");
@@ -15297,17 +15572,18 @@
       (announcePage + 1) * ANNOUNCES_PER_PAGE
     );
     const list = $("list-content");
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       query,
       announcePage,
       entries.length,
       selectedAnnounce,
       model.network.phase,
-      visible
+      visible,
+      visible.map((entry) => freshness(entry.received))
     ]);
-    if (list.dataset.announcePage === signature && list.querySelector(".announce-page"))
+    if (list.dataset.announcePage === signature2 && list.querySelector(".announce-page"))
       return;
-    list.dataset.announcePage = signature;
+    list.dataset.announcePage = signature2;
     list.replaceChildren();
     const navigation = document.createElement("div");
     navigation.className = "announce-page";
@@ -15342,6 +15618,7 @@
         lxmf: "station",
         nomadpl: "nomadpl",
         dns: "dns",
+        group: "group",
         relay: "relay",
         transport: "transport"
       }[entry.kind] || "unknown";
@@ -15350,6 +15627,7 @@
         station: "Station",
         nomadpl: "NomadPL",
         dns: "DNS",
+        group: "Group hub",
         relay: "Relay",
         transport: "Transport",
         unknown: "Other"
@@ -15360,6 +15638,7 @@
         selectedAnnounce === entry.address
       );
       button.title = label + " \xB7 " + entry.address;
+      applyFreshness(button, entry.received);
       button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1e3).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
       button.onclick = () => showAnnounce(entry);
       $("list-content").append(button);
@@ -15567,13 +15846,13 @@
     dialog.id = "stations-dialog";
     dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
-    <label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
+    <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
     <button type="button" id="stations-sort">Sort by distance</button>
     <button type="button" id="stations-locate">Use my location</button>
-    <p id="stations-location-status" role="status"></p>
+    </div><p id="stations-location-status" role="status"></p>
     <p class="muted">Position stays on this client. Leave both fields empty to sort by last heard.</p>
-    <button type="button" id="stations-web">Update over Internet</button>
+    <details><summary>Update station directory</summary><button type="button" id="stations-web">Update over Internet</button>
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
     <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
     <button type="button" id="stations-radio">Update over Reticulum</button>
@@ -15581,7 +15860,7 @@
     <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
     <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
-    <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
+    </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
     document.body.append(dialog);
     dialog.querySelector("button").onclick = () => dialog.close();
     let timer3;
@@ -15605,16 +15884,17 @@
       try {
         const result = await api("stations/list", position);
         $("stations-status").textContent = `${result.stations.length} stations \xB7 ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1e3).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating\u2026" : result.refresh.error || ""}`;
-        $("stations-results").innerHTML = result.stations.slice(0, 200).map(
-          (s) => `<article class="announce-item"><strong>${escapeHTML(s.name)}</strong>
-        <p>${s.distance_km === void 0 ? "" : `${s.distance_km} km \xB7 `}${s.frequency / 1e6} MHz \xB7 ${s.bandwidth / 1e3} kHz \xB7 SF${s.sf} \xB7 4/${s.cr}</p>
-        <small>${escapeHTML(s.sources.join(" + "))} \xB7 advertised \xB7 last heard ${escapeHTML(new Date(s.last_seen * 1e3).toLocaleString())}</small>
-        <details><summary>Radio profile</summary><pre>${escapeHTML(JSON.stringify({ frequency: s.frequency, bandwidth: s.bandwidth, spreadingfactor: s.sf, codingrate: s.cr }, null, 2))}</pre></details></article>`
-        ).join("") || "No stations saved yet. Compatible discovery announces will be learned while the receiver runs.";
-        if (result.stations.length > 200)
+        $("stations-results").innerHTML = result.stations.length ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th></tr></thead><tbody>${result.stations.slice(0, 500).map((s) => {
+          const lat2 = Number(s.latitude), lon2 = Number(s.longitude);
+          const located = s.latitude != null && s.longitude != null && Number.isFinite(lat2) && Number.isFinite(lon2) && Math.abs(lat2) <= 90 && Math.abs(lon2) <= 180;
+          const maps = located ? `https://www.google.com/maps/search/?api=1&query=${lat2},${lon2}` : "";
+          const nav = located ? `geo:${lat2},${lon2}?q=${lat2},${lon2}(${encodeURIComponent(s.name)})` : "";
+          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td></tr>`;
+        }).join("")}</tbody></table></div>` : "No stations saved yet.";
+        if (result.stations.length > 500)
           $("stations-results").insertAdjacentText(
             "beforeend",
-            "Showing the first 200 stations. Enter a position to see the nearest first."
+            "Showing the first 500 stations; use your position to show the closest first."
           );
         if (result.refresh.phase === "loading" && dialog.open)
           timer3 = setTimeout(render, 1e3);
@@ -15809,6 +16089,7 @@
     $("interface-add").textContent = "Add";
     $("settings-error").textContent = "";
     renderInterfaces();
+    $("settings-dialog").unsavedState = () => interfaceDrafts;
     showDialog("settings-dialog");
     refreshProtection().catch((error) => showToast(error.message));
   }
@@ -15923,8 +16204,9 @@
   var lastPollError = "";
   function showTab(tab) {
     model.tab = tab;
-    $("detail").classList.toggle("hidden", tab === "browse");
+    $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
     $("browse-detail").classList.toggle("hidden", tab !== "browse");
+    $("groups-detail").classList.toggle("hidden", tab !== "groups");
     model.conversation = null;
     $("search").value = "";
     document.querySelectorAll("[data-tab]").forEach(
@@ -15933,21 +16215,25 @@
     $("list-title").textContent = {
       contacts: "Messages",
       browse: "Browse",
-      announces: "Announces"
+      announces: "Announces",
+      groups: "Groups"
     }[tab];
     $("compose").classList.toggle("hidden", tab !== "contacts");
     $("search").placeholder = {
       contacts: "Search contacts and messages",
       browse: "Search services",
-      announces: "Filter announces"
+      announces: "Filter announces",
+      groups: "Search hubs and rooms"
     }[tab];
     $("search").setAttribute("aria-label", $("search").placeholder);
-    document.querySelector(".app-body").classList.toggle("mobile-content", tab === "browse");
+    document.querySelector(".app-body").classList.toggle("mobile-content", ["browse", "groups"].includes(tab));
     if (tab === "contacts") {
       renderWelcome(showCompose);
       renderConversations();
     } else if (tab === "browse") {
       renderBrowse();
+    } else if (tab === "groups") {
+      renderGroups().catch((error) => showToast(error.message));
     } else {
       renderAnnounceWelcome();
       renderAnnounces();
@@ -16005,6 +16291,7 @@
           updateWelcomeStatus();
         } else if (model.tab === "announces") renderAnnounces();
         else if (model.tab === "browse") renderBrowseNodes();
+        else if (model.tab === "groups") await renderGroups();
       }
       lastPollError = "";
     } catch (error) {
@@ -16018,6 +16305,7 @@
     }
   }
   async function start() {
+    initDialogs();
     initDownloads();
     initAbout();
     initProtection();
@@ -16077,6 +16365,8 @@
       if (model.tab === "contacts") renderConversations();
       else if (model.tab === "announces") renderAnnounces();
       else if (model.tab === "browse") renderBrowseNodes();
+      else if (model.tab === "groups")
+        renderGroups().catch((error) => showToast(error.message));
     };
     $("identity-switch").onclick = async () => {
       if (model.active) {
@@ -16089,6 +16379,7 @@
       }
       document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
       resetBrowser();
+      resetGroups();
       clearMessageDraft();
       model.active = null;
       model.conversation = null;

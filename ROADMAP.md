@@ -12,7 +12,7 @@ The client will cover everyday communication and connection troubleshooting. Mes
 - Appearance: day, night and device-following modes using ciXnet colours.
 - Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
 
-Offline maps are excluded from 1.0. The existing nearby-station list remains available, with station-list refresh over Reticulum required for mesh-only users. Group communication stays outside 1.0. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
+Offline maps are excluded from 1.0. The existing nearby-station list remains available, with station-list refresh over Reticulum required for mesh-only users. Groups now targets RRC interoperability with MeshChatX. The initial client supports discovering hubs, connecting, joining/leaving rooms and text history; ciXnet hub hosting remains a separate service. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
 
 The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
 
@@ -76,3 +76,9 @@ Current state: the existing ciXnet website publishes the station file and its na
 - Publish the compatibility matrix, migration instructions and known limits with each release.
 
 Later: optional group-chat integration, onion connectivity and further service integrations. LXST calls are part of the 1.0 scope.
+
+## RRC groups — initial client
+
+Implemented: RRC v1 numeric CBOR envelopes, authenticated hub links, hub discovery, join/part, text/notice/action display, ping replies, per-identity saved hubs/rooms and bounded history. A real exchange against the independent rrcd reference hub passed.
+
+Next: live MeshChatX-to-ciXnet exchanges, room lists, unread notifications, reconnect/backoff, moderation/keyed-room UI, resource notices, and group data in profile backups. RRC rooms use live hub connections; they do not provide LXMF offline delivery.

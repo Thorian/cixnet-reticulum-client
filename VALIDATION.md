@@ -107,7 +107,7 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - All 51 frontend checks pass, including saved appearance, system changes, other-tab changes and disabled browser storage. Frontend compilation and UI formatting pass.
 - Day mode was checked in the running client with existing conversations. Appearance changes do not submit settings or restart network interfaces.
 - The white, charcoal and forest-green palette follows ciXnet Search. Day-specific service colours preserve protocol distinctions.
-- The 1.0 scope now excludes operator tools and group communication; maps remain undecided.
+- The later scope update starts RRC group chat; operator tools and offline maps remain excluded.
 
 ## 0.1.7-dev — station-update and audio test APK
 
@@ -115,3 +115,11 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - A native NomadNet transfer through the running client matched the 31,835-byte public file and imported 145 records. The UI reported success and retained locally learned entries.
 - Android version code 21 built successfully with day mode, Ogg/Opus voice notes and the station controls. The existing APK signing certificate was verified. No Android test device was attached; physical microphone and cross-client audio checks remain.
 - The published 0.1.6 release is unchanged. The updated local APK is a development build.
+
+## Station table, discovery and RRC groups
+
+- The full backend run passed 117 tests. The additional outgoing-confirmation test also passes; all six dedicated Groups checks pass. All 57 frontend checks pass.
+- An isolated real TCP exchange against kc1awv/rrcd passed path discovery, identified HELLO/WELCOME, JOIN/JOINED, Unicode chat echo and PART/PARTED. This checks the RRC protocol; a live exchange involving the MeshChatX application remains on the roadmap.
+- Browser checks covered station distances, map/geo links, Groups hub discovery, unchanged dialog dismissal, Keep editing and Discard. The station screenshot uses a manually entered Halifax sample position.
+- Android packaging passed with the pure-Python cbor2 fallback staged. Physical-device navigation, group reception and popup/back behavior remain to be checked.
+- Restart check retained all 1,135 saved services with their original last-heard timestamps. APK signature matches the existing debug certificate.

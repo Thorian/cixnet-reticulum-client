@@ -309,7 +309,9 @@ public final class MainActivity extends Activity {
   }
 
   private void openExternal(Uri uri) {
-    if (!"http".equals(uri.getScheme()) && !"https".equals(uri.getScheme())) return;
+    if (!"http".equals(uri.getScheme())
+        && !"https".equals(uri.getScheme())
+        && !"geo".equals(uri.getScheme())) return;
     try {
       startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
     } catch (ActivityNotFoundException unavailable) {

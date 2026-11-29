@@ -112,6 +112,7 @@ function openSettings() {
   $("interface-add").textContent = "Add";
   $("settings-error").textContent = "";
   renderInterfaces();
+  $("settings-dialog").unsavedState = () => interfaceDrafts;
   showDialog("settings-dialog");
   refreshProtection().catch((error) => showToast(error.message));
 }

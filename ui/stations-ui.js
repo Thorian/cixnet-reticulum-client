@@ -8,13 +8,13 @@ export function initStations() {
   dialog.id = "stations-dialog";
   dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">×</button></div>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
-    <label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
+    <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
     <button type="button" id="stations-sort">Sort by distance</button>
     <button type="button" id="stations-locate">Use my location</button>
-    <p id="stations-location-status" role="status"></p>
+    </div><p id="stations-location-status" role="status"></p>
     <p class="muted">Position stays on this client. Leave both fields empty to sort by last heard.</p>
-    <button type="button" id="stations-web">Update over Internet</button>
+    <details><summary>Update station directory</summary><button type="button" id="stations-web">Update over Internet</button>
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
     <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
     <button type="button" id="stations-radio">Update over Reticulum</button>
@@ -22,7 +22,7 @@ export function initStations() {
     <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
     <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
-    <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
+    </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
   document.body.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
   let timer;
@@ -50,23 +50,33 @@ export function initStations() {
       const result = await api("stations/list", position);
       $("stations-status").textContent =
         `${result.stations.length} stations · ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1000).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating…" : result.refresh.error || ""}`;
-      $("stations-results").innerHTML =
-        result.stations
-          .slice(0, 200)
-          .map(
-            (
-              s,
-            ) => `<article class="announce-item"><strong>${escapeHTML(s.name)}</strong>
-        <p>${s.distance_km === undefined ? "" : `${s.distance_km} km · `}${s.frequency / 1e6} MHz · ${s.bandwidth / 1000} kHz · SF${s.sf} · 4/${s.cr}</p>
-        <small>${escapeHTML(s.sources.join(" + "))} · advertised · last heard ${escapeHTML(new Date(s.last_seen * 1000).toLocaleString())}</small>
-        <details><summary>Radio profile</summary><pre>${escapeHTML(JSON.stringify({ frequency: s.frequency, bandwidth: s.bandwidth, spreadingfactor: s.sf, codingrate: s.cr }, null, 2))}</pre></details></article>`,
-          )
-          .join("") ||
-        "No stations saved yet. Compatible discovery announces will be learned while the receiver runs.";
-      if (result.stations.length > 200)
+      $("stations-results").innerHTML = result.stations.length
+        ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th></tr></thead><tbody>${result.stations
+            .slice(0, 500)
+            .map((s) => {
+              const lat = Number(s.latitude),
+                lon = Number(s.longitude);
+              const located =
+                s.latitude != null &&
+                s.longitude != null &&
+                Number.isFinite(lat) &&
+                Number.isFinite(lon) &&
+                Math.abs(lat) <= 90 &&
+                Math.abs(lon) <= 180;
+              const maps = located
+                ? `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`
+                : "";
+              const nav = located
+                ? `geo:${lat},${lon}?q=${lat},${lon}(${encodeURIComponent(s.name)})`
+                : "";
+              return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "—" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1000}</td><td>SF${s.sf} · 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1000).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "—"}</td></tr>`;
+            })
+            .join("")}</tbody></table></div>`
+        : "No stations saved yet.";
+      if (result.stations.length > 500)
         $("stations-results").insertAdjacentText(
           "beforeend",
-          "Showing the first 200 stations. Enter a position to see the nearest first.",
+          "Showing the first 500 stations; use your position to show the closest first.",
         );
       if (result.refresh.phase === "loading" && dialog.open)
         timer = setTimeout(render, 1000);

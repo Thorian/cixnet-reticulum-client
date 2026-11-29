@@ -73,3 +73,5 @@ serve the generated file read-only from /var/lib/cixnet-directory through the
 chosen static HTTPS host, and expose a copy through the intended Reticulum
 /file/ service. Do not serve private application databases. The HTML information
 page and stylesheet-free design remain independent of this offline batch job.
+
+The client shows a compact station table. Distances use the chosen local position; map and geo-navigation links open only when tapped. Update controls are collapsed by default.

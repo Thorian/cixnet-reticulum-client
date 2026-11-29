@@ -23,6 +23,7 @@ import RNS
 MAX_BYTES = 16 * 1024 * 1024
 CHUNK = 48 * 1024
 READS = {
+    "/api/groups/status",
     "/api/stations/list",
     "/api/state",
     "/api/network",
@@ -37,6 +38,8 @@ READS = {
     "/api/identity/protection/status",
 }
 WRITES = {
+    "/api/groups/connect",
+    "/api/groups/action",
     "/api/stations/import",
     "/api/stations/refresh",
     "/api/stations/from-download",

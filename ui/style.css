@@ -2497,3 +2497,115 @@ body.using-phone .identity-screen {
   color: #285781;
   background: #edf3fa;
 }
+
+/* Background intensity shows announce age without dimming names or controls. */
+[data-freshness="0"] {
+  --fresh-mix: 100%;
+}
+[data-freshness="1"] {
+  --fresh-mix: 80%;
+}
+[data-freshness="2"] {
+  --fresh-mix: 60%;
+}
+[data-freshness="3"] {
+  --fresh-mix: 40%;
+}
+[data-freshness="4"] {
+  --fresh-mix: 20%;
+}
+.browser-site[data-freshness],
+.announce-item[data-freshness] {
+  background: color-mix(
+    in srgb,
+    var(--entry-bg) var(--fresh-mix),
+    var(--panel)
+  );
+}
+.entry-group {
+  --entry-bg: #18382e;
+  --entry-color: #86d6ac;
+  --entry-hover: #214d3d;
+}
+:root[data-theme="light"] .entry-group {
+  --entry-bg: #d9eee3;
+  --entry-color: #196b45;
+  --entry-hover: #c4e4d3;
+}
+#stations-dialog {
+  width: min(980px, 94vw);
+  max-width: 980px;
+}
+.station-table-scroll {
+  overflow-x: auto;
+}
+.station-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.station-table th,
+.station-table td {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.station-table th {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.station-table small {
+  display: block;
+  color: var(--muted);
+}
+.station-table a {
+  color: var(--green);
+  margin-right: 8px;
+}
+.groups-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 16px;
+  min-height: 0;
+}
+.group-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.group-controls input {
+  flex: 1;
+  min-width: 120px;
+}
+#group-messages {
+  flex: 1;
+  overflow: auto;
+  min-height: 80px;
+}
+.group-message {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.group-message p {
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.group-message time {
+  float: right;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.station-position {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.station-position label {
+  flex: 1;
+  min-width: 110px;
+}
