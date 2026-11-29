@@ -58,6 +58,7 @@ class DatabaseMigrationTests(unittest.TestCase):
                 fields={LXMF.FIELD_FILE_ATTACHMENTS: [["note.txt", b"binary\x00file"]]},
                 desired_method=LXMF.LXMessage.DIRECT,
             )
+            message.timestamp = 1234 + index
             message.pack()
             data = (
                 umsgpack.packb([message.packed, b"paper bytes"])
