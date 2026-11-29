@@ -12,7 +12,7 @@ The client will cover everyday communication and connection troubleshooting. Mes
 - Appearance: day, night and device-following modes using ciXnet colours.
 - Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
 
-Maps are undecided. The existing nearby-station list remains available. Group communication stays outside 1.0. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
+Offline maps are excluded from 1.0. The existing nearby-station list remains available, with station-list refresh over Reticulum required for mesh-only users. Group communication stays outside 1.0. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
 
 The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
 
@@ -56,6 +56,16 @@ Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension
 - Test LXMF links from pages, relative paths, file downloads and persisted per-node identification.
 - Keep the standard NomadNet browser usable without NomadPL or retdns.
 - Document supported URL schemes and provide clear errors for unsupported ones.
+
+## Station directory updates
+
+- Publish the same compiled directory through ciXnet HTTPS and a Reticulum file destination. Clients never fetch the upstream source directory.
+- Provide a configured ciXnet Reticulum update address so users do not need to find and paste one.
+- Keep radio updates explicit, show progress, allow cancellation and retain the saved directory after failed or invalid transfers.
+- Preserve locally learned station records when replacing the compiled directory.
+- Check refresh with Internet access disabled, including interruption and restart.
+
+Current state: the client can fetch a manually supplied Reticulum file address and validate/import the resulting directory. The published endpoint and default address still need to be configured. The shared publication filter remains first heard more than one month ago and last heard within 24 hours of compilation.
 
 ## 5. Platform reliability and distribution
 

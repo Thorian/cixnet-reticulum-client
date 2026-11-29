@@ -13,10 +13,10 @@ export function initStations() {
     <button type="button" id="stations-locate">Use my location</button>
     <p id="stations-location-status" role="status"></p>
     <p class="muted">Position stays on this client. Leave both fields empty to sort by last heard.</p>
-    <button type="button" id="stations-web">Update from ciXnet</button>
+    <button type="button" id="stations-web">Update over Internet</button>
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
-    <label>Reticulum file address<input id="stations-url" placeholder="destination:/file/stations-v1.json"></label>
-    <button type="button" id="stations-radio">Fetch list over Reticulum</button>
+    <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
+    <button type="button" id="stations-radio">Update over Reticulum</button>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
     <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
   document.body.append(dialog);
@@ -123,13 +123,15 @@ export function initStations() {
       let job = await api("browser/open", {
         owner,
         url: $("stations-url").value,
+        max_bytes: 4 * 1024 * 1024,
       });
       while (!["done", "error", "cancelled"].includes(job.phase)) {
         if (!dialog.open) {
           await api("browser/cancel", { owner, id: job.id });
           return;
         }
-        $("stations-status").textContent = `Reticulum list: ${job.phase}`;
+        $("stations-status").textContent =
+          `Reticulum list: ${job.phase}${job.progress ? ` · ${Math.round(job.progress * 100)}%` : ""}`;
         await new Promise((resolve) => setTimeout(resolve, 1000));
         job = await api("browser/status", { owner, id: job.id });
       }

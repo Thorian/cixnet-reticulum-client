@@ -34,14 +34,17 @@ Use my location requests one device location fix on demand. Android asks for for
 - “Update from ciXnet” asynchronously fetches only
   https://gw.cixnet.org/stations-v1.json. It never requests RMAP from the client.
   Redirects are refused; failed/invalid downloads leave the previous list intact.
-- For Reticulum, paste a native destination:/file/stations-v1.json address and
-  request a transfer. Existing owner-scoped browser jobs carry the file and the
+- For Reticulum, the existing ciXnet website is preconfigured as
+  `1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json`. The address remains editable.
+  Request a transfer with “Update over Reticulum”. Existing owner-scoped browser jobs carry the file and the
   validated JSON is imported after completion. Closing the dialog cancels a
   pending transfer. Review the chosen source: imports are not independently
   signed station truth. Their advertised metadata may be incorrect.
 
-Both update services need actual deployment; no public file destination is yet
-configured and no Reticulum node address has been invented. The HTTPS endpoint
+The station file is published under the existing ciXnet website at
+`nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`.
+The native NomadNet handler is installed but still awaits a website service restart.
+The gateway HTTPS copy remains to be deployed. The HTTPS endpoint
 requires TLS even if the separate information page stays plain HTTP. A failure
 is visible in the dialog; there is no fallback to scraping RMAP. No automatic
 client update loop or bundled third-party snapshot is enabled in this preview.
