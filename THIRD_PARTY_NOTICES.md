@@ -49,3 +49,7 @@ qrcode-generator 1.4.4 by Kazuhiko Arase (MIT), vendored as ui/vendor/qrcode.cjs
 jsQR 1.4.0 (Apache 2.0), vendored as ui/vendor/jsqr.cjs, original notice at ui/licenses/jsqr-LICENSE.txt. Source: https://github.com/cozmo/jsQR
 
 Pairing transport reuses the bundled Reticulum Link implementation; no new cryptographic primitive or messaging identity export is introduced.
+
+## Reticulum Relay Chat
+
+The Groups client independently implements the [RRC specification](https://rrc.kc1awv.net/), used by MeshChatX relay chat. RRC and MeshChatX public sources were consulted for interoperability; their application code is not bundled. CBOR encoding uses [cbor2 5.6.5](https://github.com/agronholm/cbor2), under its MIT license, retained in ui/licenses/cbor2-MIT.txt.

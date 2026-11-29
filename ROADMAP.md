@@ -2,6 +2,20 @@
 
 The goal is to let people change clients and communicate across them without losing their identity or conversation history. Standard Reticulum and LXMF remain the common transport and messaging protocols. NomadPL and retdns remain separate services.
 
+## Agreed 1.0 scope
+
+The client will cover everyday communication and connection troubleshooting. MeshChatX is an interoperability reference; its server and administration features are outside this release.
+
+- Messaging: quoted replies, reactions, unread counts, pinned conversations, folders and forwarding.
+- Audio: voice notes, calls, push-to-talk and voicemail.
+- Connections: interface settings, path inspection, ping and transfer progress.
+- Appearance: day, night and device-following modes using ciXnet colours.
+- Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
+
+Offline maps are excluded from 1.0. The existing nearby-station list remains available, with station-list refresh over Reticulum required for mesh-only users. Groups now targets RRC interoperability with MeshChatX. The initial client supports discovering hubs, connecting, joining/leaving rooms and text history; ciXnet hub hosting remains a separate service. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
+
+The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
+
 ## 1. Identity and history portability — in progress
 
 Implemented:
@@ -24,7 +38,7 @@ Acceptance: migrate a test identity and supported history into ciXnet, retain it
 
 - Establish a client/version matrix for Sideband, NomadNet, Columba, MeshChat and MeshChatX. Keep discontinued clients as migration and interoperability targets.
 - Test text, titles, Unicode, appearance, files, images, stamps, delivery proofs and duplicate delivery in both directions.
-- Add received audio playback, then voice recording using standard LXMF audio fields and compatible codecs.
+- Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Codec2 playback remains open.
 - Show unsupported content clearly and preserve it for export. Do not silently discard unknown fields.
 - Add quoted replies and reactions only after checking field conventions used by other clients.
 
@@ -43,6 +57,16 @@ Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension
 - Keep the standard NomadNet browser usable without NomadPL or retdns.
 - Document supported URL schemes and provide clear errors for unsupported ones.
 
+## Station directory updates
+
+- Publish the same compiled directory through ciXnet HTTPS and a Reticulum file destination. Clients never fetch the upstream source directory.
+- Provide a configured ciXnet Reticulum update address so users do not need to find and paste one.
+- Keep radio updates explicit, show progress, allow cancellation and retain the saved directory after failed or invalid transfers.
+- Preserve locally learned station records when replacing the compiled directory.
+- Check refresh with Internet access disabled, including interruption and restart.
+
+Current state: the existing ciXnet website publishes the station file and its native NomadNet address is preconfigured. A live download through the client matched the 31,835-byte source and imported 145 records. Transfer progress, explicit cancellation, cancellation on dialog close and identity changes are implemented. The shared publication filter remains first heard more than one month ago and last heard within 24 hours of compilation.
+
 ## 5. Platform reliability and distribution
 
 - Test locked-screen Android reception overnight, reconnects and battery use on real devices.
@@ -51,4 +75,10 @@ Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension
 - Test USB/Bluetooth radio connections and station-profile selection before automatic tuning.
 - Publish the compatibility matrix, migration instructions and known limits with each release.
 
-Later: LXST calls, RRC group chat, optional onion connectivity and further service integrations.
+Later: optional group-chat integration, onion connectivity and further service integrations. LXST calls are part of the 1.0 scope.
+
+## RRC groups — initial client
+
+Implemented: RRC v1 numeric CBOR envelopes, authenticated hub links, hub discovery, join/part, text/notice/action display, ping replies, per-identity saved hubs/rooms and bounded history. A real exchange against the independent rrcd reference hub passed.
+
+Next: live MeshChatX-to-ciXnet exchanges, room lists, unread notifications, reconnect/backoff, moderation/keyed-room UI, resource notices, and group data in profile backups. RRC rooms use live hub connections; they do not provide LXMF offline delivery.

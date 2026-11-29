@@ -13,6 +13,7 @@ import {
   showToast,
 } from "./core.js";
 import { iconMarkup } from "./icons.js";
+import { openVoiceRecorder, stopVoiceCapture } from "./audio-ui.js";
 import { openCamera } from "./camera-ui.js";
 import {
   attachmentView,
@@ -247,6 +248,7 @@ export function openConversation(peer, context = null) {
     );
   }
   selectedFiles = [];
+  stopVoiceCapture();
   clearAttachmentPreviews();
   model.conversation = peer;
   model.draftPeer = peer;
@@ -263,7 +265,7 @@ export function openConversation(peer, context = null) {
       <div class="composer-actions"><div class="attachment-controls">
       <button type="button" id="attach-open" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu" title="Attach">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path transform="rotate(35 12 12)" d="M8 9v8a4 4 0 0 0 8 0V7a3 3 0 0 0-6 0v10a1 1 0 0 0 2 0V8"/></svg></button>
-      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><small>Up to 8 files · 8 MiB total</small></div>
+      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><button type="button" id="record-audio">Voice message</button><small>Up to 8 files · 8 MiB total</small></div>
       <input type="file" id="file-picker" multiple hidden><input type="file" id="image-picker" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       <input type="file" id="camera-picker" accept="image/*" capture="user" hidden>
       </div><button class="primary" id="send-message" aria-label="Send message" title="Send message"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button></div></div>
@@ -297,6 +299,28 @@ export function openConversation(peer, context = null) {
   $("attach-image").onclick = () => {
     closeAttachmentMenu();
     $("image-picker").click();
+  };
+  $("record-audio").onclick = () => {
+    closeAttachmentMenu();
+    const owner = model.active.id;
+    openVoiceRecorder((file) => {
+      if (model.active?.id !== owner || model.conversation !== peer) return;
+      try {
+        validateSelection([...selectedFiles.map((item) => item.file), file]);
+        if (selectedFiles.some((item) => item.audio != null))
+          throw new Error("Attach one voice recording per message.");
+        selectedFiles.push({
+          file,
+          original: file,
+          image: false,
+          audio: 16,
+          sizeChoice: "original",
+        });
+        renderSelectedFiles();
+      } catch (error) {
+        $("send-error").textContent = error.message;
+      }
+    });
   };
   const cameraOwner = model.active.id;
   /** Attach a captured image only while its original identity and conversation remain active. */
@@ -460,7 +484,7 @@ export async function sendMessage(event) {
     $("send-form") === composer;
   try {
     const attachments = await Promise.all(
-      files.map((item) => encodeFile(item.file, item.image)),
+      files.map((item) => encodeFile(item.file, item.image, item.audio)),
     );
     await api("messaging/send", { owner, peer, content, attachments });
     if (stillHere()) {
@@ -616,5 +640,6 @@ export function clearMessageDraft() {
   searchState = { key: "", matches: [] };
   searchContext = null;
   selectedFiles = [];
+  stopVoiceCapture();
   clearAttachmentPreviews();
 }

@@ -52,7 +52,10 @@ class Network:
         self.core = None
         self.phase = "not_started"
         self.error = None
-        self.announces = {}
+        from discovery_store import DiscoveryStore
+
+        self.discovery = DiscoveryStore(self.data)
+        self.announces = self.discovery.load()
         self.lock = threading.RLock()
         self.local_enabled = False
         self.started = None
@@ -230,6 +233,16 @@ class Network:
                 )
                 == destination_hash
             )
+            is_group = (
+                RNS.Destination.hash_from_name_and_identity(
+                    "rrc.hub", announced_identity
+                )
+                == destination_hash
+            )
+            if is_group:
+                from rrc_protocol import hub_name
+
+                name = hub_name(app_data) or "RRC hub"
             decoded = readable_announce(app_data)
             dns_info = None
             if is_dns:
@@ -269,6 +282,7 @@ class Network:
                             (is_node, "node"),
                             (is_html, "nomadpl"),
                             (is_dns, "dns"),
+                            (is_group, "group"),
                             (is_relay, "relay"),
                             (is_transport, "transport"),
                         )
@@ -279,6 +293,14 @@ class Network:
                 "data": decoded,
                 "dns": dns_info,
             }
+            store = getattr(self, "discovery", None)
+            if store:
+                try:
+                    store.remember(self.announces[address])
+                except Exception as error:
+                    RNS.log(
+                        "Could not save discovery entry: " + str(error), RNS.LOG_ERROR
+                    )
             if len(self.announces) > MAX_DISCOVERED_DESTINATIONS:
                 del self.announces[next(iter(self.announces))]
 

@@ -1,3 +1,4 @@
+import { freshness, applyFreshness } from "./announce-freshness.js";
 /** Live Reticulum status and announce views. This module does not start timers. */
 import { $, model, api, escapeHTML, showToast } from "./core.js";
 import { announceTime } from "./announce-time.js";
@@ -78,6 +79,7 @@ export function renderAnnounces() {
     selectedAnnounce,
     model.network.phase,
     visible,
+    visible.map((entry) => freshness(entry.received)),
   ]);
   if (
     list.dataset.announcePage === signature &&
@@ -122,6 +124,7 @@ export function renderAnnounces() {
         lxmf: "station",
         nomadpl: "nomadpl",
         dns: "dns",
+        group: "group",
         relay: "relay",
         transport: "transport",
       }[entry.kind] || "unknown";
@@ -130,6 +133,7 @@ export function renderAnnounces() {
       station: "Station",
       nomadpl: "NomadPL",
       dns: "DNS",
+      group: "Group hub",
       relay: "Relay",
       transport: "Transport",
       unknown: "Other",
@@ -140,6 +144,7 @@ export function renderAnnounces() {
       selectedAnnounce === entry.address,
     );
     button.title = label + " · " + entry.address;
+    applyFreshness(button, entry.received);
     button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1000).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
     /** Show the details belonging to this announced destination. */
     button.onclick = () => showAnnounce(entry);

@@ -1,3 +1,5 @@
+import { initDialogs } from "./dialogs.js";
+import { renderGroups, resetGroups } from "./groups-ui.js";
 /** Application entry point: explicit navigation, startup, and one polling loop.
  * Feature modules export functions instead of replacing each other's functions.
  */
@@ -50,8 +52,9 @@ let lastPollError = "";
 /** Switch views without removing the browser's live document from the DOM. */
 function showTab(tab) {
   model.tab = tab;
-  $("detail").classList.toggle("hidden", tab === "browse");
+  $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
   $("browse-detail").classList.toggle("hidden", tab !== "browse");
+  $("groups-detail").classList.toggle("hidden", tab !== "groups");
   model.conversation = null;
   $("search").value = "";
   document
@@ -63,22 +66,26 @@ function showTab(tab) {
     contacts: "Messages",
     browse: "Browse",
     announces: "Announces",
+    groups: "Groups",
   }[tab];
   $("compose").classList.toggle("hidden", tab !== "contacts");
   $("search").placeholder = {
     contacts: "Search contacts and messages",
     browse: "Search services",
     announces: "Filter announces",
+    groups: "Search hubs and rooms",
   }[tab];
   $("search").setAttribute("aria-label", $("search").placeholder);
   document
     .querySelector(".app-body")
-    .classList.toggle("mobile-content", tab === "browse");
+    .classList.toggle("mobile-content", ["browse", "groups"].includes(tab));
   if (tab === "contacts") {
     renderWelcome(showCompose);
     renderConversations();
   } else if (tab === "browse") {
     renderBrowse();
+  } else if (tab === "groups") {
+    renderGroups().catch((error) => showToast(error.message));
   } else {
     renderAnnounceWelcome();
     renderAnnounces();
@@ -145,6 +152,7 @@ async function poll() {
         updateWelcomeStatus();
       } else if (model.tab === "announces") renderAnnounces();
       else if (model.tab === "browse") renderBrowseNodes();
+      else if (model.tab === "groups") await renderGroups();
     }
     lastPollError = "";
   } catch (error) {
@@ -161,6 +169,7 @@ async function poll() {
 
 /** Initialize feature modules and restore the receiver's current client state. */
 async function start() {
+  initDialogs();
   initDownloads();
   initAbout();
   initProtection();
@@ -234,6 +243,8 @@ async function start() {
     if (model.tab === "contacts") renderConversations();
     else if (model.tab === "announces") renderAnnounces();
     else if (model.tab === "browse") renderBrowseNodes();
+    else if (model.tab === "groups")
+      renderGroups().catch((error) => showToast(error.message));
   };
   /** Return to identity selection without carrying over the active conversation. */
   $("identity-switch").onclick = async () => {
@@ -249,6 +260,7 @@ async function start() {
       .querySelectorAll("dialog[open]")
       .forEach((dialog) => dialog.close());
     resetBrowser();
+    resetGroups();
     clearMessageDraft();
     model.active = null;
     model.conversation = null;

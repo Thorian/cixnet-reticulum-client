@@ -139,6 +139,10 @@ An identity export backs up the key only. You can also copy the complete data fo
 | Startup after reboot | Not automatic. | Not automatic. | Not supplied by this preview. |
 | Use phone's existing history | Pair with phone. | Authorise the paired computer. | Requires verified Linux desktop runtime. |
 
+## Day and night appearance
+
+Open **Settings → Appearance** and choose **Day**, **Night** or **Follow device**. The change applies immediately, without saving or restarting the network. Day uses the white backgrounds, charcoal text and forest green of ciXnet Search. The choice is remembered in this browser or app on this device.
+
 ## Your identity
 
 Your identity contains the keys that identify you on the network. Its nickname, public name and symbol make it easier to recognise.
@@ -245,6 +249,14 @@ The current limit is **eight attachments and 8 MiB total per message**. Attachme
 
 Disabling image display stops automatic preview loading in the interface. It does not remove the image bytes from an LXMF message already being received. Resumable transfers and per-byte progress are not available yet.
 
+### Voice messages (next version)
+
+Open a conversation, choose the paperclip and **Voice message**. Tap **Record**, allow microphone access, and tap **Stop** when finished. Recording stops after 60 seconds or when the app goes into the background. Listen to the preview, then choose **Attach recording**. Send it with the normal send arrow; recording does not send anything by itself.
+
+For a received Ogg/Opus voice note, choose **Load voice message** to fetch the audio, then use the playback controls. Loading is explicit so a slow radio link does not start a large transfer unexpectedly. Other LXMF audio modes remain downloadable, but ciXnet cannot play Codec2 yet.
+
+Voice notes use the standard LXMF audio field, with one recording per message. They are included in message archives and full profile backups. Browser recording requires microphone access and an Opus-capable browser; Chromium uses its audio encoder to convert recordings into Ogg/Opus.
+
 ## Messages when connections disappear
 
 Propagation servers act like mailboxes. A sender leaves a copy, and the recipient collects it later. A mailbox can be useful even if it is isolated and people only encounter it while passing through an area.
@@ -289,9 +301,7 @@ and last-heard time. Open **Radio profile** to see the configuration values.
 Hearing an advertisement does not mean the station's radio is within range:
 the announce may have reached you through an Internet connection or other nodes.
 
-You can import a compiled JSON file, request an update from ciXnet, or enter a
-Reticulum file address to fetch a list through the network. The public update
-endpoints still need deployment. Failed imports leave the saved list intact.
+Choose **Update over Reticulum** to fetch the compiled directory from the existing ciXnet website. Its file address is already filled in. Progress and a Cancel button appear during transfer; closing the dialog also cancels it. Failed or cancelled transfers keep the saved directory and locally learned stations. You can also import a compiled JSON file. The separate HTTPS copy still needs deployment.
 The client never downloads RMAP's website itself.
 
 Our weekly directory compiler includes stations first heard more than a calendar
@@ -486,3 +496,21 @@ The source tools can convert a closed Sideband or original MeshChat database int
 ### Full profile backup
 
 Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.
+
+## Groups
+
+![Groups and discovered hubs](images/groups-hubs.png)
+
+Open **Groups** to see discovered RRC hubs, or paste a hub destination and press **Connect**. Connecting identifies your selected Reticulum identity to that hub. Enter a room name and press **Join room**. Sending becomes available after the hub confirms your membership. **Leave room** parts the selected room; **Disconnect** closes the hub connection.
+
+The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Reconnect manually after restarting. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
+
+## Station table and discovery age
+
+![Station distances and navigation links](images/station-table.png)
+
+Settings → **Saved stations and radio profiles** shows station names, distance, frequency, bandwidth, spreading factor, coding rate and last-heard date. Use your location or enter coordinates to sort by distance. **Map** opens Google Maps; **Navigate** asks the phone’s navigation app to open the coordinates. Directory updates are under **Update station directory**.
+
+Browse remembers discovered services across restarts, bounded to 10,000 destinations. The background fades in five stages: under 15 minutes, under one hour, under six hours, under 24 hours and older. The protocol colour remains the same. Last-heard time is retained; a saved service is not proof that it is currently reachable.
+
+Tap outside a popup to close it. Edited identity/settings forms offer **Save**, **Discard** or **Keep editing**. Invalid or failed saves leave the editor open.

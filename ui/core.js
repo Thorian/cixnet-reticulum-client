@@ -1,3 +1,4 @@
+import { openDialog } from "./dialogs.js";
 import { beginActivity } from "./activity.js";
 /** Shared UI state. Private keys never belong here; export is an explicit action. */
 export const model = {
@@ -147,7 +148,7 @@ export function showToast(message) {
 
 /** Open a modal dialog only when it is not already open. */
 export function showDialog(id) {
-  if (!$(id).open) $(id).showModal();
+  openDialog($(id));
 }
 
 /** Prefer a live public name, then saved metadata, then the destination address. */

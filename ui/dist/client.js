@@ -11731,6 +11731,102 @@
     }
   });
 
+  // ui/dialogs.js
+  var baselines = /* @__PURE__ */ new WeakMap();
+  var guardedForms = /* @__PURE__ */ new Set(["settings-form", "identity-form", "manage-form"]);
+  function dialogSnapshot(dialog) {
+    const form = [...dialog.querySelectorAll("form")].find(
+      (f) => guardedForms.has(f.id)
+    );
+    if (!form) return null;
+    const fields = [...form.querySelectorAll("input,select,textarea")].filter((e) => e.id !== "theme-mode" && !e.disabled).map((e) => [
+      e.id,
+      e.type === "checkbox" || e.type === "radio" ? e.checked : e.type === "file" ? [...e.files].map((f) => f.name).join(";") : e.value
+    ]);
+    return JSON.stringify([fields, dialog.unsavedState?.()]);
+  }
+  function openDialog(dialog) {
+    if (dialog.open) return;
+    baselines.set(dialog, dialogSnapshot(dialog));
+    dialog.showModal();
+  }
+  function outsideDialog(dialog, event) {
+    const box = dialog.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  }
+  function requestDialogClose(dialog) {
+    if (!dialog?.open) return;
+    const baseline = baselines.get(dialog);
+    if (baseline == null || baseline === dialogSnapshot(dialog)) {
+      dialog.close();
+      return;
+    }
+    if (document.getElementById("unsaved-dialog")?.open) return;
+    const prompt = document.createElement("dialog");
+    prompt.id = "unsaved-dialog";
+    prompt.innerHTML = '<h2>Save changes?</h2><p>You have unsaved changes.</p><div class="group-controls"><button type="button" data-choice="save" class="primary">Save</button><button type="button" data-choice="discard">Discard</button><button type="button" data-choice="keep">Keep editing</button></div>';
+    prompt.addEventListener("close", () => prompt.remove(), { once: true });
+    prompt.onclick = (event) => {
+      const choice = event.target.closest("[data-choice]")?.dataset.choice;
+      if (!choice) return;
+      prompt.close();
+      if (choice === "discard") dialog.close();
+      else if (choice === "save") {
+        const form = [...dialog.querySelectorAll("form")].find(
+          (f) => guardedForms.has(f.id)
+        );
+        form?.requestSubmit();
+      }
+    };
+    document.body.append(prompt);
+    prompt.showModal();
+  }
+  function initDialogs() {
+    let down = null;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        const dialog = event.target.closest("dialog[open]");
+        down = dialog && event.target === dialog && outsideDialog(dialog, event) ? dialog : null;
+      },
+      true
+    );
+    document.addEventListener(
+      "pointerup",
+      (event) => {
+        if (down && event.target === down && outsideDialog(down, event))
+          requestDialogClose(down);
+        down = null;
+      },
+      true
+    );
+    document.addEventListener(
+      "cancel",
+      (event) => {
+        if (event.target.matches("dialog")) {
+          event.preventDefault();
+          requestDialogClose(event.target);
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "click",
+      (event) => {
+        const close = event.target.closest(
+          '[data-close],.dialog-top button[aria-label="Close"]'
+        );
+        if (!close) return;
+        const dialog = close.closest("dialog");
+        if (!dialog) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        requestDialogClose(dialog);
+      },
+      true
+    );
+  }
+
   // ui/activity.js
   var activities = /* @__PURE__ */ new Map();
   var indicator;
@@ -11892,7 +11988,7 @@
     toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
   }
   function showDialog(id) {
-    if (!$(id).open) $(id).showModal();
+    openDialog($(id));
   }
   function peerName(address) {
     return model.network.announces.find((entry) => entry.address === address)?.display_name || model.peerNames[address] || `${address.slice(0, 12)}\u2026`;
@@ -11902,6 +11998,168 @@
       hour: "2-digit",
       minute: "2-digit"
     });
+  }
+
+  // ui/groups-ui.js
+  var selectedHub = null;
+  var selectedRoom = null;
+  var currentOwner = null;
+  var busy = false;
+  var signature = "";
+  var renderEpoch = 0;
+  function resetGroups() {
+    selectedHub = selectedRoom = currentOwner = null;
+    signature = "";
+    $("groups-detail").replaceChildren();
+  }
+  async function perform(path, body) {
+    if (busy || !model.active) return;
+    busy = true;
+    const owner = model.active.id;
+    $("groups-detail").setAttribute("aria-busy", "true");
+    try {
+      await api("groups/" + path, { owner, ...body });
+      if (model.active?.id !== owner) return;
+      signature = "";
+      await renderGroups();
+      return true;
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      busy = false;
+      $("groups-detail").removeAttribute("aria-busy");
+    }
+  }
+  async function renderGroups() {
+    if (model.tab !== "groups" || !model.active) return;
+    const epoch = ++renderEpoch;
+    const owner = model.active.id;
+    if (currentOwner !== owner) {
+      resetGroups();
+      currentOwner = owner;
+    }
+    const result = await api("groups/status", {
+      owner,
+      hub: selectedHub,
+      room: selectedRoom
+    });
+    if (model.active?.id !== owner || model.tab !== "groups" || epoch !== renderEpoch)
+      return;
+    const query = $("search").value.trim().toLowerCase();
+    const discovered = model.network.announces.filter((a) => a.kind === "group");
+    const next = JSON.stringify([
+      result,
+      discovered,
+      selectedHub,
+      selectedRoom,
+      query,
+      busy
+    ]);
+    if (next === signature) return;
+    signature = next;
+    const list = $("list-content");
+    list.innerHTML = `<h3 class="browser-list-heading">Group hubs</h3>`;
+    const all = new Map(
+      discovered.map((h) => [
+        h.address,
+        {
+          address: h.address,
+          name: h.display_name || "RRC hub",
+          rooms: [],
+          phase: "discovered"
+        }
+      ])
+    );
+    for (const hub2 of result.hubs) all.set(hub2.address, hub2);
+    for (const hub2 of [...all.values()].sort(
+      (a, b) => a.name.localeCompare(b.name)
+    )) {
+      if (!`${hub2.name} ${hub2.address} ${hub2.rooms.join(" ")}`.toLowerCase().includes(query))
+        continue;
+      const button = document.createElement("button");
+      button.className = "browser-site entry-group";
+      button.classList.toggle("entry-selected", hub2.address === selectedHub);
+      button.innerHTML = `<strong>${escapeHTML(hub2.name)}</strong><small>${escapeHTML(hub2.phase.replaceAll("_", " "))}</small>`;
+      button.onclick = () => {
+        selectedHub = hub2.address;
+        selectedRoom = hub2.rooms[0] || null;
+        signature = "";
+        renderGroups().catch((e) => showToast(e.message));
+      };
+      list.append(button);
+    }
+    if (!all.size)
+      list.insertAdjacentHTML(
+        "beforeend",
+        '<p class="list-empty">Listening for RRC hubs. You can also enter a hub address.</p>'
+      );
+    const pane = $("groups-detail");
+    if (!pane.querySelector("#group-connect")) {
+      pane.innerHTML = `<div class="groups-panel"><h2>Groups</h2><p class="muted">RRC relay rooms \xB7 compatible with MeshChatX</p>
+      <form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button></form>
+      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button><button type="button" id="group-part">Leave room</button></form>
+      <div id="group-rooms" class="group-controls"></div><div id="group-messages" role="log" aria-label="Room messages"></div>
+      <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
+      $("group-connect").onsubmit = (e) => {
+        e.preventDefault();
+        selectedHub = $("group-hub").value.trim();
+        perform("connect", {
+          hub: selectedHub,
+          name: all.get(selectedHub)?.name
+        });
+      };
+      $("group-disconnect").onclick = () => perform("action", { hub: selectedHub, action: "disconnect" });
+      $("group-join").onsubmit = (e) => {
+        e.preventDefault();
+        selectedRoom = $("group-room").value.trim().toLowerCase();
+        perform("action", {
+          hub: selectedHub,
+          room: selectedRoom,
+          action: "join"
+        });
+      };
+      $("group-part").onclick = () => perform("action", {
+        hub: selectedHub,
+        room: selectedRoom,
+        action: "part"
+      });
+      $("group-send").onsubmit = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const input = $("group-text"), text = input.value;
+        const sent = await perform("action", {
+          hub: selectedHub,
+          room: selectedRoom,
+          action: "send",
+          text
+        });
+        if (sent && input.value === text) input.value = "";
+      };
+    }
+    const hub = all.get(selectedHub);
+    if (selectedHub && document.activeElement !== $("group-hub"))
+      $("group-hub").value = selectedHub;
+    $("group-status").textContent = hub ? `${hub.name} \xB7 ${hub.phase.replaceAll("_", " ")}${hub.error ? " \xB7 " + hub.error : ""}` : "Choose or connect to a hub";
+    $("group-rooms").replaceChildren();
+    for (const room of hub?.rooms || []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = room;
+      button.setAttribute("aria-pressed", String(room === selectedRoom));
+      button.onclick = () => {
+        selectedRoom = room;
+        signature = "";
+        renderGroups().catch((e) => showToast(e.message));
+      };
+      $("group-rooms").append(button);
+    }
+    $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
+    $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
+    const log = $("group-messages"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.innerHTML = result.messages.map(
+      (m) => `<article class="group-message"><strong>${escapeHTML(m.nick || m.sender.slice(0, 8))}</strong><time>${escapeHTML(new Date(m.received * 1e3).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</time><p>${escapeHTML(m.body)}</p>${m.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`
+    ).join("");
+    if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
   // ui/downloads.js
@@ -12400,10 +12658,10 @@
   }
 
   // ui/protection-ui.js
-  var busy = false;
+  var busy2 = false;
   async function verify(profile, action) {
-    if (busy) throw new Error("Finish the current Windows Hello prompt first");
-    busy = true;
+    if (busy2) throw new Error("Finish the current Windows Hello prompt first");
+    busy2 = true;
     try {
       const { job } = await api(`identity/protection/${action}`, {
         owner: profile.id
@@ -12419,7 +12677,7 @@
         await new Promise((resolve) => setTimeout(resolve, 700));
       }
     } finally {
-      busy = false;
+      busy2 = false;
     }
   }
   async function ensureIdentityUnlocked(profile) {
@@ -12506,7 +12764,7 @@
     $("manage-error").textContent = "";
     previewIdentity();
     renderIconChoices(previewIdentity);
-    $("manage-dialog").showModal();
+    showDialog("manage-dialog");
   }
   function previewIdentity() {
     applyAvatar($("manage-preview-avatar"), {
@@ -12773,6 +13031,275 @@
     }[status] || { mark: "", tone: "pending", label: status || "" };
   }
 
+  // ui/opus-audio.js
+  function oggCRC(bytes) {
+    let crc = 0;
+    for (const byte of bytes) {
+      crc ^= byte << 24;
+      for (let bit = 0; bit < 8; bit++)
+        crc = crc << 1 ^ (crc & 2147483648 ? 79764919 : 0);
+    }
+    return crc >>> 0;
+  }
+  function opusOgg(header, packets, samples, serial = crypto.getRandomValues(new Uint32Array(1))[0]) {
+    if (new TextDecoder().decode(header.slice(0, 8)) !== "OpusHead" || header.length < 19 || !packets.length)
+      throw new Error("The browser did not produce Opus audio.");
+    const preSkip = new DataView(header.buffer, header.byteOffset).getUint16(
+      10,
+      true
+    );
+    const tags = new Uint8Array(22);
+    tags.set(new TextEncoder().encode("OpusTags"));
+    new DataView(tags.buffer).setUint32(8, 6, true);
+    tags.set(new TextEncoder().encode("ciXnet"), 12);
+    let sequence = 0;
+    function page(packet, flags, granule) {
+      const segments = Math.floor(packet.length / 255) + 1;
+      if (segments > 255) throw new Error("Audio packet is too large.");
+      const bytes = new Uint8Array(27 + segments + packet.length);
+      bytes.set(new TextEncoder().encode("OggS"));
+      bytes[5] = flags;
+      const view = new DataView(bytes.buffer);
+      view.setBigUint64(6, BigInt(granule), true);
+      view.setUint32(14, serial, true);
+      view.setUint32(18, sequence++, true);
+      bytes[26] = segments;
+      bytes.fill(255, 27, 27 + segments - 1);
+      bytes[26 + segments] = packet.length % 255;
+      bytes.set(packet, 27 + segments);
+      view.setUint32(22, oggCRC(bytes), true);
+      return bytes;
+    }
+    const pages = [page(header, 2, 0), page(tags, 0, 0)];
+    let elapsed = 0;
+    for (let index = 0; index < packets.length; index++) {
+      const packet = packets[index];
+      elapsed += packet.samples;
+      const last = index === packets.length - 1;
+      if (last && elapsed < samples + preSkip)
+        throw new Error("Audio encoding ended early.");
+      pages.push(
+        page(packet.bytes, last ? 4 : 0, last ? samples + preSkip : elapsed)
+      );
+    }
+    return new Blob(pages, { type: "audio/ogg" });
+  }
+  async function recordingToOgg(blob) {
+    const prefix = new Uint8Array(await blob.slice(0, 256).arrayBuffer());
+    if (new TextDecoder().decode(prefix.slice(0, 4)) === "OggS" && new TextDecoder().decode(prefix).includes("OpusHead"))
+      return blob;
+    if (!globalThis.AudioEncoder || !globalThis.AudioData)
+      throw new Error(
+        "Voice recording needs a browser with Opus encoding support."
+      );
+    const context = new AudioContext();
+    let decoded;
+    try {
+      decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    } finally {
+      await context.close();
+    }
+    const frames = Math.ceil(decoded.duration * 48e3);
+    if (!frames || frames > 61 * 48e3)
+      throw new Error("Record between a moment and 60 seconds.");
+    const offline = new OfflineAudioContext(1, frames, 48e3);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    const pcm = (await offline.startRendering()).getChannelData(0);
+    const config = {
+      codec: "opus",
+      sampleRate: 48e3,
+      numberOfChannels: 1,
+      bitrate: 16e3,
+      opus: { format: "opus", frameDuration: 2e4 }
+    };
+    if (!(await AudioEncoder.isConfigSupported(config)).supported)
+      throw new Error("This browser cannot encode Opus voice notes.");
+    let header, failure;
+    const packets = [];
+    const encoder = new AudioEncoder({
+      output(chunk, metadata) {
+        if (metadata?.decoderConfig?.description)
+          header = new Uint8Array(metadata.decoderConfig.description).slice();
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        packets.push({
+          bytes,
+          samples: Math.round((chunk.duration || 2e4) * 48e3 / 1e6)
+        });
+      },
+      error(error) {
+        failure = error;
+      }
+    });
+    try {
+      encoder.configure(config);
+      for (let offset = 0; offset < pcm.length; offset += 960) {
+        const frame = new Float32Array(960);
+        frame.set(pcm.subarray(offset, offset + 960));
+        const data = new AudioData({
+          format: "f32",
+          sampleRate: 48e3,
+          numberOfFrames: 960,
+          numberOfChannels: 1,
+          timestamp: Math.round(offset * 1e6 / 48e3),
+          data: frame
+        });
+        try {
+          encoder.encode(data);
+        } finally {
+          data.close();
+        }
+        if (encoder.encodeQueueSize > 20) await encoder.flush();
+      }
+      await encoder.flush();
+      if (failure) throw failure;
+      if (!header) throw new Error("The browser omitted the Opus header.");
+      return opusOgg(header, packets, pcm.length);
+    } finally {
+      if (encoder.state !== "closed") encoder.close();
+    }
+  }
+
+  // ui/audio-ui.js
+  var activeDialog2;
+  function stopVoiceCapture() {
+    activeDialog2?.close();
+  }
+  function openVoiceRecorder(onRecording) {
+    stopVoiceCapture();
+    const dialog = document.createElement("dialog");
+    activeDialog2 = dialog;
+    dialog.className = "camera-dialog";
+    dialog.innerHTML = `<div class="dialog-top"><h2>Voice message</h2><button type="button" aria-label="Close recorder">\xD7</button></div>
+    <p role="status">Record up to 60 seconds, then listen before attaching.</p>
+    <audio controls hidden aria-label="Recording preview"></audio>
+    <div class="camera-actions"><button type="button" class="primary record-start">Record</button><button type="button" class="record-stop" hidden>Stop</button><button type="button" class="primary record-use" hidden>Attach recording</button></div>`;
+    const status = dialog.querySelector("[role=status]");
+    const start2 = dialog.querySelector(".record-start");
+    const stop = dialog.querySelector(".record-stop");
+    const use = dialog.querySelector(".record-use");
+    const player = dialog.querySelector("audio");
+    let stream2, recorder, timer3, limit, previewURL, recording, closed = false;
+    function releaseMicrophone() {
+      clearInterval(timer3);
+      clearTimeout(limit);
+      stream2?.getTracks().forEach((track) => track.stop());
+      stream2 = null;
+    }
+    function finish() {
+      if (recorder?.state === "recording") recorder.stop();
+      releaseMicrophone();
+      stop.hidden = true;
+    }
+    const onHidden = () => {
+      if (document.hidden) finish();
+    };
+    dialog.querySelector('[aria-label="Close recorder"]').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      closed = true;
+      finish();
+      player.pause();
+      player.removeAttribute("src");
+      if (previewURL) URL.revokeObjectURL(previewURL);
+      document.removeEventListener("visibilitychange", onHidden);
+      if (activeDialog2 === dialog) activeDialog2 = null;
+      dialog.remove();
+    };
+    start2.onclick = async () => {
+      start2.disabled = true;
+      use.hidden = true;
+      recording = null;
+      player.pause();
+      player.hidden = true;
+      if (previewURL) {
+        URL.revokeObjectURL(previewURL);
+        previewURL = null;
+      }
+      try {
+        if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder)
+          throw new Error("Microphone recording is unavailable in this browser.");
+        const mimeType = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find(
+          (type) => MediaRecorder.isTypeSupported(type)
+        );
+        if (!mimeType || !mimeType.startsWith("audio/ogg") && !globalThis.AudioEncoder)
+          throw new Error("This browser cannot record LXMF Opus voice notes.");
+        status.textContent = "Waiting for microphone permission\u2026";
+        stream2 = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true },
+          video: false
+        });
+        if (closed || document.hidden) {
+          releaseMicrophone();
+          if (!closed) {
+            start2.disabled = false;
+            status.textContent = "Return to the app and tap Record to start.";
+          }
+          return;
+        }
+        const parts = [];
+        recorder = new MediaRecorder(stream2, {
+          mimeType,
+          audioBitsPerSecond: 16e3
+        });
+        recorder.ondataavailable = (event) => {
+          if (event.data.size) parts.push(event.data);
+        };
+        recorder.onstop = async () => {
+          releaseMicrophone();
+          if (closed) return;
+          status.textContent = "Preparing recording\u2026";
+          try {
+            const blob = await recordingToOgg(
+              new Blob(parts, { type: mimeType })
+            );
+            if (closed) return;
+            recording = new File([blob], "voice.opus", { type: "audio/ogg" });
+            previewURL = URL.createObjectURL(blob);
+            player.src = previewURL;
+            player.hidden = false;
+            use.hidden = false;
+            status.textContent = "Listen, then attach or record again.";
+          } catch (error) {
+            if (!closed) status.textContent = error.message;
+          } finally {
+            start2.disabled = false;
+            start2.textContent = "Record again";
+          }
+        };
+        recorder.onerror = () => {
+          finish();
+          status.textContent = "Recording failed. Please try again.";
+        };
+        const began = Date.now();
+        status.textContent = "Recording \xB7 0s / 60s";
+        timer3 = setInterval(() => {
+          status.textContent = `Recording \xB7 ${Math.floor((Date.now() - began) / 1e3)}s / 60s`;
+        }, 250);
+        limit = setTimeout(finish, 6e4);
+        stop.hidden = false;
+        recorder.start();
+      } catch (error) {
+        releaseMicrophone();
+        start2.disabled = false;
+        status.textContent = error.message;
+      }
+    };
+    stop.onclick = finish;
+    use.onclick = () => {
+      if (recording) {
+        const file = recording;
+        dialog.close();
+        onRecording(file);
+      }
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   // ui/camera-ui.js
   function stopCamera(stream2) {
     stream2?.getTracks().forEach((track) => track.stop());
@@ -12935,11 +13462,16 @@
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES)
       throw new Error("Attachments must total at most 8 MiB per message.");
   }
-  function encodeFile(file, image) {
+  function encodeFile(file, image, audio) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-      reader.onload = () => resolve({ name: file.name, data: reader.result.split(",")[1], image });
+      reader.onload = () => resolve({
+        name: file.name,
+        data: reader.result.split(",")[1],
+        image,
+        ...audio != null ? { audio } : {}
+      });
       reader.readAsDataURL(file);
     });
   }
@@ -12954,7 +13486,14 @@
     return response.blob();
   }
   var previewURLs = [];
+  var audioPlayers = [];
   function clearAttachmentPreviews() {
+    audioPlayers.forEach((player) => {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    });
+    audioPlayers = [];
     previewURLs.forEach((url) => URL.revokeObjectURL(url));
     previewURLs = [];
   }
@@ -13002,6 +13541,36 @@
       preview.textContent = "Show image";
       preview.onclick = () => load(preview, true);
       row.append(preview);
+    }
+    if (item.audio === 16) {
+      const play = document.createElement("button");
+      play.type = "button";
+      play.textContent = "Load voice message";
+      play.onclick = async () => {
+        play.disabled = true;
+        try {
+          const blob = await fetchAttachment(owner, message, item.position);
+          if (!row.isConnected) return;
+          const player = document.createElement("audio");
+          player.controls = true;
+          player.preload = "metadata";
+          player.setAttribute("aria-label", "Voice message");
+          const url = URL.createObjectURL(blob);
+          previewURLs.push(url);
+          audioPlayers.push(player);
+          player.src = url;
+          row.append(player);
+          play.remove();
+        } catch (failure) {
+          error.textContent = failure.message;
+          play.disabled = false;
+        }
+      };
+      row.append(play);
+    } else if (item.audio != null) {
+      const format = document.createElement("small");
+      format.textContent = `LXMF audio mode ${item.audio} \xB7 download to play in a compatible client`;
+      row.append(format);
     }
     row.append(error);
     return row;
@@ -13114,7 +13683,7 @@
     if (model.tab !== "contacts") return;
     const query = $("search").value.trim().toLocaleLowerCase();
     scheduleSearch(query);
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       model.messages,
       model.conversation,
       model.draftPeer,
@@ -13125,9 +13694,9 @@
       model.network.announces,
       query
     ]);
-    if (signature === listSignature && $("list-content").firstElementChild?.dataset.conversationList)
+    if (signature2 === listSignature && $("list-content").firstElementChild?.dataset.conversationList)
       return;
-    listSignature = signature;
+    listSignature = signature2;
     const latestMessages = conversationMatches(
       model.messages,
       query,
@@ -13170,6 +13739,7 @@
       );
     }
     selectedFiles = [];
+    stopVoiceCapture();
     clearAttachmentPreviews();
     model.conversation = peer;
     model.draftPeer = peer;
@@ -13186,7 +13756,7 @@
       <div class="composer-actions"><div class="attachment-controls">
       <button type="button" id="attach-open" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu" title="Attach">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path transform="rotate(35 12 12)" d="M8 9v8a4 4 0 0 0 8 0V7a3 3 0 0 0-6 0v10a1 1 0 0 0 2 0V8"/></svg></button>
-      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><small>Up to 8 files \xB7 8 MiB total</small></div>
+      <div id="attachment-menu" class="attachment-menu" hidden><button type="button" id="attach-file">File</button><button type="button" id="attach-image">Image</button><button type="button" id="take-photo">Take photo</button><button type="button" id="record-audio">Voice message</button><small>Up to 8 files \xB7 8 MiB total</small></div>
       <input type="file" id="file-picker" multiple hidden><input type="file" id="image-picker" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       <input type="file" id="camera-picker" accept="image/*" capture="user" hidden>
       </div><button class="primary" id="send-message" aria-label="Send message" title="Send message"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button></div></div>
@@ -13215,6 +13785,28 @@
     $("attach-image").onclick = () => {
       closeAttachmentMenu();
       $("image-picker").click();
+    };
+    $("record-audio").onclick = () => {
+      closeAttachmentMenu();
+      const owner = model.active.id;
+      openVoiceRecorder((file) => {
+        if (model.active?.id !== owner || model.conversation !== peer) return;
+        try {
+          validateSelection([...selectedFiles.map((item) => item.file), file]);
+          if (selectedFiles.some((item) => item.audio != null))
+            throw new Error("Attach one voice recording per message.");
+          selectedFiles.push({
+            file,
+            original: file,
+            image: false,
+            audio: 16,
+            sizeChoice: "original"
+          });
+          renderSelectedFiles();
+        } catch (error) {
+          $("send-error").textContent = error.message;
+        }
+      });
     };
     const cameraOwner = model.active.id;
     const addPhoto = (file) => {
@@ -13353,7 +13945,7 @@
     const stillHere = () => model.active?.id === owner && model.conversation === peer && $("send-form") === composer;
     try {
       const attachments = await Promise.all(
-        files.map((item) => encodeFile(item.file, item.image))
+        files.map((item) => encodeFile(item.file, item.image, item.audio))
       );
       await api("messaging/send", { owner, peer, content, attachments });
       if (stillHere()) {
@@ -13387,10 +13979,10 @@
     const relevant = model.messages.filter(
       (message) => message.peer === model.conversation
     );
-    const signature = JSON.stringify(relevant);
-    if (box.dataset.signature === signature) return;
+    const signature2 = JSON.stringify(relevant);
+    if (box.dataset.signature === signature2) return;
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
-    box.dataset.signature = signature;
+    box.dataset.signature = signature2;
     clearAttachmentPreviews();
     box.replaceChildren();
     for (const message of relevant) {
@@ -13487,7 +14079,22 @@
     searchState = { key: "", matches: [] };
     searchContext = null;
     selectedFiles = [];
+    stopVoiceCapture();
     clearAttachmentPreviews();
+  }
+
+  // ui/announce-freshness.js
+  function freshness(received, now = Date.now() / 1e3) {
+    const age = Math.max(0, now - Number(received));
+    if (!Number.isFinite(age)) return 4;
+    return [15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60].filter(
+      (limit) => age >= limit
+    ).length;
+  }
+  function applyFreshness(element, received) {
+    element.dataset.freshness = String(freshness(received));
+    if (received)
+      element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
   }
 
   // ui/lxmf-links.js
@@ -14273,7 +14880,7 @@
       discoveredPage = 0;
     }
     const nodes = discoveredNodes(model.network.announces, selectedKinds);
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       state.bookmarks,
       [...selectedKinds],
       state.history[state.index]?.url,
@@ -14282,16 +14889,17 @@
         ({
           address,
           display_name,
-          kind
-        }) => ({ address, display_name, kind })
+          kind,
+          received
+        }) => ({ address, display_name, kind, freshness: freshness(received) })
       ),
       query,
       model.active.id,
       discoveredPage
     ]);
-    if (signature === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
+    if (signature2 === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
       return;
-    nodeSignature = signature;
+    nodeSignature = signature2;
     $("list-content").dataset.browserNodes = "true";
     $("list-content").replaceChildren();
     for (const [title, entries] of [
@@ -14307,6 +14915,7 @@
         nodes.map((item) => ({
           name: item.display_name || "Unnamed station",
           kind: item.kind,
+          received: item.received,
           address: item.address,
           url: item.kind === "nomadpl" ? `nomadpl://${item.address}/` : `${item.address}:/page/index.mu`
         }))
@@ -14382,6 +14991,7 @@
         const button = document.createElement("button");
         button.className = "browser-site";
         button.title = entry.url;
+        if (entry.received) applyFreshness(button, entry.received);
         const name = document.createElement("strong");
         name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
         const address = document.createElement("small");
@@ -14962,17 +15572,18 @@
       (announcePage + 1) * ANNOUNCES_PER_PAGE
     );
     const list = $("list-content");
-    const signature = JSON.stringify([
+    const signature2 = JSON.stringify([
       query,
       announcePage,
       entries.length,
       selectedAnnounce,
       model.network.phase,
-      visible
+      visible,
+      visible.map((entry) => freshness(entry.received))
     ]);
-    if (list.dataset.announcePage === signature && list.querySelector(".announce-page"))
+    if (list.dataset.announcePage === signature2 && list.querySelector(".announce-page"))
       return;
-    list.dataset.announcePage = signature;
+    list.dataset.announcePage = signature2;
     list.replaceChildren();
     const navigation = document.createElement("div");
     navigation.className = "announce-page";
@@ -15007,6 +15618,7 @@
         lxmf: "station",
         nomadpl: "nomadpl",
         dns: "dns",
+        group: "group",
         relay: "relay",
         transport: "transport"
       }[entry.kind] || "unknown";
@@ -15015,6 +15627,7 @@
         station: "Station",
         nomadpl: "NomadPL",
         dns: "DNS",
+        group: "Group hub",
         relay: "Relay",
         transport: "Transport",
         unknown: "Other"
@@ -15025,6 +15638,7 @@
         selectedAnnounce === entry.address
       );
       button.title = label + " \xB7 " + entry.address;
+      applyFreshness(button, entry.received);
       button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1e3).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
       button.onclick = () => showAnnounce(entry);
       $("list-content").append(button);
@@ -15114,6 +15728,62 @@
     });
   }
 
+  // ui/station-transfer.js
+  function stationTransfer(api2, {
+    owner,
+    url,
+    onProgress,
+    isCurrent = () => true,
+    wait = () => new Promise((resolve) => setTimeout(resolve, 500))
+  }) {
+    let job;
+    let cancelled = false;
+    let cancelRequest;
+    function cancel() {
+      cancelled = true;
+      if (job && !cancelRequest) {
+        cancelRequest = api2("browser/cancel", { owner, id: job.id });
+        cancelRequest.catch(() => {
+        });
+      }
+    }
+    function stopped() {
+      if (!isCurrent()) cancel();
+      return cancelled;
+    }
+    const done = (async () => {
+      onProgress({ phase: "finding_path", progress: 0 });
+      try {
+        job = await api2("browser/open", {
+          owner,
+          url,
+          max_bytes: 4 * 1024 * 1024
+        });
+        if (stopped()) {
+          cancel();
+          return { cancelled: true };
+        }
+        while (!["done", "error", "cancelled"].includes(job.phase)) {
+          onProgress(job);
+          await wait();
+          if (stopped()) return { cancelled: true };
+          job = await api2("browser/status", { owner, id: job.id });
+          if (stopped()) return { cancelled: true };
+        }
+        if (job.phase === "cancelled") return { cancelled: true };
+        if (job.phase !== "done")
+          throw new Error(job.error || "Station transfer failed");
+        onProgress({ phase: "importing", progress: 1 });
+        const result = await api2("stations/from-download", { owner, id: job.id });
+        return { cancelled: false, ...result };
+      } catch (error) {
+        if (cancelled) return { cancelled: true };
+        throw error;
+      }
+    })();
+    return { done, cancel };
+  }
+
   // ui/station-location.js
   function stationLocation(geolocation) {
     let watch;
@@ -15176,24 +15846,29 @@
     dialog.id = "stations-dialog";
     dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
-    <label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
+    <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
     <button type="button" id="stations-sort">Sort by distance</button>
     <button type="button" id="stations-locate">Use my location</button>
-    <p id="stations-location-status" role="status"></p>
+    </div><p id="stations-location-status" role="status"></p>
     <p class="muted">Position stays on this client. Leave both fields empty to sort by last heard.</p>
-    <button type="button" id="stations-web">Update from ciXnet</button>
+    <details><summary>Update station directory</summary><button type="button" id="stations-web">Update over Internet</button>
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
-    <label>Reticulum file address<input id="stations-url" placeholder="destination:/file/stations-v1.json"></label>
-    <button type="button" id="stations-radio">Fetch list over Reticulum</button>
+    <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
+    <button type="button" id="stations-radio">Update over Reticulum</button>
+    <button type="button" id="stations-cancel" hidden>Cancel update</button>
+    <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
+    <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
-    <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
+    </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
     document.body.append(dialog);
     dialog.querySelector("button").onclick = () => dialog.close();
     let timer3;
     let locationRequest;
+    let transfer;
     dialog.addEventListener("close", () => {
       clearTimeout(timer3);
+      transfer?.cancel();
       locationRequest?.cancel();
     });
     document.addEventListener("visibilitychange", () => {
@@ -15209,16 +15884,17 @@
       try {
         const result = await api("stations/list", position);
         $("stations-status").textContent = `${result.stations.length} stations \xB7 ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1e3).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating\u2026" : result.refresh.error || ""}`;
-        $("stations-results").innerHTML = result.stations.slice(0, 200).map(
-          (s) => `<article class="announce-item"><strong>${escapeHTML(s.name)}</strong>
-        <p>${s.distance_km === void 0 ? "" : `${s.distance_km} km \xB7 `}${s.frequency / 1e6} MHz \xB7 ${s.bandwidth / 1e3} kHz \xB7 SF${s.sf} \xB7 4/${s.cr}</p>
-        <small>${escapeHTML(s.sources.join(" + "))} \xB7 advertised \xB7 last heard ${escapeHTML(new Date(s.last_seen * 1e3).toLocaleString())}</small>
-        <details><summary>Radio profile</summary><pre>${escapeHTML(JSON.stringify({ frequency: s.frequency, bandwidth: s.bandwidth, spreadingfactor: s.sf, codingrate: s.cr }, null, 2))}</pre></details></article>`
-        ).join("") || "No stations saved yet. Compatible discovery announces will be learned while the receiver runs.";
-        if (result.stations.length > 200)
+        $("stations-results").innerHTML = result.stations.length ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th></tr></thead><tbody>${result.stations.slice(0, 500).map((s) => {
+          const lat2 = Number(s.latitude), lon2 = Number(s.longitude);
+          const located = s.latitude != null && s.longitude != null && Number.isFinite(lat2) && Number.isFinite(lon2) && Math.abs(lat2) <= 90 && Math.abs(lon2) <= 180;
+          const maps = located ? `https://www.google.com/maps/search/?api=1&query=${lat2},${lon2}` : "";
+          const nav = located ? `geo:${lat2},${lon2}?q=${lat2},${lon2}(${encodeURIComponent(s.name)})` : "";
+          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td></tr>`;
+        }).join("")}</tbody></table></div>` : "No stations saved yet.";
+        if (result.stations.length > 500)
           $("stations-results").insertAdjacentText(
             "beforeend",
-            "Showing the first 200 stations. Enter a position to see the nearest first."
+            "Showing the first 500 stations; use your position to show the closest first."
           );
         if (result.refresh.phase === "loading" && dialog.open)
           timer3 = setTimeout(render, 1e3);
@@ -15272,32 +15948,56 @@
         event.target.value = "";
       }
     };
+    $("stations-cancel").onclick = () => {
+      transfer?.cancel();
+      $("stations-cancel").disabled = true;
+      $("stations-transfer-status").textContent = "Cancelling update\u2026";
+    };
     $("stations-radio").onclick = async () => {
+      if (transfer) return;
+      const owner = model.active?.id;
+      if (!owner) return;
       const button = $("stations-radio");
+      const cancel = $("stations-cancel");
+      const progress2 = $("stations-progress");
+      const status = $("stations-transfer-status");
       button.disabled = true;
+      $("stations-web").disabled = true;
+      $("stations-file").disabled = true;
+      cancel.hidden = false;
+      cancel.disabled = false;
+      progress2.hidden = false;
       try {
-        const owner = model.active.id;
-        let job = await api("browser/open", {
+        transfer = stationTransfer(api, {
           owner,
-          url: $("stations-url").value
-        });
-        while (!["done", "error", "cancelled"].includes(job.phase)) {
-          if (!dialog.open) {
-            await api("browser/cancel", { owner, id: job.id });
-            return;
+          url: $("stations-url").value,
+          isCurrent: () => dialog.open && model.active?.id === owner,
+          onProgress(job) {
+            const labels = {
+              finding_path: "Finding route",
+              connecting: "Connecting",
+              requesting: "Waiting for directory",
+              receiving: "Receiving directory",
+              importing: "Saving directory"
+            };
+            status.textContent = `${labels[job.phase] || job.phase}${job.progress ? ` \xB7 ${Math.round(job.progress * 100)}%` : "\u2026"}`;
+            if (job.progress > 0) progress2.value = job.progress;
+            else progress2.removeAttribute("value");
+            cancel.disabled = job.phase === "importing";
           }
-          $("stations-status").textContent = `Reticulum list: ${job.phase}`;
-          await new Promise((resolve) => setTimeout(resolve, 1e3));
-          job = await api("browser/status", { owner, id: job.id });
-        }
-        if (job.phase !== "done")
-          throw new Error(job.error || "Transfer cancelled");
-        await api("stations/from-download", { owner, id: job.id });
-        await render();
+        });
+        const result = await transfer.done;
+        status.textContent = result.cancelled ? "Update cancelled. Saved stations kept." : `Directory updated \xB7 ${result.imported} stations.`;
+        if (dialog.open && model.active?.id === owner) await render();
       } catch (error) {
-        $("stations-status").textContent = error.message;
+        status.textContent = `${error.message}. Saved stations kept.`;
       } finally {
+        transfer = null;
         button.disabled = false;
+        $("stations-web").disabled = false;
+        $("stations-file").disabled = false;
+        cancel.hidden = true;
+        progress2.hidden = true;
       }
     };
   }
@@ -15356,6 +16056,7 @@
     });
   }
   function openSettings() {
+    $("theme-mode").value = document.documentElement.dataset.themePreference || "dark";
     $("local-discovery").checked = model.settings.localDiscovery;
     $("fallback").checked = model.settings.fallback;
     $("fallback-host").value = model.settings.fallbackHost || "gw.cixnet.org";
@@ -15388,6 +16089,7 @@
     $("interface-add").textContent = "Add";
     $("settings-error").textContent = "";
     renderInterfaces();
+    $("settings-dialog").unsavedState = () => interfaceDrafts;
     showDialog("settings-dialog");
     refreshProtection().catch((error) => showToast(error.message));
   }
@@ -15502,8 +16204,9 @@
   var lastPollError = "";
   function showTab(tab) {
     model.tab = tab;
-    $("detail").classList.toggle("hidden", tab === "browse");
+    $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
     $("browse-detail").classList.toggle("hidden", tab !== "browse");
+    $("groups-detail").classList.toggle("hidden", tab !== "groups");
     model.conversation = null;
     $("search").value = "";
     document.querySelectorAll("[data-tab]").forEach(
@@ -15512,21 +16215,25 @@
     $("list-title").textContent = {
       contacts: "Messages",
       browse: "Browse",
-      announces: "Announces"
+      announces: "Announces",
+      groups: "Groups"
     }[tab];
     $("compose").classList.toggle("hidden", tab !== "contacts");
     $("search").placeholder = {
       contacts: "Search contacts and messages",
       browse: "Search services",
-      announces: "Filter announces"
+      announces: "Filter announces",
+      groups: "Search hubs and rooms"
     }[tab];
     $("search").setAttribute("aria-label", $("search").placeholder);
-    document.querySelector(".app-body").classList.toggle("mobile-content", tab === "browse");
+    document.querySelector(".app-body").classList.toggle("mobile-content", ["browse", "groups"].includes(tab));
     if (tab === "contacts") {
       renderWelcome(showCompose);
       renderConversations();
     } else if (tab === "browse") {
       renderBrowse();
+    } else if (tab === "groups") {
+      renderGroups().catch((error) => showToast(error.message));
     } else {
       renderAnnounceWelcome();
       renderAnnounces();
@@ -15584,6 +16291,7 @@
           updateWelcomeStatus();
         } else if (model.tab === "announces") renderAnnounces();
         else if (model.tab === "browse") renderBrowseNodes();
+        else if (model.tab === "groups") await renderGroups();
       }
       lastPollError = "";
     } catch (error) {
@@ -15597,6 +16305,7 @@
     }
   }
   async function start() {
+    initDialogs();
     initDownloads();
     initAbout();
     initProtection();
@@ -15656,6 +16365,8 @@
       if (model.tab === "contacts") renderConversations();
       else if (model.tab === "announces") renderAnnounces();
       else if (model.tab === "browse") renderBrowseNodes();
+      else if (model.tab === "groups")
+        renderGroups().catch((error) => showToast(error.message));
     };
     $("identity-switch").onclick = async () => {
       if (model.active) {
@@ -15668,6 +16379,7 @@
       }
       document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
       resetBrowser();
+      resetGroups();
       clearMessageDraft();
       model.active = null;
       model.conversation = null;

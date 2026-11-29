@@ -56,6 +56,7 @@ def stage(root, reticulum, lxmf, retdns=None, nomadpl=None):
     (client / "__init__.py").touch()
     sources = {
         "RNS": reticulum / "RNS",
+        "cbor2": dependency_root("cbor2") / "cbor2",
         "LXMF": lxmf / "LXMF",
         "retdns": dependency_root("retdns", retdns) / "retdns",
         "nomadpl": dependency_root("nomadpl", nomadpl) / "nomadpl",

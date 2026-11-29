@@ -71,6 +71,8 @@ function renderInterfaces() {
 
 /** Populate the settings dialog from the current saved configuration. */
 function openSettings() {
+  $("theme-mode").value =
+    document.documentElement.dataset.themePreference || "dark";
   $("local-discovery").checked = model.settings.localDiscovery;
   $("fallback").checked = model.settings.fallback;
   $("fallback-host").value = model.settings.fallbackHost || "gw.cixnet.org";
@@ -110,6 +112,7 @@ function openSettings() {
   $("interface-add").textContent = "Add";
   $("settings-error").textContent = "";
   renderInterfaces();
+  $("settings-dialog").unsavedState = () => interfaceDrafts;
   showDialog("settings-dialog");
   refreshProtection().catch((error) => showToast(error.message));
 }

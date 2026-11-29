@@ -43,6 +43,9 @@ class Application:
         self.protection = IdentityProtection(profiles.directory)
         self.web = WebServices(profiles, parent_origin=self.origin, ui_root=ui_root)
         self.browser = NomadBrowser(profiles, self.web)
+        from groups import Groups
+
+        self.groups = Groups(profiles, network)
         self.network.on_destination = self.messaging.outbox.path_available
         from fallback import FallbackGateway
 
@@ -123,6 +126,22 @@ class Application:
         owner = body.get("owner")
         if isinstance(owner, str):
             self.protection.require_unlocked(owner)
+        if path.startswith("/api/groups/"):
+            self.profiles.get(owner)
+            self.protection.require_unlocked(owner)
+            if path == "/api/groups/status":
+                return self.groups.status(owner, body.get("hub"), body.get("room"))
+            if path == "/api/groups/connect":
+                return self.groups.connect(owner, body.get("hub"), body.get("name"))
+            if path == "/api/groups/action":
+                return self.groups.action(
+                    owner,
+                    body.get("hub"),
+                    body.get("action"),
+                    body.get("room"),
+                    body.get("text"),
+                )
+            raise KeyError(path)
         if path == "/api/stations/list":
             return self.network.stations.list(
                 body.get("latitude"), body.get("longitude")
@@ -290,7 +309,13 @@ class Application:
             )
             kind = image_type(data) if image else None
             return IdentityDownload(
-                name, data, kind[1] if kind else "application/octet-stream"
+                name,
+                data,
+                kind[1]
+                if kind
+                else "audio/ogg"
+                if data.startswith(b"OggS") and b"OpusHead" in data[:256]
+                else "application/octet-stream",
             )
         if path == "/api/network/start":
             self.network.start(

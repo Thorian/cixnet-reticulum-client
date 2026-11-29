@@ -66,7 +66,7 @@ export async function openIdentityManager(profile) {
   $("manage-error").textContent = "";
   previewIdentity();
   renderIconChoices(previewIdentity);
-  $("manage-dialog").showModal();
+  showDialog("manage-dialog");
 }
 /** Render the current icon and color draft without saving profile changes. */
 function previewIdentity() {

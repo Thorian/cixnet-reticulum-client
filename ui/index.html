@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ciXnet · Client</title>
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -100,7 +101,8 @@
         <nav class="mobile-tabs tabs" aria-label="Main navigation">
           <button data-tab="contacts" class="active">Contacts</button>
           <button data-tab="browse">Browse</button>
-          <button data-tab="announces">Announces</button>
+          <button data-tab="announces">Announces</button
+          ><button data-tab="groups">Groups</button>
         </nav>
         <div class="app-body">
           <section class="sidebar">
@@ -122,7 +124,8 @@
             <nav class="tabs" aria-label="Main navigation">
               <button data-tab="contacts" class="active">Contacts</button
               ><button data-tab="browse">Browse</button
-              ><button data-tab="announces">Announces</button>
+              ><button data-tab="announces">Announces</button
+              ><button data-tab="groups">Groups</button>
             </nav>
             <div class="section-title">
               <h1 id="list-title">Messages</h1>
@@ -158,6 +161,7 @@
           ></div>
           <section id="detail" class="detail"></section>
           <section id="browse-detail" class="detail hidden"></section>
+          <section id="groups-detail" class="detail hidden"></section>
         </div>
         <footer class="app-footer">
           <span>ciXnet / independent by design</span
@@ -321,6 +325,17 @@
         <button data-close aria-label="Close">×</button>
       </div>
       <form id="settings-form">
+        <label
+          >Appearance
+          <select id="theme-mode">
+            <option value="dark">Night</option>
+            <option value="light">Day</option>
+            <option value="system">Follow device</option>
+          </select>
+        </label>
+        <p class="muted">
+          Applies immediately and is remembered on this device.
+        </p>
         <p class="muted">
           Nickname, display name, and avatar are managed separately.
         </p>
