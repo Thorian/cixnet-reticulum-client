@@ -301,9 +301,7 @@ and last-heard time. Open **Radio profile** to see the configuration values.
 Hearing an advertisement does not mean the station's radio is within range:
 the announce may have reached you through an Internet connection or other nodes.
 
-You can import a compiled JSON file, request an update from ciXnet, or enter a
-Reticulum file address to fetch a list through the network. The public update
-endpoints still need deployment. Failed imports leave the saved list intact.
+Choose **Update over Reticulum** to fetch the compiled directory from the existing ciXnet website. Its file address is already filled in. Progress and a Cancel button appear during transfer; closing the dialog also cancels it. Failed or cancelled transfers keep the saved directory and locally learned stations. You can also import a compiled JSON file. The separate HTTPS copy still needs deployment.
 The client never downloads RMAP's website itself.
 
 Our weekly directory compiler includes stations first heard more than a calendar

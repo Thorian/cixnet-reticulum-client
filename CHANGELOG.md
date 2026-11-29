@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preconfigure station updates from the existing ciXnet NomadNet website, with progress and cancellation.
+
 - Add day and night appearance, with an option to follow the device theme.
 
 - Receive and play standard LXMF Ogg/Opus voice messages.

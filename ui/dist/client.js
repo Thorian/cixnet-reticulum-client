@@ -15449,6 +15449,62 @@
     });
   }
 
+  // ui/station-transfer.js
+  function stationTransfer(api2, {
+    owner,
+    url,
+    onProgress,
+    isCurrent = () => true,
+    wait = () => new Promise((resolve) => setTimeout(resolve, 500))
+  }) {
+    let job;
+    let cancelled = false;
+    let cancelRequest;
+    function cancel() {
+      cancelled = true;
+      if (job && !cancelRequest) {
+        cancelRequest = api2("browser/cancel", { owner, id: job.id });
+        cancelRequest.catch(() => {
+        });
+      }
+    }
+    function stopped() {
+      if (!isCurrent()) cancel();
+      return cancelled;
+    }
+    const done = (async () => {
+      onProgress({ phase: "finding_path", progress: 0 });
+      try {
+        job = await api2("browser/open", {
+          owner,
+          url,
+          max_bytes: 4 * 1024 * 1024
+        });
+        if (stopped()) {
+          cancel();
+          return { cancelled: true };
+        }
+        while (!["done", "error", "cancelled"].includes(job.phase)) {
+          onProgress(job);
+          await wait();
+          if (stopped()) return { cancelled: true };
+          job = await api2("browser/status", { owner, id: job.id });
+          if (stopped()) return { cancelled: true };
+        }
+        if (job.phase === "cancelled") return { cancelled: true };
+        if (job.phase !== "done")
+          throw new Error(job.error || "Station transfer failed");
+        onProgress({ phase: "importing", progress: 1 });
+        const result = await api2("stations/from-download", { owner, id: job.id });
+        return { cancelled: false, ...result };
+      } catch (error) {
+        if (cancelled) return { cancelled: true };
+        throw error;
+      }
+    })();
+    return { done, cancel };
+  }
+
   // ui/station-location.js
   function stationLocation(geolocation) {
     let watch;
@@ -15521,14 +15577,19 @@
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
     <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
     <button type="button" id="stations-radio">Update over Reticulum</button>
+    <button type="button" id="stations-cancel" hidden>Cancel update</button>
+    <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
+    <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
     <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
     document.body.append(dialog);
     dialog.querySelector("button").onclick = () => dialog.close();
     let timer3;
     let locationRequest;
+    let transfer;
     dialog.addEventListener("close", () => {
       clearTimeout(timer3);
+      transfer?.cancel();
       locationRequest?.cancel();
     });
     document.addEventListener("visibilitychange", () => {
@@ -15607,33 +15668,56 @@
         event.target.value = "";
       }
     };
+    $("stations-cancel").onclick = () => {
+      transfer?.cancel();
+      $("stations-cancel").disabled = true;
+      $("stations-transfer-status").textContent = "Cancelling update\u2026";
+    };
     $("stations-radio").onclick = async () => {
+      if (transfer) return;
+      const owner = model.active?.id;
+      if (!owner) return;
       const button = $("stations-radio");
+      const cancel = $("stations-cancel");
+      const progress2 = $("stations-progress");
+      const status = $("stations-transfer-status");
       button.disabled = true;
+      $("stations-web").disabled = true;
+      $("stations-file").disabled = true;
+      cancel.hidden = false;
+      cancel.disabled = false;
+      progress2.hidden = false;
       try {
-        const owner = model.active.id;
-        let job = await api("browser/open", {
+        transfer = stationTransfer(api, {
           owner,
           url: $("stations-url").value,
-          max_bytes: 4 * 1024 * 1024
-        });
-        while (!["done", "error", "cancelled"].includes(job.phase)) {
-          if (!dialog.open) {
-            await api("browser/cancel", { owner, id: job.id });
-            return;
+          isCurrent: () => dialog.open && model.active?.id === owner,
+          onProgress(job) {
+            const labels = {
+              finding_path: "Finding route",
+              connecting: "Connecting",
+              requesting: "Waiting for directory",
+              receiving: "Receiving directory",
+              importing: "Saving directory"
+            };
+            status.textContent = `${labels[job.phase] || job.phase}${job.progress ? ` \xB7 ${Math.round(job.progress * 100)}%` : "\u2026"}`;
+            if (job.progress > 0) progress2.value = job.progress;
+            else progress2.removeAttribute("value");
+            cancel.disabled = job.phase === "importing";
           }
-          $("stations-status").textContent = `Reticulum list: ${job.phase}${job.progress ? ` \xB7 ${Math.round(job.progress * 100)}%` : ""}`;
-          await new Promise((resolve) => setTimeout(resolve, 1e3));
-          job = await api("browser/status", { owner, id: job.id });
-        }
-        if (job.phase !== "done")
-          throw new Error(job.error || "Transfer cancelled");
-        await api("stations/from-download", { owner, id: job.id });
-        await render();
+        });
+        const result = await transfer.done;
+        status.textContent = result.cancelled ? "Update cancelled. Saved stations kept." : `Directory updated \xB7 ${result.imported} stations.`;
+        if (dialog.open && model.active?.id === owner) await render();
       } catch (error) {
-        $("stations-status").textContent = error.message;
+        status.textContent = `${error.message}. Saved stations kept.`;
       } finally {
+        transfer = null;
         button.disabled = false;
+        $("stations-web").disabled = false;
+        $("stations-file").disabled = false;
+        cancel.hidden = true;
+        progress2.hidden = true;
       }
     };
   }

@@ -43,7 +43,7 @@ Use my location requests one device location fix on demand. Android asks for for
 
 The station file is published under the existing ciXnet website at
 `nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`.
-The native NomadNet handler is installed but still awaits a website service restart.
+The native NomadNet handler is active on the same website identity; a client download and import passed.
 The gateway HTTPS copy remains to be deployed. The HTTPS endpoint
 requires TLS even if the separate information page stays plain HTTP. A failure
 is visible in the dialog; there is no fallback to scraping RMAP. No automatic

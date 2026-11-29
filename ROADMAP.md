@@ -65,7 +65,7 @@ Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension
 - Preserve locally learned station records when replacing the compiled directory.
 - Check refresh with Internet access disabled, including interruption and restart.
 
-Current state: the client can fetch a manually supplied Reticulum file address and validate/import the resulting directory. The published endpoint and default address still need to be configured. The shared publication filter remains first heard more than one month ago and last heard within 24 hours of compilation.
+Current state: the existing ciXnet website publishes the station file and its native NomadNet address is preconfigured. A live download through the client matched the 31,835-byte source and imported 145 records. Transfer progress, explicit cancellation, cancellation on dialog close and identity changes are implemented. The shared publication filter remains first heard more than one month ago and last heard within 24 hours of compilation.
 
 ## 5. Platform reliability and distribution
 

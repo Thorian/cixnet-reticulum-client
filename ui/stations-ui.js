@@ -1,5 +1,6 @@
 /** Saved public radio advertisements; positions are used locally, never announced. */
 import { $, api, model, escapeHTML, showDialog } from "./core.js";
+import { stationTransfer } from "./station-transfer.js";
 import { stationLocation } from "./station-location.js";
 
 export function initStations() {
@@ -17,14 +18,19 @@ export function initStations() {
     <label>Import compiled list<input type="file" id="stations-file" accept=".json,application/json"></label>
     <label>Reticulum file address<input id="stations-url" value="1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json" placeholder="destination:/file/stations-v1.json"></label>
     <button type="button" id="stations-radio">Update over Reticulum</button>
+    <button type="button" id="stations-cancel" hidden>Cancel update</button>
+    <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
+    <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
     <p id="stations-status" role="status"></p><div id="stations-results"></div>`;
   document.body.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
   let timer;
   let locationRequest;
+  let transfer;
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
+    transfer?.cancel();
     locationRequest?.cancel();
   });
   document.addEventListener("visibilitychange", () => {
@@ -115,34 +121,58 @@ export function initStations() {
       event.target.value = "";
     }
   };
+  $("stations-cancel").onclick = () => {
+    transfer?.cancel();
+    $("stations-cancel").disabled = true;
+    $("stations-transfer-status").textContent = "Cancelling update…";
+  };
   $("stations-radio").onclick = async () => {
+    if (transfer) return;
+    const owner = model.active?.id;
+    if (!owner) return;
     const button = $("stations-radio");
+    const cancel = $("stations-cancel");
+    const progress = $("stations-progress");
+    const status = $("stations-transfer-status");
     button.disabled = true;
+    $("stations-web").disabled = true;
+    $("stations-file").disabled = true;
+    cancel.hidden = false;
+    cancel.disabled = false;
+    progress.hidden = false;
     try {
-      const owner = model.active.id;
-      let job = await api("browser/open", {
+      transfer = stationTransfer(api, {
         owner,
         url: $("stations-url").value,
-        max_bytes: 4 * 1024 * 1024,
+        isCurrent: () => dialog.open && model.active?.id === owner,
+        onProgress(job) {
+          const labels = {
+            finding_path: "Finding route",
+            connecting: "Connecting",
+            requesting: "Waiting for directory",
+            receiving: "Receiving directory",
+            importing: "Saving directory",
+          };
+          status.textContent = `${labels[job.phase] || job.phase}${job.progress ? ` · ${Math.round(job.progress * 100)}%` : "…"}`;
+          if (job.progress > 0) progress.value = job.progress;
+          else progress.removeAttribute("value");
+          cancel.disabled = job.phase === "importing";
+        },
       });
-      while (!["done", "error", "cancelled"].includes(job.phase)) {
-        if (!dialog.open) {
-          await api("browser/cancel", { owner, id: job.id });
-          return;
-        }
-        $("stations-status").textContent =
-          `Reticulum list: ${job.phase}${job.progress ? ` · ${Math.round(job.progress * 100)}%` : ""}`;
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        job = await api("browser/status", { owner, id: job.id });
-      }
-      if (job.phase !== "done")
-        throw new Error(job.error || "Transfer cancelled");
-      await api("stations/from-download", { owner, id: job.id });
-      await render();
+      const result = await transfer.done;
+      status.textContent = result.cancelled
+        ? "Update cancelled. Saved stations kept."
+        : `Directory updated · ${result.imported} stations.`;
+      if (dialog.open && model.active?.id === owner) await render();
     } catch (error) {
-      $("stations-status").textContent = error.message;
+      status.textContent = `${error.message}. Saved stations kept.`;
     } finally {
+      transfer = null;
       button.disabled = false;
+      $("stations-web").disabled = false;
+      $("stations-file").disabled = false;
+      cancel.hidden = true;
+      progress.hidden = true;
     }
   };
 }

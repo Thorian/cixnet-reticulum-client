@@ -108,3 +108,10 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - Day mode was checked in the running client with existing conversations. Appearance changes do not submit settings or restart network interfaces.
 - The white, charcoal and forest-green palette follows ciXnet Search. Day-specific service colours preserve protocol distinctions.
 - The 1.0 scope now excludes operator tools and group communication; maps remain undecided.
+
+## 0.1.7-dev — station-update and audio test APK
+
+- All 55 frontend checks pass, including cancellation during job creation, identity changes and failed station downloads. Python station tests pass.
+- A native NomadNet transfer through the running client matched the 31,835-byte public file and imported 145 records. The UI reported success and retained locally learned entries.
+- Android version code 21 built successfully with day mode, Ogg/Opus voice notes and the station controls. The existing APK signing certificate was verified. No Android test device was attached; physical microphone and cross-client audio checks remain.
+- The published 0.1.6 release is unchanged. The updated local APK is a development build.
