@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from attachments import from_upload, image_type
+from history_archive import MAX_BYTES, export_history, import_history
 from nomad_browser import NomadBrowser
 from protection import IdentityProtection
 from web_services import WebServices
@@ -212,6 +213,15 @@ class Application:
                     body.get("remove", False),
                 )
             }
+        if path in ("/api/history/export", "/api/history/import"):
+            profile = self.profiles.get(body.get("owner"))
+            self.protection.require_unlocked(profile["id"])
+            if path.endswith("/export"):
+                return IdentityDownload(
+                    f"cixnet-{profile['id']}-history.json",
+                    export_history(self.messaging, profile["id"]),
+                )
+            return import_history(self.messaging, profile["id"], body.get("archive"))
         if path == "/api/identity/create":
             profile = self.profiles.create(body.get("nickname"))
             self.messaging.activate(profile)
@@ -447,7 +457,9 @@ class Handler(SimpleHTTPRequestHandler):
                 )
             length = int(lengths[0])
             limit = (
-                12 * 1024 * 1024
+                2 * MAX_BYTES + 1024 * 1024
+                if self.path == "/api/history/import"
+                else 12 * 1024 * 1024
                 if self.path == "/api/messaging/send"
                 else 5 * 1024 * 1024
                 if self.path == "/api/stations/import"

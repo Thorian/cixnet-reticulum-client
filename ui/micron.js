@@ -23,13 +23,18 @@ function inline(text, state) {
       i += 2;
       continue;
     }
-    if (text[i] !== "`" || i + 1 >= text.length) {
+    // Some pages omit the opening backtick on local page/file links.
+    // Require an explicit target so ordinary bracketed text stays unchanged.
+    const bareLink =
+      text[i] === "[" &&
+      /^\[[^`\]\n]+`(?::?\/(?:page|file)\/)[^`\]\n]+\]/.test(text.slice(i));
+    if (!bareLink && (text[i] !== "`" || i + 1 >= text.length)) {
       buffer += text[i++];
       continue;
     }
     flush();
-    const command = text[i + 1];
-    i += 2;
+    const command = bareLink ? "[" : text[i + 1];
+    i += bareLink ? 1 : 2;
     const toggle = { "!": "bold", "*": "italic", _: "underline" }[command];
     if (toggle) state.style[toggle] = !state.style[toggle];
     else if (command === "`") {
