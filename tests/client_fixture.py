@@ -21,6 +21,15 @@ def main():
     RNS.Transport.DESTINATION_COST = 8
     RNS.Transport.PR_VALUE = 8
     RNS.Transport.PR_COST = 8
+    from profiles import ProfileStore
+
+    # Each protocol test supplies its own loopback listener or gateway.
+    directory = Path(sys.argv[sys.argv.index("--data") + 1])
+    store = ProfileStore(directory)
+    if not store.path.exists():
+        state = store.read()
+        state["settings"]["interfaces"] = []
+        store._save(state)
     with patch("updates.Updates.start"):
         runpy.run_path(str(ROOT / "server.py"), run_name="__main__")
 
