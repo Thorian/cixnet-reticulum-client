@@ -203,6 +203,11 @@ def main(
             for router, _ in messaging.routers.values():
                 router.exit_handler()
             network.core.exit_handler()
+            # Linux stamp workers are child processes. Cancel their work before
+            # Python joins children at exit, including unfinished announces.
+            import RNS.Stamps
+
+            RNS.Stamps.cancel_all_work()
 
 
 if __name__ == "__main__":
