@@ -75,6 +75,13 @@ class DesktopTests(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
+            from profiles import ProfileStore
+
+            # Exercise process ownership without contacting public services.
+            store = ProfileStore(directory)
+            state = store.read()
+            state["settings"].update(fallback=False, checkUpdates=False)
+            store._save(state)
             receiver = Receiver(directory, no_local=True)
             try:
                 url = receiver.start()

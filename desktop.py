@@ -143,6 +143,7 @@ class Receiver:
         self.recent_output.clear()
         self.process = subprocess.Popen(
             self.command(),
+            env={**os.environ, "CIXNET_DESKTOP_PID": str(os.getpid())},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -239,6 +240,22 @@ def run_window(directory, url, receiver):
                 "<html><body style='background:#101914;color:#eee;font:18px sans-serif;padding:40px'><h1>Receiver stopped</h1><p>Restart ciXnet to reconnect. Your saved messages remain in the data folder.</p></body></html>"
             )
 
+    def watch_update():
+        request = directory / "updates" / "install-request.json"
+        handled = None
+        while not finished.wait(1):
+            try:
+                modified = request.stat().st_mtime_ns
+                if (
+                    modified != handled
+                    and json.loads(request.read_text("utf-8")).get("pid") == os.getpid()
+                ):
+                    handled = modified
+                    window.destroy()
+            except (OSError, ValueError):
+                pass
+
+    threading.Thread(target=watch_update, daemon=True).start()
     threading.Thread(target=watch_receiver, daemon=True).start()
     webview.start(
         gui="edgechromium" if sys.platform == "win32" else "gtk",

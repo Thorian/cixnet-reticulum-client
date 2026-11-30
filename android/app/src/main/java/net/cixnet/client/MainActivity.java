@@ -271,6 +271,7 @@ public final class MainActivity extends Activity {
   }
 
   private void monitorReceiver() {
+    installPendingUpdate();
     if (destroyed) return;
     try {
       JSONObject ready =
@@ -298,6 +299,62 @@ public final class MainActivity extends Activity {
   protected void onStart() {
     super.onStart();
     startForegroundService(new Intent(this, ReceiverService.class));
+  }
+
+  private void installPendingUpdate() {
+    File request = new File(getFilesDir(), "update-install-request");
+    if (!request.exists() || !request.delete()) return;
+    try {
+      File apk = new File(getFilesDir(), "cixnet/updates/ciXnet-debug.apk");
+      int flags =
+          Build.VERSION.SDK_INT >= 28
+              ? PackageManager.GET_SIGNING_CERTIFICATES
+              : PackageManager.GET_SIGNATURES;
+      android.content.pm.PackageInfo candidate =
+          getPackageManager().getPackageArchiveInfo(apk.getPath(), flags);
+      android.content.pm.PackageInfo installed =
+          getPackageManager().getPackageInfo(getPackageName(), flags);
+      if (candidate == null || !getPackageName().equals(candidate.packageName))
+        throw new IOException("Wrong update package");
+      android.content.pm.Signature[] candidateKeys =
+          Build.VERSION.SDK_INT >= 28
+              ? candidate.signingInfo.getApkContentsSigners()
+              : candidate.signatures;
+      android.content.pm.Signature[] installedKeys =
+          Build.VERSION.SDK_INT >= 28
+              ? installed.signingInfo.getApkContentsSigners()
+              : installed.signatures;
+      if (!java.util.Arrays.equals(candidateKeys, installedKeys))
+        throw new IOException("Update signing key does not match");
+      long next =
+          Build.VERSION.SDK_INT >= 28 ? candidate.getLongVersionCode() : candidate.versionCode;
+      long current =
+          Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+      if (next <= current) throw new IOException("This version is already installed");
+      if (!getPackageManager().canRequestPackageInstalls()) {
+        android.widget.Toast.makeText(
+                this,
+                "Allow ciXnet updates here, then tap Install update again",
+                android.widget.Toast.LENGTH_LONG)
+            .show();
+        startActivity(
+            new Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName())));
+        return;
+      }
+      Uri uri = Uri.parse("content://net.cixnet.client.update/update.apk");
+      startActivity(
+          new Intent(Intent.ACTION_VIEW)
+              .setDataAndType(uri, UpdateProvider.MIME)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+    } catch (Exception error) {
+      android.widget.Toast.makeText(
+              this,
+              "Cannot install update: " + error.getMessage(),
+              android.widget.Toast.LENGTH_LONG)
+          .show();
+    }
   }
 
   private boolean isOwnOrigin(Uri uri) {

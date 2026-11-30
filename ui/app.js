@@ -1,3 +1,4 @@
+import { initUpdates, renderUpdate } from "./updates-ui.js";
 import { initDialogs } from "./dialogs.js";
 import { renderGroups, resetGroups } from "./groups-ui.js";
 /** Application entry point: explicit navigation, startup, and one polling loop.
@@ -137,6 +138,7 @@ async function selectIdentity(profile) {
 async function poll() {
   try {
     await refreshNetwork();
+    renderUpdate(model.network.updates);
     if (model.active) {
       const owner = model.active.id;
       const protection = await api("identity/protection/status", { owner });
@@ -170,6 +172,7 @@ async function poll() {
 /** Initialize feature modules and restore the receiver's current client state. */
 async function start() {
   initDialogs();
+  initUpdates();
   initDownloads();
   initAbout();
   initProtection();

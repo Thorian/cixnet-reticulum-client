@@ -80,6 +80,7 @@ def run(service, directory, ui):
         on_message=received,
         stop_event=_stop,
         on_open_url=service.openBrowser,
+        on_install_update=service.installUpdate,
         private_api=True,
         internet=AndroidInternet(service),
     )

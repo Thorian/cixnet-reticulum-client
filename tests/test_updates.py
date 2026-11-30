@@ -1,0 +1,150 @@
+"""Release scheduling, download integrity, and installer boundaries."""
+
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from desktop_update import extract_bundle
+from updates import DAY, RELEASES, Updates, version_number
+
+
+def release(version="0.1.9", content=b"package", android=False):
+    name = "ciXnet-debug.apk" if android else "ciXnet-windows.zip"
+    return dict(
+        tag_name="v" + version,
+        draft=False,
+        prerelease=False,
+        assets=[
+            dict(
+                name=name,
+                size=len(content),
+                digest="sha256:" + hashlib.sha256(content).hexdigest(),
+                browser_download_url=f"{RELEASES}/download/v{version}/{name}",
+            )
+        ],
+    )
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.settings = {"checkUpdates": True}
+        self.profiles = SimpleNamespace(
+            directory=Path(self.temp.name), read=lambda: dict(settings=self.settings)
+        )
+        self.version_patch = patch("updates.installed_version", return_value="0.1.8")
+        self.version_patch.start()
+        self.updates = Updates(self.profiles)
+
+    def tearDown(self):
+        self.version_patch.stop()
+        self.updates.close()
+        self.temp.cleanup()
+
+    def response(self, data):
+        opener = Mock()
+        opener.open.return_value = io.BytesIO(data)
+        return patch("updates.build_opener", return_value=opener), opener
+
+    def test_daily_check_is_persisted_across_restart(self):
+        context, opener = self.response(json.dumps(release()).encode())
+        with context:
+            self.assertTrue(self.updates.check()["available"])
+            self.updates.check()
+            restarted = Updates(self.profiles)
+            restarted.check()
+        self.assertEqual(opener.open.call_count, 1)
+        self.assertEqual(restarted.status()["release"]["version"], "0.1.9")
+
+    def test_failed_checks_do_not_retry_until_next_day(self):
+        context, opener = self.response(b"not JSON")
+        with context:
+            self.updates.check()
+            self.assertTrue(self.updates.status()["error"])
+            self.updates.check()
+            self.assertEqual(opener.open.call_count, 1)
+            self.updates.state["checked"] -= DAY
+            self.updates.check()
+            self.assertEqual(opener.open.call_count, 2)
+
+    def test_disabling_checks_prevents_background_request(self):
+        self.settings["checkUpdates"] = False
+        self.updates.stop = Mock()
+        self.updates.stop.is_set.side_effect = [False, True]
+        with (
+            patch.object(self.updates, "check") as check,
+            patch("updates.threading.Thread") as thread,
+        ):
+            self.updates.start()
+            thread.call_args.kwargs["target"]()
+        check.assert_not_called()
+
+    def test_version_comparison_and_rejection_of_prereleases(self):
+        self.assertGreater(version_number("v0.1.10"), version_number("0.1.9"))
+        for value in ("latest", "0.1.9-preview", "../../evil"):
+            with self.assertRaises(ValueError):
+                version_number(value)
+        with self.assertRaises(ValueError):
+            self.updates.parse_release({**release(), "prerelease": True})
+        unsafe = release()
+        unsafe["assets"][0]["browser_download_url"] = "https://example.org/update.zip"
+        with self.assertRaises(ValueError):
+            self.updates.parse_release(unsafe)
+
+    def test_verified_download_and_android_install_handoff(self):
+        install = Mock()
+        self.updates.android_installer = install
+        self.updates.platform = "android"
+        self.updates.state["latest"] = self.updates.parse_release(release(android=True))
+        asset = self.updates.state["latest"]["asset"]
+        context, opener = self.response(b"package")
+        with context:
+            self.updates._download(asset)
+        self.assertEqual(self.updates.phase, "ready")
+        self.updates.install()
+        install.assert_called_once_with(
+            str(self.updates.directory / "ciXnet-debug.apk")
+        )
+        (self.updates.directory / "ciXnet-debug.apk").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.updates.install()
+        self.assertEqual(install.call_count, 1)
+
+    def test_checksum_failure_cannot_reach_installer(self):
+        self.updates.state["latest"] = self.updates.parse_release(release())
+        context, opener = self.response(b"invalid")
+        with context:
+            self.updates._download(self.updates.state["latest"]["asset"])
+        self.assertIn("checksum", self.updates.error)
+        self.assertFalse((self.updates.directory / "ciXnet-windows.zip").exists())
+        with self.assertRaises(ValueError):
+            self.updates.install()
+
+    def test_archive_traversal_and_missing_executables_are_rejected(self):
+        package = Path(self.temp.name) / "update.zip"
+        stage = Path(self.temp.name) / "stage"
+        stage.mkdir()
+        for name in (
+            "../escape",
+            "ciXnet/../../escape",
+            "ciXnet/C:/escape",
+            "ciXnet/file.txt",
+        ):
+            with self.subTest(name=name):
+                with zipfile.ZipFile(package, "w") as archive:
+                    archive.writestr(name, b"bad")
+                with self.assertRaises(ValueError):
+                    extract_bundle(package, stage)
+        self.assertFalse((Path(self.temp.name) / "escape").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -141,6 +141,37 @@ class OutboxTests(unittest.TestCase):
             )
         )
 
+    def test_delivery_wakes_only_queued_messages_for_same_owner_and_peer(self):
+        cases = [
+            ("1" * 64, self.owner, self.peer, "queued", 0),
+            ("2" * 64, self.owner, "9" * 32, "queued", 900),
+            ("3" * 64, "8" * 32, self.peer, "queued", 900),
+            ("4" * 64, self.owner, self.peer, "sending", 900),
+        ]
+        for ident, owner, peer, status, expected in cases:
+            self.app.store(ident, owner, peer, "out", "Pending", status)
+            self.app.db.execute(
+                "INSERT INTO outbox(id,owner,attempts,due) VALUES (?,?,6,900)",
+                (ident, owner),
+            )
+        self.app.db.commit()
+        self.app.outbox.complete(self.ident, self.owner)
+        for ident, owner, peer, status, expected in cases:
+            self.assertEqual(
+                self.app.db.execute(
+                    "SELECT due,attempts FROM outbox WHERE id=? AND owner=?",
+                    (ident, owner),
+                ).fetchone(),
+                (expected, 6),
+            )
+        # A duplicate delivery callback must leave subsequent retry delays alone.
+        self.app.db.execute("UPDATE outbox SET due=900")
+        self.app.db.commit()
+        self.app.outbox.complete(self.ident, self.owner)
+        self.assertEqual(
+            self.app.db.execute("SELECT min(due) FROM outbox").fetchone()[0], 900
+        )
+
     def test_newly_reachable_relay_joins_an_existing_transfer(self):
         """Add a newly reachable relay without discarding an ongoing transfer."""
         routes = self.batch(1)

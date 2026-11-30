@@ -54,6 +54,7 @@ def stage(root, reticulum, lxmf, retdns=None, nomadpl=None):
         if source.name != "desktop.py" and not source.name.startswith("build_"):
             shutil.copy2(source, client / source.name)
     (client / "__init__.py").touch()
+    shutil.copy2(root / "package.json", client / "package.json")
     sources = {
         "RNS": reticulum / "RNS",
         "cbor2": dependency_root("cbor2") / "cbor2",

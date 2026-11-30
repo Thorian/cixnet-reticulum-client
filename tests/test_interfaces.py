@@ -61,6 +61,64 @@ class InterfaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_interfaces([item, {**item, "name": "gateway"}])
 
+    def test_listener_backbone_and_advanced_options(self):
+        links = [
+            dict(
+                name="LAN TCP",
+                type="TCPServerInterface",
+                host="0.0.0.0",
+                port=4242,
+                enabled=True,
+                options={"mode": "access_point", "bitrate": 10000000},
+            ),
+            dict(
+                name="Backbone",
+                type="BackboneInterface",
+                host="example.org",
+                port=7822,
+                enabled=True,
+                options={},
+            ),
+            dict(
+                name="UDP",
+                type="UDPInterface",
+                enabled=True,
+                options={"listen_ip": "0.0.0.0", "listen_port": 4243},
+            ),
+        ]
+        result = definitions(True, links, {"devices": ["Wi-Fi"], "group_id": "test"})
+        self.assertEqual(result["ciXnet LAN TCP"]["listen_port"], 4242)
+        self.assertEqual(result["ciXnet Backbone"]["remote"], "example.org")
+        self.assertEqual(result["ciXnet UDP"]["listen_port"], 4243)
+        self.assertEqual(result["Local network"]["devices"], ["Wi-Fi"])
+        for options in (
+            {"type": "CustomInterface"},
+            {"enabled": True},
+            {"bad\nkey": "value"},
+            {"nested": {}},
+            {"value": float("nan")},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                definitions(False, [{**links[0], "options": options}])
+
+    def test_live_update_attaches_then_removes_listener(self):
+        with tempfile.TemporaryDirectory() as directory:
+            network = Network(Path(directory))
+            network.config_path.parent.mkdir()
+            network.core = Mock()
+            link = dict(
+                name="LAN TCP",
+                type="TCPServerInterface",
+                host="127.0.0.1",
+                port=4242,
+                enabled=True,
+            )
+            network.apply_interfaces(False, [link])
+            network.core.attach_interface.assert_called_once_with("ciXnet LAN TCP")
+            network.apply_interfaces(False, [])
+            network.core.detach_interface.assert_called_once_with("ciXnet LAN TCP")
+            self.assertEqual(network.managed, {})
+
     def test_failed_attach_restores_previous_configuration(self):
         """Roll back managed interface changes when attachment fails."""
         with tempfile.TemporaryDirectory() as directory:

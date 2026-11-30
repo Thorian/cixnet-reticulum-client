@@ -62,6 +62,7 @@ class Network:
         self.snapshot = {"interfaces": [], "peers": 0, "rx": 0, "tx": 0}
         self.test_listen, self.test_connect = test_listen, test_connect
         self.managed = {}
+        self.transport_enabled = False
         self.config_path = self.data / "network" / "config"
 
     @property
@@ -74,7 +75,7 @@ class Network:
                 self._stations = Stations(self.data)
             return self._stations
 
-    def start(self, local=True, interfaces=None):
+    def start(self, local=True, interfaces=None, local_options=None):
         """
         Start networking while keeping startup failures visible to the application.
         """
@@ -87,7 +88,7 @@ class Network:
                 )
             self.phase = "starting"
             self.local_enabled = local
-            self.managed = definitions(local, interfaces or [])
+            self.managed = definitions(local, interfaces or [], local_options)
             self._start()
 
     def _start(self):
@@ -97,7 +98,11 @@ class Network:
             configdir = self.data / "network"
             configdir.mkdir(exist_ok=True)
             write_config(
-                self.config_path, self.managed, self.test_listen, self.test_connect
+                self.config_path,
+                self.managed,
+                self.test_listen,
+                self.test_connect,
+                self.transport_enabled,
             )
             self.core = RNS.Reticulum(configdir=str(configdir), loglevel=3)
             RNS.Transport.register_announce_handler(self)
@@ -118,17 +123,23 @@ class Network:
                 self.error = str(error)
                 self.phase = "error"
 
-    def apply_interfaces(self, local, interfaces):
+    def apply_interfaces(self, local, interfaces, local_options=None):
         """Reconcile only our managed interfaces; preserve test links and routers.
 
         This executes on the main HTTP thread, using Reticulum's supported
         attach/detach API. Unreachable TCP peers reconnect in Reticulum itself.
         """
-        wanted = definitions(local, interfaces)
+        wanted = definitions(local, interfaces, local_options)
         previous = self.managed
         removed = [name for name in previous if previous[name] != wanted.get(name)]
         added = [name for name in wanted if wanted[name] != previous.get(name)]
-        write_config(self.config_path, wanted, self.test_listen, self.test_connect)
+        write_config(
+            self.config_path,
+            wanted,
+            self.test_listen,
+            self.test_connect,
+            self.transport_enabled,
+        )
         detached, attached = [], []
         try:
             for name in removed:
@@ -141,7 +152,11 @@ class Network:
                 attached.append(name)
         except Exception:
             write_config(
-                self.config_path, previous, self.test_listen, self.test_connect
+                self.config_path,
+                previous,
+                self.test_listen,
+                self.test_connect,
+                self.transport_enabled,
             )
             for name in attached:
                 self.core.detach_interface(name)

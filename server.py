@@ -82,6 +82,7 @@ def main(
     on_open_url=None,
     private_api=False,
     internet=None,
+    on_install_update=None,
 ):
     """Start the local services and serve the client on its loopback address."""
     args = parse_arguments(argv)
@@ -107,9 +108,11 @@ def main(
     # Reticulum and LXMF install signal handlers. Keep creation on the main thread;
     # HTTPServer (not ThreadingHTTPServer) also executes activation on this thread.
     saved_settings = profiles.read()["settings"]
+    network.transport_enabled = saved_settings.get("transportEnabled", False)
     network.start(
         saved_settings["localDiscovery"] and not args.no_local,
         saved_settings["interfaces"],
+        saved_settings.get("localOptions", {}),
     )
     if network.phase != "running":
         raise RuntimeError(f"Reticulum startup failed: {network.error}")
@@ -160,6 +163,10 @@ def main(
         application.access_key = secrets.token_urlsafe(32)
     if on_open_url is not None:
         application.open_browser = on_open_url
+    if on_install_update is not None:
+        application.updates.android_installer = on_install_update
+        application.updates.platform = "android"
+    application.updates.start()
     application.groups.start()
     server.application = application
     print(f"ciXnet client: http://127.0.0.1:{port}", flush=True)
@@ -188,6 +195,7 @@ def main(
     try:
         server.serve_forever()
     finally:
+        application.updates.close()
         application.groups.close()
         application.fallback.close()
         server.server_close()
@@ -195,6 +203,11 @@ def main(
             for router, _ in messaging.routers.values():
                 router.exit_handler()
             network.core.exit_handler()
+            # Linux stamp workers are child processes. Cancel their work before
+            # Python joins children at exit, including unfinished announces.
+            import RNS.Stamps
+
+            RNS.Stamps.cancel_all_work()
 
 
 if __name__ == "__main__":

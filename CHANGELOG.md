@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.9 — 30 November 2026
+
+- Add editable TCP listeners, backbone, UDP and serial/KISS links in Settings, with live interface changes and saved configuration.
+- Enable a local TCP listener and LAN discovery on fresh installations.
+- Retry queued messages to a recipient when another message to that recipient is confirmed delivered.
+- Check GitHub daily for stable releases, with an opt-out switch and a manual check.
+- Add verified update downloads, an Android installer handoff, and portable Windows replacement with rollback.
+
+Android installation confirmation still needs testing on a phone.
+
 ## 0.1.8 — 30 November 2026
 
 - List public RRC rooms, search their names and descriptions, and keep a local cache across restarts.

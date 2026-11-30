@@ -7,6 +7,16 @@ import { $, model, api, escapeHTML, showDialog, showToast } from "./core.js";
 let interfaceDrafts = [];
 let editingIndex = null;
 let openRNode;
+const LINK_NAMES = {
+  TCPClientInterface: "TCP connection",
+  TCPServerInterface: "TCP listener",
+  BackboneInterface: "Backbone",
+  AutoInterface: "LAN discovery",
+  UDPInterface: "UDP",
+  SerialInterface: "Serial",
+  KISSInterface: "KISS",
+  AX25KISSInterface: "AX.25 KISS",
+};
 
 /** Render editable network drafts alongside their currently applied interface state. */
 function renderInterfaces() {
@@ -16,8 +26,12 @@ function renderInterfaces() {
 
     const row = document.createElement("div");
     row.className = "interface-row";
-    const tcp = item.type === "TCPClientInterface";
     const radio = item.type === "RNodeInterface";
+    const socket = [
+      "TCPClientInterface",
+      "TCPServerInterface",
+      "BackboneInterface",
+    ].includes(item.type);
     const enabled = item.enabled ?? Boolean(item.host);
     const live = model.network.interfaces.find(
       (entry) =>
@@ -32,37 +46,44 @@ function renderInterfaces() {
       : !enabled
         ? "Disabled"
         : live?.online
-          ? "Connected"
+          ? item.type === "TCPServerInterface"
+            ? "Listening"
+            : "Connected"
           : "Connecting / retrying";
-    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : radio ? `${escapeHTML(item.serialPort)} · ${item.frequency / 1e6} MHz · SF${item.sf} · ${status}${item.receiveOnly ? " · receive only" : ""}` : `${escapeHTML(item.type)} · Not implemented`}</small></span>`;
-    if (tcp || radio) {
-      const toggle = document.createElement("input");
-      toggle.type = "checkbox";
-      toggle.checked = enabled;
-      toggle.setAttribute("aria-label", `Enable ${item.name}`);
-      /** Change this draft's enabled state without applying network settings yet. */
-      toggle.onchange = () => {
-        item.enabled = toggle.checked;
-        renderInterfaces();
-      };
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.textContent = "Edit";
-      /** Load this interface draft into the edit fields. */
-      edit.onclick = () => {
-        if (radio) {
-          openRNode(item, index);
-          return;
-        }
-        editingIndex = index;
-        $("interface-name").value = item.name;
-        $("interface-host").value = item.host || "";
-        $("interface-port").value = item.port || 4242;
-        $("interface-add").textContent = "Update";
-        $("interface-name").focus();
-      };
-      row.append(toggle, edit);
-    }
+    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : radio ? `${escapeHTML(item.serialPort)} · ${item.frequency / 1e6} MHz · SF${item.sf} · ${status}${item.receiveOnly ? " · receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} · ${status}`}</small></span>`;
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = enabled;
+    toggle.setAttribute("aria-label", `Enable ${item.name}`);
+    /** Change this draft's enabled state without applying network settings yet. */
+    toggle.onchange = () => {
+      item.enabled = toggle.checked;
+      renderInterfaces();
+    };
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Edit";
+    /** Load this interface draft into the edit fields. */
+    edit.onclick = () => {
+      if (radio) {
+        openRNode(item, index);
+        return;
+      }
+      editingIndex = index;
+      $("interface-type").value = item.type;
+      $("interface-options").value = JSON.stringify(
+        item.options || {},
+        null,
+        2,
+      );
+      $("interface-name").value = item.name;
+      $("interface-host").value = item.host || "";
+      $("interface-port").value = item.port || 4242;
+      $("interface-add").textContent = "Update";
+      $("interface-type").onchange();
+      $("interface-name").focus();
+    };
+    row.append(toggle, edit);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
@@ -82,7 +103,14 @@ function renderInterfaces() {
 function openSettings() {
   $("theme-mode").value =
     document.documentElement.dataset.themePreference || "dark";
+  $("check-updates").checked = model.settings.checkUpdates !== false;
   $("local-discovery").checked = model.settings.localDiscovery;
+  $("transport-enabled").checked = model.settings.transportEnabled || false;
+  $("local-options").value = JSON.stringify(
+    model.settings.localOptions || {},
+    null,
+    2,
+  );
   $("fallback").checked = model.settings.fallback;
   $("fallback-host").value = model.settings.fallbackHost || "gw.cixnet.org";
   $("fallback-port").value = model.settings.fallbackPort || 4242;
@@ -113,11 +141,11 @@ function openSettings() {
   $("propagation-status").textContent =
     "Save changes before checking mailboxes. Automatic checks visit each configured relay.";
   // Cancel must not mutate the saved list through a shared array reference.
-  // The LAN switch owns AutoInterface; old prototype rows are redundant.
-  interfaceDrafts = structuredClone(model.settings.interfaces).filter(
-    (item) => item.type !== "AutoInterface",
-  );
+  interfaceDrafts = structuredClone(model.settings.interfaces);
   editingIndex = null;
+  $("interface-type").value = "TCPClientInterface";
+  $("interface-type").onchange();
+  $("interface-options").value = "";
   $("interface-add").textContent = "Add";
   $("settings-error").textContent = "";
   renderInterfaces();
@@ -129,7 +157,18 @@ function openSettings() {
 /** Validate the submitted settings and apply them through the local API. */
 async function saveSettings(event) {
   event.preventDefault();
+  let localOptions;
+  try {
+    localOptions = JSON.parse($("local-options").value || "{}");
+  } catch {
+    $("settings-error").textContent =
+      "LAN discovery options must be valid JSON.";
+    return;
+  }
   const settings = {
+    localOptions,
+    checkUpdates: $("check-updates").checked,
+    transportEnabled: $("transport-enabled").checked,
     localDiscovery: $("local-discovery").checked,
     fallback: $("fallback").checked,
     fallbackHost: $("fallback-host").value.trim(),
@@ -144,10 +183,14 @@ async function saveSettings(event) {
     mailboxCheckMinutes: Number($("mailbox-check-minutes").value),
   };
   try {
-    await api("settings", settings);
+    const result = await api("settings", settings);
     model.settings = structuredClone(settings);
     $("settings-dialog").close();
-    showToast("Settings saved and interfaces applied");
+    showToast(
+      result.restartRequired
+        ? "Interfaces applied; restart ciXnet to change transport forwarding"
+        : "Settings saved and interfaces applied",
+    );
   } catch (error) {
     $("settings-error").textContent = error.message;
   }
@@ -162,6 +205,22 @@ export function initSettings({ onManageIdentity }) {
       renderInterfaces();
     },
   });
+  $("interface-type").onchange = () => {
+    const type = $("interface-type").value;
+    const socket = [
+      "TCPClientInterface",
+      "TCPServerInterface",
+      "BackboneInterface",
+    ].includes(type);
+    $("interface-host").hidden = !socket;
+    $("interface-port").hidden = !socket;
+    $("interface-host").placeholder =
+      type === "TCPServerInterface"
+        ? "Listen address (0.0.0.0 for all IPv4)"
+        : "Hostname or IP";
+    if (type === "TCPServerInterface" && !$("interface-host").value)
+      $("interface-host").value = "0.0.0.0";
+  };
   $("rnode-add").onclick = () => openRNode();
   initStations({
     onProfile: (station) => {
@@ -217,16 +276,36 @@ export function initSettings({ onManageIdentity }) {
   $("interface-add").onclick = () => {
     const name = $("interface-name").value.trim();
     if (!name) return $("interface-name").focus();
+    const type = $("interface-type").value;
+    const socket = [
+      "TCPClientInterface",
+      "TCPServerInterface",
+      "BackboneInterface",
+    ].includes(type);
     const host = $("interface-host").value.trim();
     const port = Number($("interface-port").value);
-    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    if (
+      socket &&
+      (!host || !Number.isInteger(port) || port < 1 || port > 65535)
+    ) {
       $("settings-error").textContent =
         "Enter a host and TCP port from 1 to 65535.";
       return;
     }
+    let options;
+    try {
+      options = JSON.parse($("interface-options").value || "{}");
+      if (!options || Array.isArray(options) || typeof options !== "object")
+        throw new Error();
+    } catch {
+      $("settings-error").textContent =
+        "Advanced options must be a JSON object.";
+      return;
+    }
     const item = {
       name,
-      type: "TCPClientInterface",
+      type,
+      options,
       host,
       port,
       enabled: true,
@@ -238,6 +317,7 @@ export function initSettings({ onManageIdentity }) {
     $("interface-name").value = "";
     $("interface-host").value = "";
     $("interface-port").value = "4242";
+    $("interface-options").value = "";
     $("settings-error").textContent = "";
     renderInterfaces();
   };

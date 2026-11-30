@@ -80,3 +80,19 @@ The HTML frame has a separate per-identity/destination loopback hostname and a s
 ## Repository checks
 
 GitHub Actions runs the Python suite and frontend checks on Windows and Linux using Python 3.12 and Node.js 22. Local fixture pages are included under tests/fixtures. Device tests and packaging are separate; CI does not publish releases.
+
+## Interface settings
+
+Settings manages TCP listeners and connections, backbone connections, LAN discovery, UDP, serial/KISS links, and USB RNodes. Add or edit a draft, then save Settings to attach or detach links without restarting. A failed change restores the previous interface configuration. Links and their enabled states are saved across restarts.
+
+Fresh installations enable LAN peer discovery and a Local TCP listener on all IPv4 addresses, port 4242. Existing installations keep their saved interface list. The TCP listener accepts Reticulum connections, not access to the client UI or message history. Transport forwarding is a separate switch and requires a client restart.
+
+Advanced link options accept Reticulum configuration fields as a JSON object. Text, finite numbers, booleans, and lists of device names are supported; nested sections and interface-type overrides are rejected. LAN discovery has its own advanced options, including device selection and group ID. USB radio frequency, modulation, power, and port must use the radio controls. Hardware links require the corresponding platform driver; editing settings does not install one.
+
+## Updates
+
+The receiver checks the latest stable GitHub release once every 24 hours. The last attempt is saved in the data folder, including failed offline attempts. Settings has a switch to disable automatic checks and a Check now button. Closing a version prompt dismisses that version; a later release can prompt again. Checks never download an application package automatically.
+
+After the user chooses Download update, ciXnet verifies the asset size and GitHub SHA-256 digest. Android opens the system installer and checks the app ID and signing certificate. The user may need to allow ciXnet to install updates. Portable Windows builds stage the new bundle, close the client, replace the application folder, and restart using the same data folder. The previous bundle is retained beside it as .previous; a failed folder replacement restores it. Source installations use the release page and are updated manually.
+
+Version information comes from package.json, which both native build paths include. Keep its version aligned with Android versionName and increase Android versionCode for each release.
