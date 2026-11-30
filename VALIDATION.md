@@ -123,3 +123,27 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - Browser checks covered station distances, map/geo links, Groups hub discovery, unchanged dialog dismissal, Keep editing and Discard. The station screenshot uses a manually entered Halifax sample position.
 - Android packaging passed with the pure-Python cbor2 fallback staged. Physical-device navigation, group reception and popup/back behavior remain to be checked.
 - Restart check retained all 1,135 saved services with their original last-heard timestamps. APK signature matches the existing debug certificate.
+
+## USB RNode — working source
+
+- Live Heltec LoRa32 v3/SX1262 firmware 1.86 on COM3 came online through the app.
+- Three USB control round trips verified frequency, bandwidth, SF and coding rate.
+- The station-table workflow changed the live interface to 914.875 MHz / 125 kHz / SF8 / 4/5 and back to 915 MHz / 500 kHz / SF10 / 4/5.
+- After restarting the client, the saved COM3 interface returned online with the correct radio readback.
+- Hardware tests used receive-only mode and sent no RF payloads. An over-the-air peer exchange remains to be checked.
+- Validation rejects duplicate serial-port use, out-of-band profiles, unsupported bandwidths, invalid numeric values and unsafe port names. Android USB requests are rejected before starting an unsupported driver.
+
+### Group directory and reconnection checks (29 November 2026)
+
+- Eight group protocol/storage tests pass, including rejecting a peer-authored room list and preserving a manual disconnect across maintenance passes.
+- All 57 frontend checks pass.
+- The independent rrcd exchange passes HELLO/WELCOME, join, Unicode message echo and part.
+- Public room directories displayed from existing connected hubs. A joined testing room returned beneath its hub after restarting the client, and hub-confirmed membership enabled sending again.
+- The backend run covered 123 tests. Two loopback integration timeouts passed when the five network integration tests were rerun with local networking available (135 seconds).
+
+### Persistent public room fetching
+
+- Eleven group tests pass, covering cache reopen and identity isolation, sequential fetches, temporary-link cleanup, cancellation, failed-hub skipping and preserving existing links.
+- All 60 frontend tests pass.
+- An independent rrcd hub returned its directory over a temporary session without a saved hub or room membership; the normal join/message/part exchange still passed afterward.
+- The running client displayed cached rooms after restart before hub reconnection. The fetch warning, progress and cancellation were checked in the browser.

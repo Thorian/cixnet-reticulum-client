@@ -501,9 +501,9 @@ Choose **Manage identity → Back up profile** to save the key, conversations, b
 
 ![Groups and discovered hubs](images/groups-hubs.png)
 
-Open **Groups** to see discovered RRC hubs, or paste a hub destination and press **Connect**. Connecting identifies your selected Reticulum identity to that hub. Enter a room name and press **Join room**. Sending becomes available after the hub confirms your membership. **Leave room** parts the selected room; **Disconnect** closes the hub connection.
+Open **Groups** to see discovered RRC hubs, or paste a hub destination and press **Connect**. Connecting identifies your selected Reticulum identity to that hub. Choose a room from **Public rooms** and press **Join**, or enter a room name and press **Join room**. Joined rooms appear beneath their hub in the sidebar. Sending becomes available after the hub confirms your membership. **Leave room** parts the selected room; **Disconnect** closes the hub connection.
 
-The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Reconnect manually after restarting. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
+The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Saved hubs reconnect on startup and after a dropped link, with a delay between attempts. Disconnect turns off automatic reconnection for that hub until you press Connect again. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
 
 ## Station table and discovery age
 
@@ -514,3 +514,19 @@ Settings → **Saved stations and radio profiles** shows station names, distance
 Browse remembers discovered services across restarts, bounded to 10,000 destinations. The background fades in five stages: under 15 minutes, under one hour, under six hours, under 24 hours and older. The protocol colour remains the same. Last-heard time is retained; a saved service is not proof that it is currently reachable.
 
 Tap outside a popup to close it. Edited identity/settings forms offer **Save**, **Discard** or **Keep editing**. Invalid or failed saves leave the editor open.
+
+## USB RNode settings (working source)
+
+Settings → **Add USB RNode** connects a serial RNode on Windows or Linux. Save the radio draft, then save Settings. The connection dialog shows its online state and reported frequency/spreading factor. Enable **Receive only** to listen without sending.
+
+The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. Bluetooth and Android USB integration are not included yet.
+
+### Finding public group rooms
+
+**Fetch all rooms** contacts known hubs one at a time. Confirm the warning to start, watch the progress above the hub list, or press **Cancel fetch** to stop. A slow or unreachable hub can take up to 90 seconds before the client moves on. Recently checked hubs have a five-minute cooldown.
+
+Completed room lists are stored on this device and survive restarts. Search includes cached room names and descriptions while offline. Joined rooms appear first beneath their hub; unjoined public rooms appear in a collapsible list below them. Select a public room to see its description and Join button. The hub view shows when its cached list was checked.
+
+Fetching identifies you to the contacted hubs but does not join rooms or add automatic connections. Existing hub links stay open; temporary fetch links close afterward. Cancellation keeps completed results. The cache holds the 256 most recently checked hubs per identity; private rooms are not listed.
+
+To remove a hub from the top list, select it and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.

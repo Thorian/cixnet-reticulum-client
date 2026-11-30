@@ -1,6 +1,11 @@
 /** Backdrop, Escape and close buttons share the same unsaved-change decision. */
 const baselines = new WeakMap();
-const guardedForms = new Set(["settings-form", "identity-form", "manage-form"]);
+const guardedForms = new Set([
+  "settings-form",
+  "identity-form",
+  "manage-form",
+  "rnode-form",
+]);
 
 export function dialogSnapshot(dialog) {
   const form = [...dialog.querySelectorAll("form")].find((f) =>

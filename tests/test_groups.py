@@ -40,7 +40,7 @@ class GroupsTests(unittest.TestCase):
         self.session.joined.add("lobby")
         self.manager.sessions[self.owner, self.address] = self.session
         self.manager.db.execute(
-            "INSERT INTO hubs VALUES(?,?,?,?)",
+            "INSERT INTO hubs(owner,address,name,rooms) VALUES(?,?,?,?)",
             (self.owner, self.address, "Test hub", '["lobby"]'),
         )
         self.manager.db.commit()
@@ -48,6 +48,270 @@ class GroupsTests(unittest.TestCase):
     def tearDown(self):
         self.manager.db.close()
         self.temp.cleanup()
+
+    def test_public_rooms_accept_only_hub_notices(self):
+        self.session.list_deadline = float("inf")
+        text = (
+            "Registered public rooms:\n  lobby - Main room\n  secret [+k] - Private key"
+        )
+        stranger = RNS.Identity()
+        event = wire.envelope(wire.NOTICE, stranger.hash, body=text)
+        self.session.receive(wire.encode(event, 4096), None)
+        self.assertEqual(self.session.available_rooms, [])
+        event = wire.envelope(wire.NOTICE, self.hub.hash, body=text)
+        self.session.receive(wire.encode(event, 4096), None)
+        self.assertEqual(self.session.available_rooms[0]["name"], "lobby")
+        self.assertTrue(self.session.available_rooms[1]["keyed"])
+        self.session.room_notice("  another - More rooms")
+        self.assertEqual(len(self.session.available_rooms), 3)
+
+    def test_saved_hubs_reconnect_and_manual_disconnect_persists(self):
+        self.session.phase = "disconnected"
+        with patch.object(self.manager, "connect") as connect:
+            self.manager.reconnect_saved()
+            connect.assert_called_once_with(self.owner, self.address, "Test hub")
+            self.manager.reconnect_saved()
+            self.assertEqual(connect.call_count, 1)
+        self.manager.action(self.owner, self.address, "disconnect")
+        self.assertFalse(self.manager.status(self.owner)["hubs"][0]["autoconnect"])
+        self.manager.retry.clear()
+        with patch.object(self.manager, "connect") as connect:
+            self.manager.reconnect_saved()
+            connect.assert_not_called()
+
+    def test_room_catalog_survives_reopen_without_saving_connection(self):
+        address = "ab" * 16
+        session = Session(self.manager, self.owner, address, self.identity, "Alice")
+        session.name = "Cached hub"
+        session.available_rooms = [
+            {"name": "radio", "topic": "Antennas", "keyed": False}
+        ]
+        session.list_updated = 123
+        self.manager.catalog.save(session)
+        self.manager.db.close()
+        self.manager = Groups(self.profiles, SimpleNamespace(phase="running"))
+        cached = next(
+            h
+            for h in self.manager.status(self.owner)["hubs"]
+            if h["address"] == address
+        )
+        self.assertEqual(cached["availableRooms"][0]["name"], "radio")
+        self.assertFalse(cached["saved"])
+        self.assertEqual(cached["rooms"], [])
+        self.assertFalse(self.manager.catalog.entries(self.other))
+        self.assertEqual(
+            self.manager.db.execute(
+                "SELECT count(*) FROM hubs WHERE address=?", (address,)
+            ).fetchone()[0],
+            0,
+        )
+
+    def test_fetch_visits_sequentially_and_closes_temporary_sessions(self):
+        import threading
+        import time
+
+        visited, closed = [], []
+
+        class TemporarySession:
+            def __init__(session, manager, owner, address, identity, nick):
+                session.owner, session.address = owner, address
+                session.available_rooms = []
+                session.phase = "connecting"
+                session.room_list_loaded = False
+
+            def connect(session):
+                visited.append(session.address)
+                session.phase = "connected"
+                session.room_list_loaded = True
+                session.list_updated = time.monotonic() - 4
+
+            def close(session):
+                closed.append(session.address)
+
+        job = dict(
+            running=True,
+            total=2,
+            completed=0,
+            succeeded=0,
+            failed=0,
+            current="",
+            cancelled=False,
+            cancel=threading.Event(),
+        )
+        targets = {"ab" * 16: "First", "cd" * 16: "Second"}
+        with patch("groups.Session", TemporarySession):
+            self.manager.catalog._fetch(self.owner, targets, job)
+        self.assertEqual(visited, list(targets))
+        self.assertEqual(closed, visited)
+        self.assertEqual(job["succeeded"], 2)
+        self.assertFalse(job["running"])
+        self.assertEqual(len(self.manager.catalog.entries(self.owner)), 2)
+        self.assertEqual(
+            self.manager.db.execute("SELECT count(*) FROM hubs").fetchone()[0], 1
+        )
+        job["cancel"].set()
+        self.manager.catalog._fetch(self.owner, {"ef" * 16: "Cancelled"}, job)
+        self.assertEqual(len(visited), 2)
+        self.assertTrue(job["cancelled"])
+
+    def test_fetch_keeps_existing_link_and_skips_failed_hubs(self):
+        import threading
+        import time
+
+        session = self.session
+        session.room_list_loaded = True
+        session.list_updated = time.monotonic() - 4
+        job = dict(
+            cancel=threading.Event(),
+            running=True,
+            total=2,
+            completed=0,
+            succeeded=0,
+            failed=0,
+            current="",
+        )
+        with (
+            patch.object(session, "request_rooms"),
+            patch.object(session, "close") as close,
+        ):
+            self.assertTrue(
+                self.manager.catalog._fetch_one(
+                    self.owner,
+                    self.address,
+                    "Test hub",
+                    self.profiles.get(self.owner),
+                    self.identity,
+                    session,
+                    job,
+                )
+            )
+            close.assert_not_called()
+        with patch.object(
+            self.manager.catalog,
+            "_fetch_one",
+            side_effect=[ValueError("Unreachable"), True],
+        ):
+            self.manager.catalog._fetch(
+                self.owner, {"ab" * 16: "Offline", "cd" * 16: "Online"}, job
+            )
+        self.assertEqual(job["completed"], 2)
+        self.assertEqual(job["succeeded"], 1)
+        self.assertEqual(job["failed"], 1)
+
+    def test_forget_hub_preserves_history_and_cache_and_stops_reconnecting(self):
+        self.session.available_rooms = [{"name": "lobby", "topic": "Main room"}]
+        self.session.room_list_loaded = True
+        self.manager.record(
+            self.session, wire.envelope(wire.MSG, self.hub.hash, "lobby", "Keep this")
+        )
+        self.manager.action(self.owner, self.address, "forget")
+        self.assertNotIn((self.owner, self.address), self.manager.sessions)
+        cached = self.manager.status(self.owner, self.address, "lobby")
+        self.assertFalse(cached["hubs"][0]["saved"])
+        self.assertEqual(cached["messages"][0]["body"], "Keep this")
+        self.assertEqual(cached["hubs"][0]["availableRooms"][0]["name"], "lobby")
+        with patch.object(self.manager, "connect") as connect:
+            self.manager.reconnect_saved()
+            connect.assert_not_called()
+
+    def test_repeated_notices_keep_latest_without_merging_chat(self):
+        first = wire.envelope(wire.NOTICE, self.hub.hash, "lobby", "Welcome")
+        latest = wire.envelope(wire.NOTICE, self.hub.hash, "lobby", "Welcome")
+        chat = wire.envelope(wire.MSG, self.hub.hash, "lobby", "Welcome")
+        self.manager.record(self.session, first)
+        self.manager.record(self.session, chat)
+        self.manager.record(self.session, latest)
+        messages = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[-1]["id"], latest[2].hex())
+        self.manager.record(self.session, latest)
+        self.assertEqual(
+            self.manager.status(self.owner, self.address, "lobby")["messages"], messages
+        )
+
+    def test_rewritten_echo_ids_confirm_one_pending_send_at_a_time(self):
+        for _ in range(2):
+            self.manager.record(
+                self.session,
+                wire.envelope(wire.MSG, self.identity.hash, "lobby", "Hello "),
+                pending=True,
+            )
+        echo = wire.envelope(wire.MSG, self.identity.hash, "lobby", "Hello")
+        self.manager.record(self.session, echo)
+        self.manager.record(self.session, echo)
+        messages = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(sum(m["confirmed"] for m in messages), 1)
+        self.manager.record(
+            self.session, wire.envelope(wire.MSG, self.identity.hash, "lobby", "Hello")
+        )
+        messages = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertEqual(len(messages), 2)
+        self.assertTrue(all(m["confirmed"] for m in messages))
+
+    def test_other_senders_cannot_confirm_our_pending_messages(self):
+        self.manager.record(
+            self.session,
+            wire.envelope(wire.MSG, self.identity.hash, "lobby", "Hello"),
+            pending=True,
+        )
+        self.manager.record(
+            self.session, wire.envelope(wire.MSG, self.hub.hash, "lobby", "Hello")
+        )
+        messages = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0]["confirmed"], 0)
+
+    def test_old_echo_cleanup_runs_only_once(self):
+        import time
+
+        now = time.time()
+        for mid, confirmed in [("old-pending", 0), ("old-echo", 1)]:
+            self.manager.db.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    self.owner,
+                    self.address,
+                    mid,
+                    "lobby",
+                    self.owner,
+                    "Alice",
+                    "Legacy",
+                    20,
+                    now + confirmed,
+                    confirmed,
+                ),
+            )
+        self.manager.db.execute(
+            "DELETE FROM group_migrations WHERE name='rewritten_echoes'"
+        )
+        self.manager.db.commit()
+        self.manager.db.close()
+        self.manager = Groups(self.profiles, SimpleNamespace(phase="running"))
+        self.assertEqual(
+            len(self.manager.status(self.owner, self.address, "lobby")["messages"]), 1
+        )
+        self.manager.db.execute(
+            "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                self.owner,
+                self.address,
+                "intentional-repeat",
+                "lobby",
+                self.owner,
+                "Alice",
+                "Legacy",
+                20,
+                now,
+                0,
+            ),
+        )
+        self.manager.db.commit()
+        self.manager.db.close()
+        self.manager = Groups(self.profiles, SimpleNamespace(phase="running"))
+        self.assertEqual(
+            len(self.manager.status(self.owner, self.address, "lobby")["messages"]), 2
+        )
 
     def test_wire_envelope_and_invalid_input(self):
         event = wire.envelope(wire.MSG, self.identity.hash, "Lobby", "Hello", "Alice")

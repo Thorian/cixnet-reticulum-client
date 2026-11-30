@@ -1,3 +1,4 @@
+import { initRNode } from "./rnode-ui.js";
 import { refreshProtection } from "./protection-ui.js";
 import { initStations } from "./stations-ui.js";
 /** Apply validated LAN/TCP settings without changing identity fields. */
@@ -5,6 +6,7 @@ import { $, model, api, escapeHTML, showDialog, showToast } from "./core.js";
 
 let interfaceDrafts = [];
 let editingIndex = null;
+let openRNode;
 
 /** Render editable network drafts alongside their currently applied interface state. */
 function renderInterfaces() {
@@ -15,9 +17,12 @@ function renderInterfaces() {
     const row = document.createElement("div");
     row.className = "interface-row";
     const tcp = item.type === "TCPClientInterface";
+    const radio = item.type === "RNodeInterface";
     const enabled = item.enabled ?? Boolean(item.host);
-    const live = model.network.interfaces.find((entry) =>
-      entry.name.includes(`[ciXnet ${item.name}/`),
+    const live = model.network.interfaces.find(
+      (entry) =>
+        entry.name.includes(`[ciXnet ${item.name}/`) ||
+        entry.name.includes(`[ciXnet ${item.name}]`),
     );
     const saved = model.settings.interfaces.some(
       (entry) => JSON.stringify(entry) === JSON.stringify(item),
@@ -29,8 +34,8 @@ function renderInterfaces() {
         : live?.online
           ? "Connected"
           : "Connecting / retrying";
-    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : `${escapeHTML(item.type)} · Not implemented`}</small></span>`;
-    if (tcp) {
+    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : radio ? `${escapeHTML(item.serialPort)} · ${item.frequency / 1e6} MHz · SF${item.sf} · ${status}${item.receiveOnly ? " · receive only" : ""}` : `${escapeHTML(item.type)} · Not implemented`}</small></span>`;
+    if (tcp || radio) {
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
       toggle.checked = enabled;
@@ -45,6 +50,10 @@ function renderInterfaces() {
       edit.textContent = "Edit";
       /** Load this interface draft into the edit fields. */
       edit.onclick = () => {
+        if (radio) {
+          openRNode(item, index);
+          return;
+        }
         editingIndex = index;
         $("interface-name").value = item.name;
         $("interface-host").value = item.host || "";
@@ -146,7 +155,26 @@ async function saveSettings(event) {
 
 /** Bind network, relay, identity and announce controls in the settings dialog. */
 export function initSettings({ onManageIdentity }) {
-  initStations();
+  openRNode = initRNode({
+    onSave: (item, index) => {
+      if (index === null) interfaceDrafts.push(item);
+      else interfaceDrafts[index] = item;
+      renderInterfaces();
+    },
+  });
+  $("rnode-add").onclick = () => openRNode();
+  initStations({
+    onProfile: (station) => {
+      const index = interfaceDrafts.findIndex(
+        (item) => item.type === "RNodeInterface",
+      );
+      return openRNode(
+        index < 0 ? null : interfaceDrafts[index],
+        index < 0 ? null : index,
+        station,
+      );
+    },
+  });
   /** Add the selected announced relay to the editable server list. */
   $("propagation-add").onclick = () => {
     const address = $("propagation-discovered").value;

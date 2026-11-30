@@ -14,6 +14,7 @@ import time
 import RNS
 
 import rrc_protocol as wire
+from group_history import compact_echo_pairs, confirm_echo
 
 
 class Groups:
@@ -21,6 +22,8 @@ class Groups:
         self.profiles, self.network = profiles, network
         self.lock = threading.RLock()
         self.sessions = {}
+        self.stop_event = threading.Event()
+        self.retry = {}
         self.db = sqlite3.connect(
             profiles.directory / "groups.sqlite", check_same_thread=False
         )
@@ -38,7 +41,86 @@ class Groups:
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS event_room_age ON events(owner,hub,room,received)"
         )
+        if "autoconnect" not in {
+            row[1] for row in self.db.execute("PRAGMA table_info(hubs)")
+        }:
+            self.db.execute("ALTER TABLE hubs ADD COLUMN autoconnect INTEGER DEFAULT 1")
+        # Compact notices left by earlier versions, keeping their newest timestamp.
+        self.db.execute("""DELETE FROM events WHERE rowid IN (
+            SELECT rowid FROM (
+                SELECT rowid, ROW_NUMBER() OVER (
+                    PARTITION BY owner,hub,room,sender,body ORDER BY received DESC,rowid DESC
+                ) AS occurrence FROM events WHERE kind=21
+            ) WHERE occurrence>1
+        )""")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS group_migrations(name TEXT PRIMARY KEY)"
+        )
+        if not self.db.execute(
+            "SELECT 1 FROM group_migrations WHERE name='rewritten_echoes'"
+        ).fetchone():
+            compact_echo_pairs(self.db)
+            self.db.execute("INSERT INTO group_migrations VALUES('rewritten_echoes')")
         self.db.commit()
+        from group_catalog import RoomCatalog
+
+        self.catalog = RoomCatalog(self)
+
+    def start(self):
+        """Restore saved links, backing off to five minutes after repeated failures."""
+        self.worker = threading.Thread(target=self._maintain, daemon=True)
+        self.worker.start()
+
+    def close(self):
+        self.stop_event.set()
+        with self.lock:
+            for session in self.sessions.values():
+                session.close()
+        if getattr(self, "worker", None):
+            self.worker.join(timeout=2)
+
+    def _maintain(self):
+        while not self.stop_event.is_set():
+            self.reconnect_saved()
+            with self.lock:
+                for session in self.sessions.values():
+                    if (
+                        session.room_list_loaded
+                        and session.list_updated > session.list_saved
+                        and time.monotonic() - session.list_updated >= 3
+                    ):
+                        self.catalog.save(session)
+            self.stop_event.wait(5)
+
+    def reconnect_saved(self):
+        if self.network.phase != "running":
+            return
+        with self.lock:
+            rows = list(
+                self.db.execute(
+                    "SELECT owner,address,name FROM hubs WHERE autoconnect=1"
+                )
+            )
+            now = time.monotonic()
+            for owner, address, name in rows:
+                key = (owner, address)
+                session = self.sessions.get(key)
+                if session and session.phase == "connected":
+                    self.retry.pop(key, None)
+                    continue
+                if session and session.phase not in ("disconnected", "failed"):
+                    continue
+                deadline, attempts = self.retry.get(key, (0, 0))
+                if now < deadline:
+                    continue
+                self.retry[key] = (
+                    now + min(300, 15 * 2 ** min(attempts, 5)),
+                    attempts + 1,
+                )
+                try:
+                    self.connect(owner, address, name)
+                except Exception as error:
+                    RNS.log("Group reconnect failed: " + str(error), RNS.LOG_DEBUG)
 
     def _profile(self, owner):
         return self.profiles.get(owner)
@@ -46,22 +128,35 @@ class Groups:
     def status(self, owner, hub=None, room=None):
         self._profile(owner)
         with self.lock:
+            cached = {item["address"]: item for item in self.catalog.entries(owner)}
             hubs = []
-            for address, name, rooms in self.db.execute(
-                "SELECT address,name,rooms FROM hubs WHERE owner=? ORDER BY name",
+            for address, name, rooms, autoconnect in self.db.execute(
+                "SELECT address,name,rooms,autoconnect FROM hubs WHERE owner=? ORDER BY name",
                 (owner,),
             ):
                 session = self.sessions.get((owner, address))
                 hubs.append(
                     {
+                        **cached.get(address, {}),
+                        "saved": True,
                         "address": address,
                         "name": name,
                         "rooms": json.loads(rooms),
                         "phase": session.phase if session else "disconnected",
                         "error": session.error if session else None,
                         "joined": sorted(session.joined) if session else [],
+                        "autoconnect": bool(autoconnect),
+                        "availableRooms": session.available_rooms
+                        if session and session.room_list_loaded
+                        else cached.get(address, {}).get("availableRooms", []),
+                        "roomListLoaded": bool(session and session.room_list_loaded)
+                        or address in cached,
+                        "roomListPending": bool(
+                            session and time.monotonic() < session.list_deadline
+                        ),
                     }
                 )
+            saved_addresses = {item["address"] for item in hubs}
             messages = []
             if hub:
                 rows = self.db.execute(
@@ -86,7 +181,16 @@ class Groups:
                     )
                     for row in rows
                 ][::-1]
-            return {"hubs": hubs, "messages": messages}
+            return {
+                "hubs": hubs
+                + [
+                    item
+                    for address, item in cached.items()
+                    if address not in saved_addresses
+                ],
+                "messages": messages,
+                "fetch": self.catalog.status(owner),
+            }
 
     def connect(self, owner, address, name=None):
         profile = self._profile(owner)
@@ -107,8 +211,12 @@ class Groups:
                 else address[:8]
             )
             self.db.execute(
-                "INSERT OR IGNORE INTO hubs VALUES(?,?,?,?)",
+                "INSERT OR IGNORE INTO hubs(owner,address,name,rooms) VALUES(?,?,?,?)",
                 (owner, address, name, "[]"),
+            )
+            self.db.execute(
+                "UPDATE hubs SET autoconnect=1 WHERE owner=? AND address=?",
+                (owner, address),
             )
             self.db.commit()
             key = (owner, address)
@@ -127,6 +235,7 @@ class Groups:
                 identity,
                 profile.get("display_name") or profile["nickname"],
             )
+            session.name = name
             self.sessions[key] = session
             threading.Thread(target=session.connect, daemon=True).start()
             return self.status(owner)
@@ -135,12 +244,32 @@ class Groups:
         self._profile(owner)
         with self.lock:
             session = self.sessions.get((owner, address))
+            if action == "forget":
+                if session:
+                    if session.room_list_loaded:
+                        self.catalog.save(session)
+                    session.close()
+                    self.sessions.pop((owner, address), None)
+                self.retry.pop((owner, address), None)
+                self.db.execute(
+                    "DELETE FROM hubs WHERE owner=? AND address=?", (owner, address)
+                )
+                self.db.commit()
+                return self.status(owner)
             if action == "disconnect":
+                self.db.execute(
+                    "UPDATE hubs SET autoconnect=0 WHERE owner=? AND address=?",
+                    (owner, address),
+                )
+                self.db.commit()
                 if session:
                     session.close()
                 return self.status(owner)
             if not session or session.phase != "connected":
                 raise ValueError("Connect to this hub first")
+            if action == "list":
+                session.request_rooms()
+                return self.status(owner, address)
             room = wire.room_name(room)
             saved = json.loads(
                 self.db.execute(
@@ -178,6 +307,8 @@ class Groups:
             return self.status(owner, address, room)
 
     def record(self, session, event, pending=False):
+        if session.temporary:
+            return
         body = event.get(6)
         if not isinstance(body, str):
             return
@@ -187,7 +318,10 @@ class Groups:
         nick = event.get(7)
         nick = nick[:128] if isinstance(nick, str) else ""
         with self.lock:
-            self.db.execute(
+            if not pending and confirm_echo(self.db, session, event, room, body[:4096]):
+                self.db.commit()
+                return
+            inserted = self.db.execute(
                 "INSERT OR IGNORE INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     session.owner,
@@ -202,6 +336,21 @@ class Groups:
                     int(not pending),
                 ),
             )
+            if event[1] == wire.NOTICE and inserted.rowcount:
+                # A new notice replaces identical earlier notices from this sender.
+                # Replaying an already stored packet does not change its timestamp.
+                self.db.execute(
+                    "DELETE FROM events WHERE owner=? AND hub=? AND room=? AND sender=? AND body=? AND kind=? AND mid<>?",
+                    (
+                        session.owner,
+                        session.address,
+                        room,
+                        event[4].hex(),
+                        body[:4096],
+                        wire.NOTICE,
+                        event[2].hex(),
+                    ),
+                )
             if not pending:
                 self.db.execute(
                     "UPDATE events SET confirmed=1 WHERE owner=? AND hub=? AND mid=?",
@@ -224,6 +373,55 @@ class Session:
         self.pending_joins, self.pending_parts = set(), set()
         self.cancel = threading.Event()
         self.hub_identity = None
+        self.available_rooms = []
+        self.room_list_loaded = False
+        self.list_deadline = 0
+        self.list_started = False
+        self.list_updated = 0
+        self.list_saved = 0
+        self.temporary = False
+        self.name = address[:8]
+
+    def request_rooms(self):
+        if time.monotonic() < self.list_deadline:
+            return
+        self.room_list_loaded = False
+        self.send(wire.MSG, body="/list")
+        self.list_deadline = time.monotonic() + 30
+        self.list_started = False
+
+    def room_notice(self, text):
+        """Only authenticated hub notices may populate the public room directory."""
+        if not isinstance(text, str) or time.monotonic() > self.list_deadline:
+            return
+        if text == "No public rooms registered":
+            self.available_rooms = []
+            self.room_list_loaded = True
+            self.list_deadline = 0
+            self.list_updated = time.monotonic()
+            return True
+        lines = text.splitlines()
+        if lines and lines[0].strip() == "Registered public rooms:":
+            self.available_rooms = []
+            self.room_list_loaded = self.list_started = True
+            lines = lines[1:]
+        elif not self.list_started or not text.startswith("  "):
+            return
+        for line in lines:
+            name, _, topic = line.strip().partition(" - ")
+            keyed = "[+k]" in name
+            name = name.replace("[+k]", "").strip()
+            try:
+                name = wire.room_name(name)
+            except ValueError:
+                continue
+            entry = {"name": name, "topic": topic[:512], "keyed": keyed}
+            if len(self.available_rooms) < 256 and not any(
+                r["name"] == name for r in self.available_rooms
+            ):
+                self.available_rooms.append(entry)
+        self.list_updated = time.monotonic()
+        return True
 
     def connect(self):
         try:
@@ -282,7 +480,7 @@ class Session:
             link.set_packet_callback(self.receive)
             link.identify(self.identity)
             self.phase = "handshaking"
-            self.send(wire.HELLO, body={0: "ciXnet", 1: "0.1.7", 2: []})
+            self.send(wire.HELLO, body={0: "ciXnet", 1: "0.1.8", 2: []})
 
     def send(self, kind, room=None, body=None):
         event = wire.envelope(kind, self.identity.hash, room, body, self.nick)
@@ -310,12 +508,12 @@ class Session:
                     and self.phase == "handshaking"
                 ):
                     self.phase = "connected"
-                    rooms = json.loads(
-                        self.manager.db.execute(
-                            "SELECT rooms FROM hubs WHERE owner=? AND address=?",
-                            (self.owner, self.address),
-                        ).fetchone()[0]
-                    )
+                    row = self.manager.db.execute(
+                        "SELECT rooms FROM hubs WHERE owner=? AND address=?",
+                        (self.owner, self.address),
+                    ).fetchone()
+                    rooms = json.loads(row[0]) if row and not self.temporary else []
+                    self.request_rooms()
                     for saved in rooms:
                         self.send(wire.JOIN, saved)
                 elif (
@@ -341,6 +539,12 @@ class Session:
                     kind in (wire.MSG, wire.NOTICE, wire.ACTION)
                     and self.phase == "connected"
                 ):
+                    if (
+                        kind == wire.NOTICE
+                        and sender == self.hub_identity.hash
+                        and self.room_notice(event.get(6))
+                    ):
+                        return
                     self.manager.record(self, event)
                 elif kind == wire.ERROR and isinstance(event.get(6), str):
                     self.error = event[6][:1024]

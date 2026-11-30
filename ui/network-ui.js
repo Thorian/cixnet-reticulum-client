@@ -37,19 +37,45 @@ export function renderNetworkStatus() {
       <button data-close aria-label="Close">×</button></div>
     <div class="status-row"><span>Reticulum core</span><strong>${escapeHTML(network.phase)}</strong></div>
     <div class="status-row"><span>Local peer discovery</span><strong>${network.localEnabled ? `${localPeers} peers found` : "Disabled"}</strong></div>
-    <div class="status-row"><span>Transport server</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Not verified"}</strong></div>
-    ${network.interfaces
-      .map(
-        (item) => `<div class="status-row"><span>${escapeHTML(item.name)}</span>
-      <strong>${item.online ? "Online" : "Offline"} · ${item.type === "TCPClientInterface" ? `${item.online ? 1 : 0} peer connection` : item.type === "TCPServerInterface" ? "Listener" : `${item.peers} peers`}</strong></div>`,
-      )
-      .join("")}
+    <div class="status-row"><span>Relay discovery</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Awaiting announce"}</strong></div>
+    ${connectionInterfaces(network.interfaces)}
     <div class="status-row"><span>Received / sent</span><strong>${network.rx || 0} / ${network.tx || 0} bytes</strong></div>
     <div class="status-row"><span>Fallback gateway</span><strong>${network.gateway ? escapeHTML(network.gateway.host + ":" + network.gateway.port + " · " + network.gateway.phase.replaceAll("_", " ")) : "Disabled"}</strong></div>
     ${network.error ? `<p class="error">${escapeHTML(network.error)}</p>` : ""}
-    <p class="notice">A discovered peer is not necessarily a transport server.
-      LXMF direct messaging is enabled. The automatic gateway connects only when no verified relay or transport server is available.
-      LAN and TCP interface changes apply when settings are saved. Radio and UDP configuration are not implemented yet.</p>`;
+    <p class="notice">Configure interfaces and the fallback gateway in Settings.</p>`;
+}
+
+/** Accepted TCP clients belong beneath their listening interface. */
+function connectionInterfaces(interfaces) {
+  const children = new Set();
+  const listeners = interfaces.filter((i) => i.type === "TCPServerInterface");
+  const groups = new Map(
+    listeners.map((listener) => {
+      const name = listener.name.match(/\[([^/]+)\//)?.[1];
+      const clients = name
+        ? interfaces.filter((i) => i.name.includes(`[Client on ${name}/`))
+        : [];
+      clients.forEach((i) => children.add(i));
+      return [listener, clients];
+    }),
+  );
+  return interfaces
+    .filter((i) => !children.has(i))
+    .map((item) => {
+      const clients = groups.get(item);
+      const name = item.name.match(/\[(.*)\]/)?.[1] || item.name;
+      const state = !item.online
+        ? "Offline"
+        : clients
+          ? `${clients.length} clients`
+          : item.type === "RNodeInterface"
+            ? `${item.radio?.frequency / 1e6 || "—"} MHz · SF${item.radio?.sf || "—"}`
+            : item.type === "AutoInterface"
+              ? `${item.peers} peers`
+              : "Connected";
+      return `<section class="connection-interface"><div class="status-row"><span>${clients ? "TCP interface · " : ""}${escapeHTML(name)}</span><strong>${escapeHTML(state)}</strong></div>${clients?.map((client) => `<div class="connection-client"><span>${escapeHTML(client.name.match(/\/([^/\]]+)\]/)?.[1] || client.name)}</span><span>${client.online ? "Connected" : "Offline"}</span></div>`).join("") || ""}</section>`;
+    })
+    .join("");
 }
 
 /** Render announcements matching the search and retain the current selection. */

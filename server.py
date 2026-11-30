@@ -160,6 +160,7 @@ def main(
         application.access_key = secrets.token_urlsafe(32)
     if on_open_url is not None:
         application.open_browser = on_open_url
+    application.groups.start()
     server.application = application
     print(f"ciXnet client: http://127.0.0.1:{port}", flush=True)
     if args.ready_file:
@@ -187,6 +188,7 @@ def main(
     try:
         server.serve_forever()
     finally:
+        application.groups.close()
         application.fallback.close()
         server.server_close()
         if args.desktop_parent or stop_event is not None:

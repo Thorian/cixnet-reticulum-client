@@ -126,11 +126,19 @@ class Application:
         owner = body.get("owner")
         if isinstance(owner, str):
             self.protection.require_unlocked(owner)
+        if path == "/api/radio/ports":
+            from rnode_config import ports
+
+            return ports()
         if path.startswith("/api/groups/"):
             self.profiles.get(owner)
             self.protection.require_unlocked(owner)
             if path == "/api/groups/status":
                 return self.groups.status(owner, body.get("hub"), body.get("room"))
+            if path == "/api/groups/fetch":
+                return self.groups.catalog.start(owner, body.get("hubs"))
+            if path == "/api/groups/fetch-cancel":
+                return self.groups.catalog.cancel(owner)
             if path == "/api/groups/connect":
                 return self.groups.connect(owner, body.get("hub"), body.get("name"))
             if path == "/api/groups/action":

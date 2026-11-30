@@ -10,6 +10,7 @@ def validate_interfaces(interfaces):
     if not isinstance(interfaces, list) or len(interfaces) > 30:
         raise ValueError("Choose at most 30 interfaces")
     names = set()
+    radio_ports = set()
     for item in interfaces:
         if not isinstance(item, dict) or item.get("type") not in (
             "AutoInterface",
@@ -41,6 +42,16 @@ def validate_interfaces(interfaces):
                 raise ValueError("Enter a hostname or IP address without a URL scheme")
             if type(item.get("port")) is not int or not 1 <= item["port"] <= 65535:
                 raise ValueError("TCP port must be 1–65535")
+        if item["type"] == "RNodeInterface" and item.get("enabled", False):
+            from rnode_config import validate_rnode
+
+            validate_rnode(item)
+            port = item["serialPort"].casefold()
+            if port in radio_ports:
+                raise ValueError(
+                    "A USB serial port can only be used by one enabled RNode"
+                )
+            radio_ports.add(port)
 
 
 def definitions(local, interfaces):
@@ -59,6 +70,10 @@ def definitions(local, interfaces):
                 "target_host": item["host"],
                 "target_port": item["port"],
             }
+        elif item["type"] == "RNodeInterface" and item.get("enabled", False):
+            from rnode_config import definition
+
+            result["ciXnet " + item["name"]] = definition(item)
     return result
 
 

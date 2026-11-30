@@ -24,8 +24,7 @@ same transport identity remain separate. Limits: 10,000 records per source,
 
 Records say “advertised”: hearing an announce through TCP or a radio does not
 prove a direct radio neighbour. No direct reception or coverage claim is made.
-This version prepares scan candidates; it does not tune, scan or transmit on an
-RNode, and does not determine regional legal settings or hardware compatibility.
+The working source can apply selected station profiles to a USB RNode on Windows or Linux. Automatic scanning and nearest-station tuning are not implemented. Choose the hardware band explicitly.
 Use my location requests one device location fix on demand. Android asks for foreground location permission and accepts approximate or precise access. Remote web origins are denied access to this native permission flow. Location watching ends after a fix, denial/timeout, dialog close or hiding the app. Accuracy is displayed; manual entry remains available. No background-location permission or location announcement is added.
 
 ## Directory updates
@@ -75,3 +74,11 @@ chosen static HTTPS host, and expose a copy through the intended Reticulum
 page and stylesheet-free design remain independent of this offline batch job.
 
 The client shows a compact station table. Distances use the chosen local position; map and geo-navigation links open only when tapped. Update controls are collapsed by default.
+
+## USB RNode
+
+Open Settings → **Add USB RNode**. Choose a USB port, hardware band, frequency, bandwidth, spreading factor, coding rate and TX power. **Receive only** disables outbound radio traffic. Save the radio draft, then save Settings to connect. Existing radio interfaces can be edited, disabled or removed.
+
+In the station table, **Use** copies that station’s four radio parameters into the first saved RNode draft, or starts a new draft. Review its USB port and hardware band before saving. Position sorting selects candidates; it does not prove reception.
+
+Radio interfaces use Reticulum’s internal mode so unrelated Internet announcements are not rebroadcast onto the radio. These settings are stored in the client, not the RNode EEPROM. Android USB and Bluetooth support are separate follow-up work.

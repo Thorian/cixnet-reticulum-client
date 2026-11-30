@@ -11733,7 +11733,12 @@
 
   // ui/dialogs.js
   var baselines = /* @__PURE__ */ new WeakMap();
-  var guardedForms = /* @__PURE__ */ new Set(["settings-form", "identity-form", "manage-form"]);
+  var guardedForms = /* @__PURE__ */ new Set([
+    "settings-form",
+    "identity-form",
+    "manage-form",
+    "rnode-form"
+  ]);
   function dialogSnapshot(dialog) {
     const form = [...dialog.querySelectorAll("form")].find(
       (f) => guardedForms.has(f.id)
@@ -12000,7 +12005,62 @@
     });
   }
 
+  // ui/group-message.js
+  function groupMessage(message) {
+    const time = escapeHTML(
+      new Date(message.received * 1e3).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+      })
+    );
+    const body = escapeHTML(message.body);
+    if (message.kind === 21) {
+      return `<aside class="group-notice" role="note"><span class="group-notice-label">Notice</span><time>${time}</time><p>${body}</p></aside>`;
+    }
+    const name = escapeHTML(message.nick || message.sender.slice(0, 8));
+    if (message.kind === 22) {
+      return `<article class="group-action"><time>${time}</time><p><em>${name} ${body}</em></p></article>`;
+    }
+    return `<article class="group-message"><strong>${name}</strong><time>${time}</time><p>${body}</p>${message.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`;
+  }
+  function latestNotices(messages) {
+    const seen = /* @__PURE__ */ new Set();
+    return [...messages].reverse().filter((message) => {
+      if (message.kind !== 21) return true;
+      const key = JSON.stringify([message.room, message.sender, message.body]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).reverse();
+  }
+
+  // ui/group-directory.js
+  function publicRooms(entries = []) {
+    const rooms = /* @__PURE__ */ new Map();
+    for (const entry of entries) {
+      const name = entry.name?.trim().toLowerCase();
+      if (name && !rooms.has(name)) rooms.set(name, { ...entry, name });
+    }
+    return [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  function directoryNotice(message, rooms) {
+    if (message.kind !== 21 || typeof message.body !== "string") return false;
+    const text = message.body.trim();
+    if (text === "No public rooms registered" || text.startsWith("Registered public rooms:"))
+      return true;
+    return rooms.some(
+      (room) => text === room.name || text === `${room.name} - ${room.topic}`
+    );
+  }
+  function roomMatches(room, query) {
+    return `${room.name} ${room.topic || ""}`.toLowerCase().includes(query.trim().toLowerCase());
+  }
+  function hubMatches(hub, query) {
+    return `${hub.name} ${hub.address}`.toLowerCase().includes(query) || (hub.rooms || []).some((name) => roomMatches({ name }, query)) || publicRooms(hub.availableRooms).some((room) => roomMatches(room, query));
+  }
+
   // ui/groups-ui.js
+  var expandedHubs = /* @__PURE__ */ new Map();
   var selectedHub = null;
   var selectedRoom = null;
   var currentOwner = null;
@@ -12010,6 +12070,7 @@
   function resetGroups() {
     selectedHub = selectedRoom = currentOwner = null;
     signature = "";
+    expandedHubs.clear();
     $("groups-detail").replaceChildren();
   }
   async function perform(path, body) {
@@ -12058,7 +12119,7 @@
     if (next === signature) return;
     signature = next;
     const list = $("list-content");
-    list.innerHTML = `<h3 class="browser-list-heading">Group hubs</h3>`;
+    list.replaceChildren();
     const all = new Map(
       discovered.map((h) => [
         h.address,
@@ -12066,27 +12127,117 @@
           address: h.address,
           name: h.display_name || "RRC hub",
           rooms: [],
-          phase: "discovered"
+          phase: "available"
         }
       ])
     );
     for (const hub2 of result.hubs) all.set(hub2.address, hub2);
-    for (const hub2 of [...all.values()].sort(
-      (a, b) => a.name.localeCompare(b.name)
-    )) {
-      if (!`${hub2.name} ${hub2.address} ${hub2.rooms.join(" ")}`.toLowerCase().includes(query))
-        continue;
+    const saved = new Set(
+      result.hubs.filter((h) => h.saved !== false).map((h) => h.address)
+    );
+    const fetchBar = document.createElement("div");
+    fetchBar.className = "group-fetch";
+    const fetchButton = document.createElement("button");
+    fetchButton.textContent = result.fetch?.running ? "Cancel fetch" : "Fetch all rooms";
+    fetchButton.onclick = async () => {
+      if (result.fetch?.running) return perform("fetch-cancel", {});
+      if (!await confirmRoomFetch(all.size)) return;
+      await perform("fetch", {
+        hubs: [...all.values()].map((h) => ({
+          address: h.address,
+          name: h.name
+        }))
+      });
+    };
+    fetchBar.append(fetchButton);
+    const progress2 = document.createElement("small");
+    progress2.setAttribute("role", "status");
+    const job = result.fetch;
+    progress2.textContent = job ? `${job.completed}/${job.total} \xB7 ${job.succeeded} fetched \xB7 ${job.failed} unavailable${job.current ? ` \xB7 ${job.current}` : job.cancelled ? " \xB7 Cancelled" : job.running ? "" : " \xB7 Finished"}${job.error ? ` \xB7 ${job.error}` : ""}` : "Room lists are saved on this device.";
+    fetchBar.append(progress2);
+    list.append(fetchBar);
+    const ordered = [...all.values()].sort(
+      (a, b) => Number(saved.has(b.address)) - Number(saved.has(a.address)) || Number(b.phase === "connected") - Number(a.phase === "connected") || a.name.localeCompare(b.name)
+    );
+    let section = null;
+    for (const hub2 of ordered) {
+      if (!hubMatches(hub2, query)) continue;
+      const hubNameMatches = `${hub2.name} ${hub2.address}`.toLowerCase().includes(query);
+      const heading = saved.has(hub2.address) ? "Your hubs & rooms" : "Other hubs";
+      if (section !== heading) {
+        section = heading;
+        const title = document.createElement("h3");
+        title.className = "browser-list-heading";
+        title.textContent = heading;
+        list.append(title);
+      }
       const button = document.createElement("button");
       button.className = "browser-site entry-group";
       button.classList.toggle("entry-selected", hub2.address === selectedHub);
-      button.innerHTML = `<strong>${escapeHTML(hub2.name)}</strong><small>${escapeHTML(hub2.phase.replaceAll("_", " "))}</small>`;
+      button.innerHTML = `<strong>${escapeHTML(hub2.name)}</strong>${hub2.phase === "available" ? "" : `<small>${escapeHTML(hub2.phase.replaceAll("_", " "))}</small>`}`;
       button.onclick = () => {
         selectedHub = hub2.address;
-        selectedRoom = hub2.rooms[0] || null;
+        selectedRoom = null;
+        if ($("group-directory")) $("group-directory").open = true;
         signature = "";
         renderGroups().catch((e) => showToast(e.message));
       };
       list.append(button);
+      for (const room of new Set(hub2.rooms)) {
+        if (query && !hubNameMatches && !roomMatches(
+          publicRooms(hub2.availableRooms).find((r) => r.name === room) || {
+            name: room
+          },
+          query
+        ))
+          continue;
+        const entry = document.createElement("button");
+        entry.className = "browser-site group-room";
+        entry.classList.toggle(
+          "entry-selected",
+          hub2.address === selectedHub && room === selectedRoom
+        );
+        entry.textContent = room.startsWith("#") ? room : `# ${room}`;
+        entry.title = hub2.joined?.includes(room) ? "Joined" : "Rejoins when connected";
+        entry.onclick = () => {
+          selectedHub = hub2.address;
+          selectedRoom = room;
+          if ($("group-directory")) $("group-directory").open = false;
+          signature = "";
+          renderGroups().catch((e) => showToast(e.message));
+        };
+        list.append(entry);
+      }
+      const unjoined = publicRooms(hub2.availableRooms).filter(
+        (room) => !hub2.rooms.includes(room.name) && (!query || hubNameMatches || roomMatches(room, query))
+      );
+      if (unjoined.length) {
+        const rooms2 = document.createElement("details");
+        rooms2.className = "group-public-list";
+        rooms2.open = !!query || (expandedHubs.get(hub2.address) ?? unjoined.length <= 8);
+        const summary = document.createElement("summary");
+        summary.textContent = `Public rooms (${unjoined.length})`;
+        rooms2.append(summary);
+        rooms2.ontoggle = () => {
+          if (!query && rooms2.isConnected)
+            expandedHubs.set(hub2.address, rooms2.open);
+        };
+        for (const room of unjoined) {
+          const entry = document.createElement("button");
+          entry.className = "browser-site group-room group-room-unjoined";
+          entry.textContent = room.name.startsWith("#") ? room.name : `# ${room.name}`;
+          entry.title = room.topic || "Public room";
+          entry.onclick = () => {
+            selectedHub = hub2.address;
+            selectedRoom = null;
+            if ($("group-directory")) $("group-directory").open = true;
+            signature = "";
+            renderGroups().catch((e) => showToast(e.message));
+          };
+          rooms2.append(entry);
+        }
+        list.append(rooms2);
+      }
     }
     if (!all.size)
       list.insertAdjacentHTML(
@@ -12095,23 +12246,33 @@
       );
     const pane = $("groups-detail");
     if (!pane.querySelector("#group-connect")) {
-      pane.innerHTML = `<div class="groups-panel"><h2>Groups</h2><p class="muted">RRC relay rooms \xB7 compatible with MeshChatX</p>
-      <form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button></form>
+      pane.innerHTML = `<div class="groups-panel"><h2 id="group-title">Groups</h2>
+      <form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button><button type="button" id="group-forget" title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">Remove from saved hubs</button></form>
       <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button><button type="button" id="group-part">Leave room</button></form>
-      <div id="group-rooms" class="group-controls"></div><div id="group-messages" role="log" aria-label="Room messages"></div>
+      <details id="group-directory" open><summary>Public rooms</summary><button type="button" id="group-refresh">Refresh rooms</button><div id="group-rooms"></div></details><div id="group-messages" role="log" aria-label="Room messages"></div>
       <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
       $("group-connect").onsubmit = (e) => {
         e.preventDefault();
         selectedHub = $("group-hub").value.trim();
         perform("connect", {
           hub: selectedHub,
-          name: all.get(selectedHub)?.name
+          name: model.network.announces.find((a) => a.address === selectedHub)?.display_name
         });
+      };
+      $("group-refresh").onclick = () => perform("action", { hub: selectedHub, action: "list" });
+      $("group-forget").onclick = async () => {
+        if (await perform("action", { hub: selectedHub, action: "forget" })) {
+          selectedRoom = null;
+          signature = "";
+          await renderGroups();
+          showToast("Hub removed from saved hubs. History kept.");
+        }
       };
       $("group-disconnect").onclick = () => perform("action", { hub: selectedHub, action: "disconnect" });
       $("group-join").onsubmit = (e) => {
         e.preventDefault();
         selectedRoom = $("group-room").value.trim().toLowerCase();
+        $("group-directory").open = false;
         perform("action", {
           hub: selectedHub,
           room: selectedRoom,
@@ -12137,29 +12298,82 @@
       };
     }
     const hub = all.get(selectedHub);
+    $("group-forget").hidden = !saved.has(selectedHub);
+    $("group-forget").disabled = busy;
     if (selectedHub && document.activeElement !== $("group-hub"))
       $("group-hub").value = selectedHub;
-    $("group-status").textContent = hub ? `${hub.name} \xB7 ${hub.phase.replaceAll("_", " ")}${hub.error ? " \xB7 " + hub.error : ""}` : "Choose or connect to a hub";
+    $("group-status").textContent = hub ? `${hub.name} \xB7 ${hub.phase.replaceAll("_", " ")}${hub.roomListChecked ? ` \xB7 Rooms checked ${new Date(hub.roomListChecked * 1e3).toLocaleString()}` : ""}${hub.error ? " \xB7 " + hub.error : ""}` : "Choose or connect to a hub";
     $("group-rooms").replaceChildren();
-    for (const room of hub?.rooms || []) {
+    $("group-refresh").disabled = hub?.phase !== "connected" || busy || hub?.roomListPending;
+    const rooms = publicRooms(hub?.availableRooms);
+    const matchingRooms = rooms.filter(
+      (room) => !query || `${hub?.name} ${hub?.address}`.toLowerCase().includes(query) || roomMatches(room, query)
+    );
+    $("group-title").textContent = selectedRoom ? `# ${selectedRoom}` : hub?.name || "Groups";
+    $("group-messages").hidden = !selectedRoom;
+    $("group-send").hidden = !selectedRoom;
+    if (!matchingRooms.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = query && rooms.length ? "No rooms match your search." : hub?.phase !== "connected" ? "Connect to see this hub\u2019s public rooms." : hub?.roomListLoaded ? "No public rooms listed." : hub?.roomListPending ? "Requesting rooms\u2026" : "No room list received. You can join a room by name.";
+      $("group-rooms").append(empty);
+    }
+    for (const room of matchingRooms) {
+      const row = document.createElement("div");
+      row.className = "group-directory-row";
+      const info = document.createElement("span");
+      info.innerHTML = `<strong>${escapeHTML(room.name)}</strong>${room.topic ? `<small>${escapeHTML(room.topic)}</small>` : ""}`;
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = room;
-      button.setAttribute("aria-pressed", String(room === selectedRoom));
+      const joined = hub.rooms.includes(room.name);
+      button.textContent = joined ? "Open" : room.keyed ? "Key required" : "Join";
+      button.disabled = !joined && room.keyed || busy;
       button.onclick = () => {
-        selectedRoom = room;
-        signature = "";
-        renderGroups().catch((e) => showToast(e.message));
+        selectedRoom = room.name;
+        if (joined) {
+          signature = "";
+          renderGroups().catch((e) => showToast(e.message));
+        } else {
+          $("group-directory").open = false;
+          (async () => {
+            if (hub?.phase !== "connected") {
+              await perform("connect", { hub: selectedHub, name: hub.name });
+              showToast("Connecting to hub. Join the room once connected.");
+              return;
+            }
+            await perform("action", {
+              hub: selectedHub,
+              action: "join",
+              room: room.name
+            });
+          })();
+        }
       };
-      $("group-rooms").append(button);
+      row.append(info, button);
+      $("group-rooms").append(row);
     }
     $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
     $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
     const log = $("group-messages"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.innerHTML = result.messages.map(
-      (m) => `<article class="group-message"><strong>${escapeHTML(m.nick || m.sender.slice(0, 8))}</strong><time>${escapeHTML(new Date(m.received * 1e3).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</time><p>${escapeHTML(m.body)}</p>${m.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`
-    ).join("");
+    log.innerHTML = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map(groupMessage).join("");
     if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  function confirmRoomFetch(count) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement("dialog");
+      dialog.innerHTML = `<form method="dialog"><h2>Fetch public rooms</h2><p>This contacts ${count} known hubs one at a time using your identity. It can take several minutes, especially over radio.</p><p>You can cancel at any time. Completed results stay saved on this device. No rooms will be joined.</p><div class="dialog-actions"><button value="cancel">Cancel</button><button value="fetch">Fetch rooms</button></div></form>`;
+      dialog.addEventListener(
+        "close",
+        () => {
+          const accepted = dialog.returnValue === "fetch";
+          dialog.remove();
+          resolve(accepted);
+        },
+        { once: true }
+      );
+      document.body.append(dialog);
+      dialog.showModal();
+    });
   }
 
   // ui/downloads.js
@@ -15512,12 +15726,11 @@
     if (links.some((item) => item.name.includes("Local test"))) {
       return { connected: true, label: "Local test link active" };
     }
-    if (links.length)
-      return { connected: true, label: "TCP link active \xB7 server unverified" };
+    if (links.length) return { connected: true, label: "TCP connected" };
     const peers = network.interfaces.filter((item) => item.type === "AutoInterface").reduce((sum, item) => sum + item.peers, 0);
     return {
       connected: peers > 0,
-      label: peers > 0 ? "LAN peers found \xB7 server unverified" : "No network peers found"
+      label: peers > 0 ? "LAN peers connected" : "No network peers found"
     };
   }
 
@@ -15544,17 +15757,30 @@
       <button data-close aria-label="Close">\xD7</button></div>
     <div class="status-row"><span>Reticulum core</span><strong>${escapeHTML(network.phase)}</strong></div>
     <div class="status-row"><span>Local peer discovery</span><strong>${network.localEnabled ? `${localPeers} peers found` : "Disabled"}</strong></div>
-    <div class="status-row"><span>Transport server</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Not verified"}</strong></div>
-    ${network.interfaces.map(
-      (item) => `<div class="status-row"><span>${escapeHTML(item.name)}</span>
-      <strong>${item.online ? "Online" : "Offline"} \xB7 ${item.type === "TCPClientInterface" ? `${item.online ? 1 : 0} peer connection` : item.type === "TCPServerInterface" ? "Listener" : `${item.peers} peers`}</strong></div>`
-    ).join("")}
+    <div class="status-row"><span>Relay discovery</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Awaiting announce"}</strong></div>
+    ${connectionInterfaces(network.interfaces)}
     <div class="status-row"><span>Received / sent</span><strong>${network.rx || 0} / ${network.tx || 0} bytes</strong></div>
     <div class="status-row"><span>Fallback gateway</span><strong>${network.gateway ? escapeHTML(network.gateway.host + ":" + network.gateway.port + " \xB7 " + network.gateway.phase.replaceAll("_", " ")) : "Disabled"}</strong></div>
     ${network.error ? `<p class="error">${escapeHTML(network.error)}</p>` : ""}
-    <p class="notice">A discovered peer is not necessarily a transport server.
-      LXMF direct messaging is enabled. The automatic gateway connects only when no verified relay or transport server is available.
-      LAN and TCP interface changes apply when settings are saved. Radio and UDP configuration are not implemented yet.</p>`;
+    <p class="notice">Configure interfaces and the fallback gateway in Settings.</p>`;
+  }
+  function connectionInterfaces(interfaces) {
+    const children = /* @__PURE__ */ new Set();
+    const listeners = interfaces.filter((i) => i.type === "TCPServerInterface");
+    const groups = new Map(
+      listeners.map((listener) => {
+        const name = listener.name.match(/\[([^/]+)\//)?.[1];
+        const clients = name ? interfaces.filter((i) => i.name.includes(`[Client on ${name}/`)) : [];
+        clients.forEach((i) => children.add(i));
+        return [listener, clients];
+      })
+    );
+    return interfaces.filter((i) => !children.has(i)).map((item) => {
+      const clients = groups.get(item);
+      const name = item.name.match(/\[(.*)\]/)?.[1] || item.name;
+      const state = !item.online ? "Offline" : clients ? `${clients.length} clients` : item.type === "RNodeInterface" ? `${item.radio?.frequency / 1e6 || "\u2014"} MHz \xB7 SF${item.radio?.sf || "\u2014"}` : item.type === "AutoInterface" ? `${item.peers} peers` : "Connected";
+      return `<section class="connection-interface"><div class="status-row"><span>${clients ? "TCP interface \xB7 " : ""}${escapeHTML(name)}</span><strong>${escapeHTML(state)}</strong></div>${clients?.map((client) => `<div class="connection-client"><span>${escapeHTML(client.name.match(/\/([^/\]]+)\]/)?.[1] || client.name)}</span><span>${client.online ? "Connected" : "Offline"}</span></div>`).join("") || ""}</section>`;
+    }).join("");
   }
   function renderAnnounces() {
     const query = $("search").value.trim().toLowerCase();
@@ -15728,6 +15954,104 @@
     });
   }
 
+  // ui/rnode-ui.js
+  function initRNode({ onSave }) {
+    const dialog = document.createElement("dialog");
+    dialog.id = "rnode-dialog";
+    dialog.innerHTML = `<form id="rnode-form"><div class="dialog-top"><h2>USB RNode</h2><button type="button" data-close aria-label="Close">\xD7</button></div>
+    <label>Name<input id="rnode-name" required maxlength="60"></label>
+    <label>USB port<input id="rnode-port" list="rnode-ports" placeholder="COM3 or /dev/ttyUSB0" required><datalist id="rnode-ports"></datalist></label>
+    <button type="button" id="rnode-refresh">Refresh USB ports</button>
+    <label>Hardware band<select id="rnode-band"><option value="900">850\u2013950 MHz</option><option value="400">420\u2013520 MHz</option><option value="2400">2.4\u20132.5 GHz</option></select></label>
+    <div class="station-position"><label>Frequency (MHz)<input id="rnode-frequency" type="number" step="0.000001" required></label>
+    <label>Bandwidth<select id="rnode-bandwidth">${[7800, 10400, 15600, 20800, 31250, 41700, 62500, 125e3, 25e4, 5e5].map((b) => `<option value="${b}">${b / 1e3} kHz</option>`).join("")}</select></label></div>
+    <div class="station-position"><label>Spreading factor<input id="rnode-sf" type="number" min="5" max="12" required></label>
+    <label>Coding rate<select id="rnode-cr">${[5, 6, 7, 8].map((c) => `<option value="${c}">4/${c}</option>`).join("")}</select></label>
+    <label>TX power (dBm)<input id="rnode-power" type="number" min="0" max="22" required></label></div>
+    <label class="switch-row"><span>Receive only</span><input id="rnode-receive" type="checkbox"></label>
+    <p id="rnode-profile" class="muted"></p><p class="muted">Save this draft, then save Settings to apply it. Frequency must match the radio\u2019s hardware band.</p>
+    <p id="rnode-error" role="alert" class="error"></p><button type="submit" class="primary">Save radio settings</button></form>`;
+    document.body.append(dialog);
+    let editing = null;
+    function bandLimits() {
+      const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[$("rnode-band").value];
+      $("rnode-frequency").min = min;
+      $("rnode-frequency").max = max;
+    }
+    $("rnode-band").onchange = bandLimits;
+    async function refresh2() {
+      const result = await api("radio/ports", {});
+      $("rnode-refresh").disabled = !result.supported;
+      $("rnode-form").querySelector('[type="submit"]').disabled = !result.supported;
+      $("rnode-ports").replaceChildren();
+      for (const port of result.ports)
+        $("rnode-ports").append(new Option(port.description, port.port));
+      if (!$("rnode-port").value && result.ports.length === 1)
+        $("rnode-port").value = result.ports[0].port;
+      if (!result.supported)
+        $("rnode-error").textContent = "USB RNode support currently requires Windows or Linux.";
+    }
+    $("rnode-refresh").onclick = () => refresh2().catch((error) => showToast(error.message));
+    $("rnode-form").onsubmit = (event) => {
+      event.preventDefault();
+      const item = {
+        name: $("rnode-name").value.trim(),
+        type: "RNodeInterface",
+        enabled: true,
+        serialPort: $("rnode-port").value.trim(),
+        band: $("rnode-band").value,
+        frequency: Math.round(Number($("rnode-frequency").value) * 1e6),
+        bandwidth: Number($("rnode-bandwidth").value),
+        sf: Number($("rnode-sf").value),
+        cr: Number($("rnode-cr").value),
+        txpower: Number($("rnode-power").value),
+        receiveOnly: $("rnode-receive").checked
+      };
+      onSave(item, editing);
+      dialog.close();
+      showToast("Radio draft saved; save Settings to apply it");
+    };
+    return async function open2(item = null, index = null, station = null) {
+      editing = index;
+      const radio = {
+        name: "USB RNode",
+        serialPort: "",
+        band: "900",
+        frequency: 915e6,
+        bandwidth: 5e5,
+        sf: 10,
+        cr: 5,
+        txpower: 0,
+        receiveOnly: false,
+        ...item
+      };
+      if (station)
+        for (const key of ["frequency", "bandwidth", "sf", "cr"])
+          radio[key] = station[key];
+      for (const [id, key] of [
+        ["name", "name"],
+        ["port", "serialPort"],
+        ["band", "band"],
+        ["bandwidth", "bandwidth"],
+        ["sf", "sf"],
+        ["cr", "cr"],
+        ["power", "txpower"]
+      ])
+        $("rnode-" + id).value = radio[key];
+      $("rnode-frequency").value = radio.frequency / 1e6;
+      bandLimits();
+      $("rnode-receive").checked = radio.receiveOnly;
+      $("rnode-profile").textContent = station ? "Profile from " + station.name : "";
+      $("rnode-error").textContent = "";
+      try {
+        await refresh2();
+      } catch (error) {
+        $("rnode-error").textContent = error.message;
+      }
+      showDialog("rnode-dialog");
+    };
+  }
+
   // ui/station-transfer.js
   function stationTransfer(api2, {
     owner,
@@ -15841,7 +16165,7 @@
   }
 
   // ui/stations-ui.js
-  function initStations() {
+  function initStations({ onProfile } = {}) {
     const dialog = document.createElement("dialog");
     dialog.id = "stations-dialog";
     dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
@@ -15884,13 +16208,16 @@
       try {
         const result = await api("stations/list", position);
         $("stations-status").textContent = `${result.stations.length} stations \xB7 ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1e3).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating\u2026" : result.refresh.error || ""}`;
-        $("stations-results").innerHTML = result.stations.length ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th></tr></thead><tbody>${result.stations.slice(0, 500).map((s) => {
+        $("stations-results").innerHTML = result.stations.length ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th><th>Radio</th></tr></thead><tbody>${result.stations.slice(0, 500).map((s, index) => {
           const lat2 = Number(s.latitude), lon2 = Number(s.longitude);
           const located = s.latitude != null && s.longitude != null && Number.isFinite(lat2) && Number.isFinite(lon2) && Math.abs(lat2) <= 90 && Math.abs(lon2) <= 180;
           const maps = located ? `https://www.google.com/maps/search/?api=1&query=${lat2},${lon2}` : "";
           const nav = located ? `geo:${lat2},${lon2}?q=${lat2},${lon2}(${encodeURIComponent(s.name)})` : "";
-          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td></tr>`;
+          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
         }).join("")}</tbody></table></div>` : "No stations saved yet.";
+        $("stations-results").querySelectorAll("[data-radio-profile]").forEach((button) => {
+          button.onclick = () => onProfile?.(result.stations[Number(button.dataset.radioProfile)]);
+        });
         if (result.stations.length > 500)
           $("stations-results").insertAdjacentText(
             "beforeend",
@@ -16005,22 +16332,24 @@
   // ui/settings.js
   var interfaceDrafts = [];
   var editingIndex = null;
+  var openRNode;
   function renderInterfaces() {
     $("interface-list").replaceChildren();
     interfaceDrafts.forEach((item, index) => {
       const row = document.createElement("div");
       row.className = "interface-row";
       const tcp = item.type === "TCPClientInterface";
+      const radio = item.type === "RNodeInterface";
       const enabled = item.enabled ?? Boolean(item.host);
       const live = model.network.interfaces.find(
-        (entry) => entry.name.includes(`[ciXnet ${item.name}/`)
+        (entry) => entry.name.includes(`[ciXnet ${item.name}/`) || entry.name.includes(`[ciXnet ${item.name}]`)
       );
       const saved = model.settings.interfaces.some(
         (entry) => JSON.stringify(entry) === JSON.stringify(item)
       );
       const status = !saved ? "Pending save" : !enabled ? "Disabled" : live?.online ? "Connected" : "Connecting / retrying";
-      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : `${escapeHTML(item.type)} \xB7 Not implemented`}</small></span>`;
-      if (tcp) {
+      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : radio ? `${escapeHTML(item.serialPort)} \xB7 ${item.frequency / 1e6} MHz \xB7 SF${item.sf} \xB7 ${status}${item.receiveOnly ? " \xB7 receive only" : ""}` : `${escapeHTML(item.type)} \xB7 Not implemented`}</small></span>`;
+      if (tcp || radio) {
         const toggle = document.createElement("input");
         toggle.type = "checkbox";
         toggle.checked = enabled;
@@ -16033,6 +16362,10 @@
         edit.type = "button";
         edit.textContent = "Edit";
         edit.onclick = () => {
+          if (radio) {
+            openRNode(item, index);
+            return;
+          }
           editingIndex = index;
           $("interface-name").value = item.name;
           $("interface-host").value = item.host || "";
@@ -16117,7 +16450,26 @@
     }
   }
   function initSettings({ onManageIdentity }) {
-    initStations();
+    openRNode = initRNode({
+      onSave: (item, index) => {
+        if (index === null) interfaceDrafts.push(item);
+        else interfaceDrafts[index] = item;
+        renderInterfaces();
+      }
+    });
+    $("rnode-add").onclick = () => openRNode();
+    initStations({
+      onProfile: (station) => {
+        const index = interfaceDrafts.findIndex(
+          (item) => item.type === "RNodeInterface"
+        );
+        return openRNode(
+          index < 0 ? null : interfaceDrafts[index],
+          index < 0 ? null : index,
+          station
+        );
+      }
+    });
     $("propagation-add").onclick = () => {
       const address = $("propagation-discovered").value;
       if (!address) return;

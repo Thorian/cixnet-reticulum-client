@@ -93,7 +93,7 @@ test("connection status distinguishes test links, LAN peers, and server verifica
       ...running,
       interfaces: [{ type: "AutoInterface", online: true, peers: 1 }],
     }).label,
-    "LAN peers found · server unverified",
+    "LAN peers connected",
   );
   assert.equal(
     connectionStatus({
@@ -128,7 +128,7 @@ test("connection status distinguishes test links, LAN peers, and server verifica
         { type: "TCPClientInterface", online: true, name: "Gateway" },
       ],
     }).label,
-    "TCP link active · server unverified",
+    "TCP connected",
   );
   assert.equal(
     connectionStatus({ ...running, phase: "error" }).connected,
