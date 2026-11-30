@@ -12,7 +12,7 @@ from pathlib import Path
 import RNS
 
 from appearance import ICONS, PALETTE
-from interface_config import validate_interfaces
+from interface_config import validate_interfaces, validate_options
 
 
 def validate_name(value, label="Nickname"):
@@ -45,12 +45,24 @@ class ProfileStore:
                         "media": "auto",
                         "localDiscovery": True,
                         "fallback": True,
-                        "interfaces": [],
+                        "interfaces": [
+                            {
+                                "name": "Local TCP",
+                                "type": "TCPServerInterface",
+                                "host": "0.0.0.0",
+                                "port": 4242,
+                                "enabled": True,
+                                "options": {"mode": "access_point"},
+                            }
+                        ],
                         "propagationServers": ["49ec09143c134d6bb5d8b522c4cefa37"],
                     },
                 }
             # Migrate early prototype profiles without replacing their key files.
             state["settings"].setdefault("fallback", True)
+            state["settings"].setdefault("localOptions", {})
+            state["settings"].setdefault("transportEnabled", False)
+            state["settings"].setdefault("checkUpdates", True)
             state["settings"].setdefault("fallbackHost", "gw.cixnet.org")
             state["settings"].setdefault("fallbackPort", 4242)
             state["settings"].setdefault("announceMinutes", 45)
@@ -171,6 +183,12 @@ class ProfileStore:
             raise ValueError("Invalid media preference")
         interfaces = fields.get("interfaces", [])
         validate_interfaces(interfaces)
+        local_options = fields.get("localOptions", {})
+        validate_options(local_options)
+        if type(fields.get("transportEnabled", False)) is not bool:
+            raise ValueError("Transport enabled must be true or false")
+        if type(fields.get("checkUpdates", True)) is not bool:
+            raise ValueError("Update checks must be true or false")
         for setting in ("localDiscovery", "fallback"):
             if not isinstance(fields.get(setting), bool):
                 raise ValueError(f"{setting} must be true or false")
@@ -190,6 +208,9 @@ class ProfileStore:
                 "mailboxCheckMinutes": mailbox_interval,
                 "media": fields["media"],
                 "interfaces": interfaces,
+                "localOptions": local_options,
+                "transportEnabled": fields.get("transportEnabled", False),
+                "checkUpdates": fields.get("checkUpdates", True),
                 "localDiscovery": fields["localDiscovery"],
                 "fallback": fields["fallback"],
                 "fallbackHost": host,

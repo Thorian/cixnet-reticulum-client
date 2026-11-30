@@ -14,7 +14,8 @@ export function initRNode({ onSave }) {
     <div class="station-position"><label>Spreading factor<input id="rnode-sf" type="number" min="5" max="12" required></label>
     <label>Coding rate<select id="rnode-cr">${[5, 6, 7, 8].map((c) => `<option value="${c}">4/${c}</option>`).join("")}</select></label>
     <label>TX power (dBm)<input id="rnode-power" type="number" min="0" max="22" required></label></div>
-    <label class="switch-row"><span>Receive only</span><input id="rnode-receive" type="checkbox"></label>
+    <label class="toggle"><span>Receive only</span><input id="rnode-receive" type="checkbox"></label>
+    <details><summary>Advanced radio options</summary><label>Reticulum fields (JSON)<textarea id="rnode-options" rows="4" spellcheck="false"></textarea></label></details>
     <p id="rnode-profile" class="muted"></p><p class="muted">Save this draft, then save Settings to apply it. Frequency must match the radio’s hardware band.</p>
     <p id="rnode-error" role="alert" class="error"></p><button type="submit" class="primary">Save radio settings</button></form>`;
   document.body.append(dialog);
@@ -46,7 +47,15 @@ export function initRNode({ onSave }) {
     refresh().catch((error) => showToast(error.message));
   $("rnode-form").onsubmit = (event) => {
     event.preventDefault();
+    let options;
+    try {
+      options = JSON.parse($("rnode-options").value || "{}");
+    } catch {
+      $("rnode-error").textContent = "Advanced options must be valid JSON.";
+      return;
+    }
     const item = {
+      options,
       name: $("rnode-name").value.trim(),
       type: "RNodeInterface",
       enabled: true,
@@ -65,6 +74,7 @@ export function initRNode({ onSave }) {
   };
   return async function open(item = null, index = null, station = null) {
     editing = index;
+    $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
     const radio = {
       name: "USB RNode",
       serialPort: "",

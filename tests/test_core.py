@@ -96,6 +96,14 @@ class ProfileTests(unittest.TestCase):
             ProfileStore(self.store.directory).read()["settings"]["announceMinutes"], 17
         )
 
+    def test_update_check_opt_out_is_saved(self):
+        settings = {**self.store.read()["settings"], "checkUpdates": False}
+        self.store.save_settings(settings)
+        self.assertFalse(self.store.read()["settings"]["checkUpdates"])
+        with self.assertRaises(ValueError):
+            self.store.save_settings({**settings, "checkUpdates": "false"})
+        self.assertFalse(self.store.read()["settings"]["checkUpdates"])
+
     def test_settings_validation_is_atomic(self):
         """Leave saved settings unchanged when any submitted option is invalid."""
         settings = {
@@ -123,6 +131,9 @@ class ProfileTests(unittest.TestCase):
                 "propagationServers": [],
                 "deliveryMode": "auto",
                 "mailboxCheckMinutes": 5,
+                "localOptions": {},
+                "transportEnabled": False,
+                "checkUpdates": True,
             },
         )
         self.store.save_settings({**settings, "mailboxCheckMinutes": 2})

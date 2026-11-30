@@ -11739,8 +11739,8 @@
     "manage-form",
     "rnode-form"
   ]);
-  function dialogSnapshot(dialog) {
-    const form = [...dialog.querySelectorAll("form")].find(
+  function dialogSnapshot(dialog2) {
+    const form = [...dialog2.querySelectorAll("form")].find(
       (f) => guardedForms.has(f.id)
     );
     if (!form) return null;
@@ -11748,22 +11748,22 @@
       e.id,
       e.type === "checkbox" || e.type === "radio" ? e.checked : e.type === "file" ? [...e.files].map((f) => f.name).join(";") : e.value
     ]);
-    return JSON.stringify([fields, dialog.unsavedState?.()]);
+    return JSON.stringify([fields, dialog2.unsavedState?.()]);
   }
-  function openDialog(dialog) {
-    if (dialog.open) return;
-    baselines.set(dialog, dialogSnapshot(dialog));
-    dialog.showModal();
+  function openDialog(dialog2) {
+    if (dialog2.open) return;
+    baselines.set(dialog2, dialogSnapshot(dialog2));
+    dialog2.showModal();
   }
-  function outsideDialog(dialog, event) {
-    const box = dialog.getBoundingClientRect();
+  function outsideDialog(dialog2, event) {
+    const box = dialog2.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   }
-  function requestDialogClose(dialog) {
-    if (!dialog?.open) return;
-    const baseline = baselines.get(dialog);
-    if (baseline == null || baseline === dialogSnapshot(dialog)) {
-      dialog.close();
+  function requestDialogClose(dialog2) {
+    if (!dialog2?.open) return;
+    const baseline = baselines.get(dialog2);
+    if (baseline == null || baseline === dialogSnapshot(dialog2)) {
+      dialog2.close();
       return;
     }
     if (document.getElementById("unsaved-dialog")?.open) return;
@@ -11775,9 +11775,9 @@
       const choice = event.target.closest("[data-choice]")?.dataset.choice;
       if (!choice) return;
       prompt.close();
-      if (choice === "discard") dialog.close();
+      if (choice === "discard") dialog2.close();
       else if (choice === "save") {
-        const form = [...dialog.querySelectorAll("form")].find(
+        const form = [...dialog2.querySelectorAll("form")].find(
           (f) => guardedForms.has(f.id)
         );
         form?.requestSubmit();
@@ -11791,8 +11791,8 @@
     document.addEventListener(
       "pointerdown",
       (event) => {
-        const dialog = event.target.closest("dialog[open]");
-        down = dialog && event.target === dialog && outsideDialog(dialog, event) ? dialog : null;
+        const dialog2 = event.target.closest("dialog[open]");
+        down = dialog2 && event.target === dialog2 && outsideDialog(dialog2, event) ? dialog2 : null;
       },
       true
     );
@@ -11822,11 +11822,11 @@
           '[data-close],.dialog-top button[aria-label="Close"]'
         );
         if (!close) return;
-        const dialog = close.closest("dialog");
-        if (!dialog) return;
+        const dialog2 = close.closest("dialog");
+        if (!dialog2) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        requestDialogClose(dialog);
+        requestDialogClose(dialog2);
       },
       true
     );
@@ -11855,9 +11855,9 @@
     const dialogs = document.querySelectorAll("dialog[open]");
     const host = dialogs[dialogs.length - 1] || document.body;
     if (indicator.parentElement !== host) host.append(indicator);
-    const latest = entries[entries.length - 1];
-    indicator.querySelector(".activity-label").textContent = latest.label + "\u2026";
-    const seconds = Math.floor((Date.now() - latest.started) / 1e3);
+    const latest2 = entries[entries.length - 1];
+    indicator.querySelector(".activity-label").textContent = latest2.label + "\u2026";
+    const seconds = Math.floor((Date.now() - latest2.started) / 1e3);
     indicator.querySelector(".activity-elapsed").textContent = seconds ? `${seconds}s` : "";
   }
   function beginActivity(label) {
@@ -12003,6 +12003,79 @@
       hour: "2-digit",
       minute: "2-digit"
     });
+  }
+
+  // ui/updates-ui.js
+  var dialog;
+  var shownVersion = "";
+  var latest;
+  var manualPending = false;
+  function initUpdates() {
+    dialog = document.createElement("dialog");
+    dialog.id = "update-dialog";
+    dialog.innerHTML = `<div class="dialog-top"><h2>ciXnet update</h2><button data-close aria-label="Close">\xD7</button></div>
+    <p class="update-version"></p><p class="update-status" role="status"></p>
+    <progress class="update-progress" max="100" hidden></progress>
+    <p><a class="update-release" target="_blank" rel="noopener noreferrer">Release notes on GitHub</a></p>
+    <p class="update-install-note"></p><button type="button" class="primary update-action">Download update</button>
+    <button type="button" data-close>Later</button>`;
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => {
+      api("updates/dismiss", {}).catch(() => {
+      });
+    });
+    dialog.querySelector(".update-action").onclick = async () => {
+      const button = dialog.querySelector(".update-action");
+      button.disabled = true;
+      try {
+        const install = ["ready", "installing"].includes(latest.phase);
+        renderUpdate(
+          await api(install ? "updates/install" : "updates/download", {})
+        );
+      } catch (error) {
+        showToast(error.message);
+        button.disabled = false;
+      }
+    };
+    $("updates-check").onclick = async () => {
+      manualPending = true;
+      try {
+        renderUpdate(await api("updates/check", {}), true);
+        $("updates-status").textContent = "Checking GitHub\u2026";
+      } catch (error) {
+        manualPending = false;
+        showToast(error.message);
+      }
+    };
+  }
+  function renderUpdate(status, manual = false) {
+    if (!status || !dialog) return;
+    latest = status;
+    const version = status.release?.version;
+    $("updates-status").textContent = status.error ? `Update check: ${status.error}` : status.phase === "checking" ? "Checking GitHub\u2026" : status.available ? `Version ${version} is available. Installed: ${status.current}.` : status.checked ? `Installed: ${status.current}. Last checked ${new Date(status.checked * 1e3).toLocaleString()}.` : `Installed: ${status.current}. No check yet.`;
+    if (!status.available) {
+      if (!manual && status.phase !== "checking") manualPending = false;
+      return;
+    }
+    const action = dialog.querySelector(".update-action");
+    const progress2 = dialog.querySelector(".update-progress");
+    dialog.querySelector(".update-version").textContent = `Version ${version} is available. You have ${status.current}.`;
+    dialog.querySelector(".update-release").href = status.release.url;
+    const downloading = status.phase === "downloading";
+    progress2.hidden = !downloading;
+    progress2.value = status.release.asset ? 100 * status.downloaded / status.release.asset.size : 0;
+    dialog.querySelector(".update-status").textContent = status.error || (downloading ? `Downloading\u2026 ${Math.round(progress2.value)}%` : status.phase === "ready" ? "Download verified. Ready to install." : status.phase === "installing" ? "Installer requested." : "Download when you are ready.");
+    action.hidden = !status.canInstall || !status.release.asset;
+    action.disabled = downloading || status.phase === "checking" || status.phase === "installing" && status.platform !== "android";
+    action.textContent = ["ready", "installing"].includes(status.phase) ? "Install update" : "Download update";
+    dialog.querySelector(".update-install-note").textContent = !status.canInstall ? "Get the update from the release page. Source installations are updated manually." : status.platform === "android" ? "Android will ask you to confirm installation. Your identities and messages stay on the device." : "Installing closes and restarts ciXnet. Your data folder stays in place; the previous application is kept beside the new one.";
+    const explicit = manual || manualPending;
+    const prompt = explicit || status.enabled && status.dismissed !== version && shownVersion !== version;
+    if (prompt && (explicit || !document.querySelector("dialog[open]"))) {
+      manualPending = false;
+      shownVersion = version;
+      showDialog(dialog.id);
+    }
   }
 
   // ui/group-message.js
@@ -12360,19 +12433,19 @@
   }
   function confirmRoomFetch(count) {
     return new Promise((resolve) => {
-      const dialog = document.createElement("dialog");
-      dialog.innerHTML = `<form method="dialog"><h2>Fetch public rooms</h2><p>This contacts ${count} known hubs one at a time using your identity. It can take several minutes, especially over radio.</p><p>You can cancel at any time. Completed results stay saved on this device. No rooms will be joined.</p><div class="dialog-actions"><button value="cancel">Cancel</button><button value="fetch">Fetch rooms</button></div></form>`;
-      dialog.addEventListener(
+      const dialog2 = document.createElement("dialog");
+      dialog2.innerHTML = `<form method="dialog"><h2>Fetch public rooms</h2><p>This contacts ${count} known hubs one at a time using your identity. It can take several minutes, especially over radio.</p><p>You can cancel at any time. Completed results stay saved on this device. No rooms will be joined.</p><div class="dialog-actions"><button value="cancel">Cancel</button><button value="fetch">Fetch rooms</button></div></form>`;
+      dialog2.addEventListener(
         "close",
         () => {
-          const accepted = dialog.returnValue === "fetch";
-          dialog.remove();
+          const accepted = dialog2.returnValue === "fetch";
+          dialog2.remove();
           resolve(accepted);
         },
         { once: true }
       );
-      document.body.append(dialog);
-      dialog.showModal();
+      document.body.append(dialog2);
+      dialog2.showModal();
     });
   }
 
@@ -12488,23 +12561,23 @@
   function offerPhotoSave(image, load, name) {
     image.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      const dialog = document.createElement("dialog");
+      const dialog2 = document.createElement("dialog");
       const save = document.createElement("button");
       save.textContent = "Save photo";
       const cancel = document.createElement("button");
       cancel.textContent = "Cancel";
-      cancel.onclick = () => dialog.close();
+      cancel.onclick = () => dialog2.close();
       save.onclick = async () => {
-        dialog.close();
+        dialog2.close();
         try {
           await saveBlob(await load(), name);
         } catch {
         }
       };
-      dialog.onclose = () => dialog.remove();
-      dialog.append(save, cancel);
-      document.body.append(dialog);
-      dialog.showModal();
+      dialog2.onclose = () => dialog2.remove();
+      dialog2.append(save, cancel);
+      document.body.append(dialog2);
+      dialog2.showModal();
     });
   }
 
@@ -13193,22 +13266,22 @@
   // ui/conversation-search.js
   function conversationMatches(messages, query, nameOf, draftPeer = null, savedMatches = []) {
     const term = query.trim().toLocaleLowerCase();
-    const latest = /* @__PURE__ */ new Map();
+    const latest2 = /* @__PURE__ */ new Map();
     const matches = /* @__PURE__ */ new Map();
     for (const message of messages) {
-      latest.set(message.peer, message);
+      latest2.set(message.peer, message);
       if (term && (message.content || "").toLocaleLowerCase().includes(term))
         matches.set(message.peer, message);
     }
-    if (draftPeer && !latest.has(draftPeer))
-      latest.set(draftPeer, {
+    if (draftPeer && !latest2.has(draftPeer))
+      latest2.set(draftPeer, {
         peer: draftPeer,
         content: "New conversation",
         timestamp: Date.now() / 1e3
       });
     if (!term)
-      return [...latest.values()].sort((a, b) => b.timestamp - a.timestamp);
-    for (const [peer, message] of latest) {
+      return [...latest2.values()].sort((a, b) => b.timestamp - a.timestamp);
+    for (const [peer, message] of latest2) {
       if (`${peer} ${nameOf(peer)}`.toLocaleLowerCase().includes(term))
         matches.set(peer, message);
     }
@@ -13384,18 +13457,18 @@
   }
   function openVoiceRecorder(onRecording) {
     stopVoiceCapture();
-    const dialog = document.createElement("dialog");
-    activeDialog2 = dialog;
-    dialog.className = "camera-dialog";
-    dialog.innerHTML = `<div class="dialog-top"><h2>Voice message</h2><button type="button" aria-label="Close recorder">\xD7</button></div>
+    const dialog2 = document.createElement("dialog");
+    activeDialog2 = dialog2;
+    dialog2.className = "camera-dialog";
+    dialog2.innerHTML = `<div class="dialog-top"><h2>Voice message</h2><button type="button" aria-label="Close recorder">\xD7</button></div>
     <p role="status">Record up to 60 seconds, then listen before attaching.</p>
     <audio controls hidden aria-label="Recording preview"></audio>
     <div class="camera-actions"><button type="button" class="primary record-start">Record</button><button type="button" class="record-stop" hidden>Stop</button><button type="button" class="primary record-use" hidden>Attach recording</button></div>`;
-    const status = dialog.querySelector("[role=status]");
-    const start2 = dialog.querySelector(".record-start");
-    const stop = dialog.querySelector(".record-stop");
-    const use = dialog.querySelector(".record-use");
-    const player = dialog.querySelector("audio");
+    const status = dialog2.querySelector("[role=status]");
+    const start2 = dialog2.querySelector(".record-start");
+    const stop = dialog2.querySelector(".record-stop");
+    const use = dialog2.querySelector(".record-use");
+    const player = dialog2.querySelector("audio");
     let stream2, recorder, timer3, limit, previewURL, recording, closed = false;
     function releaseMicrophone() {
       clearInterval(timer3);
@@ -13411,16 +13484,16 @@
     const onHidden = () => {
       if (document.hidden) finish();
     };
-    dialog.querySelector('[aria-label="Close recorder"]').onclick = () => dialog.close();
-    dialog.onclose = () => {
+    dialog2.querySelector('[aria-label="Close recorder"]').onclick = () => dialog2.close();
+    dialog2.onclose = () => {
       closed = true;
       finish();
       player.pause();
       player.removeAttribute("src");
       if (previewURL) URL.revokeObjectURL(previewURL);
       document.removeEventListener("visibilitychange", onHidden);
-      if (activeDialog2 === dialog) activeDialog2 = null;
-      dialog.remove();
+      if (activeDialog2 === dialog2) activeDialog2 = null;
+      dialog2.remove();
     };
     start2.onclick = async () => {
       start2.disabled = true;
@@ -13505,13 +13578,13 @@
     use.onclick = () => {
       if (recording) {
         const file = recording;
-        dialog.close();
+        dialog2.close();
         onRecording(file);
       }
     };
     document.addEventListener("visibilitychange", onHidden);
-    document.body.append(dialog);
-    dialog.showModal();
+    document.body.append(dialog2);
+    dialog2.showModal();
   }
 
   // ui/camera-ui.js
@@ -13519,9 +13592,9 @@
     stream2?.getTracks().forEach((track) => track.stop());
   }
   async function openCamera(onPhoto, onPicker) {
-    const dialog = document.createElement("dialog");
-    dialog.className = "camera-dialog";
-    dialog.innerHTML = `<div class="dialog-top"><h2>Take a photo</h2><button type="button" aria-label="Close camera">\xD7</button></div>
+    const dialog2 = document.createElement("dialog");
+    dialog2.className = "camera-dialog";
+    dialog2.innerHTML = `<div class="dialog-top"><h2>Take a photo</h2><button type="button" aria-label="Close camera">\xD7</button></div>
     <video autoplay muted playsinline aria-label="Camera preview"></video>
     <img class="camera-review" alt="Captured photo" hidden style="max-width:100%;max-height:55vh;object-fit:contain">
     <p class="camera-status" role="status">Starting camera\u2026</p>
@@ -13529,27 +13602,27 @@
     <button type="button" class="primary camera-shutter" disabled>Take photo</button>
     <button type="button" class="camera-retake" hidden>Retake</button><button type="button" class="primary camera-use" hidden>Use photo</button>
     <button type="button" class="camera-picker">Use camera/file picker</button></div>`;
-    const video = dialog.querySelector("video");
-    const status = dialog.querySelector(".camera-status");
-    const shutter = dialog.querySelector(".camera-shutter");
-    const direction = dialog.querySelector("select");
-    const review = dialog.querySelector(".camera-review");
-    const retake = dialog.querySelector(".camera-retake");
-    const use = dialog.querySelector(".camera-use");
+    const video = dialog2.querySelector("video");
+    const status = dialog2.querySelector(".camera-status");
+    const shutter = dialog2.querySelector(".camera-shutter");
+    const direction = dialog2.querySelector("select");
+    const review = dialog2.querySelector(".camera-review");
+    const retake = dialog2.querySelector(".camera-retake");
+    const use = dialog2.querySelector(".camera-use");
     let captured = null;
     let previewURL = null;
     let stream2 = null;
     let attempt = 0;
-    dialog.querySelector('[aria-label="Close camera"]').onclick = () => dialog.close();
-    dialog.onclose = () => {
+    dialog2.querySelector('[aria-label="Close camera"]').onclick = () => dialog2.close();
+    dialog2.onclose = () => {
       attempt++;
       stopCamera(stream2);
       video.srcObject = null;
       if (previewURL) URL.revokeObjectURL(previewURL);
-      dialog.remove();
+      dialog2.remove();
     };
-    dialog.querySelector(".camera-picker").onclick = () => {
-      dialog.close();
+    dialog2.querySelector(".camera-picker").onclick = () => {
+      dialog2.close();
       onPicker();
     };
     async function start2() {
@@ -13564,18 +13637,18 @@
           video: { facingMode: { ideal: direction.value } },
           audio: false
         });
-        if (!dialog.open || currentAttempt !== attempt) {
+        if (!dialog2.open || currentAttempt !== attempt) {
           stopCamera(opened);
           return;
         }
         stream2 = opened;
         video.srcObject = stream2;
         await video.play();
-        if (!dialog.open || currentAttempt !== attempt) return;
+        if (!dialog2.open || currentAttempt !== attempt) return;
         shutter.disabled = false;
         status.textContent = "Nothing is sent until you attach and send the photo.";
       } catch (error) {
-        if (dialog.open && currentAttempt === attempt) {
+        if (dialog2.open && currentAttempt === attempt) {
           stopCamera(stream2);
           status.textContent = "Camera unavailable or permission declined. You can use the camera/file picker instead.";
         }
@@ -13595,7 +13668,7 @@
           (resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92)
         );
         if (!blob) throw new Error("Could not capture the photo.");
-        if (!dialog.open) return;
+        if (!dialog2.open) return;
         const file = new File(
           [blob],
           `photo-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.jpg`,
@@ -13610,7 +13683,7 @@
         review.hidden = retake.hidden = use.hidden = false;
         status.textContent = "Review your photo. Use photo adds it to your draft; Send sends it.";
       } catch (error) {
-        if (dialog.open) {
+        if (dialog2.open) {
           status.textContent = error.message;
           shutter.disabled = false;
         }
@@ -13628,11 +13701,11 @@
     use.onclick = () => {
       const file = captured;
       if (!file) return;
-      dialog.close();
+      dialog2.close();
       onPhoto(file);
     };
-    document.body.append(dialog);
-    dialog.showModal();
+    document.body.append(dialog2);
+    dialog2.showModal();
     await start2();
   }
 
@@ -15031,17 +15104,17 @@
           identify: page.identify
         })).source : page.source;
         if (model.active?.id !== owner2 || model.tab !== "browse") return;
-        const dialog = document.createElement("dialog");
-        dialog.className = "source-dialog";
+        const dialog2 = document.createElement("dialog");
+        dialog2.className = "source-dialog";
         const close = document.createElement("button");
         close.textContent = "Close source";
         const pre = document.createElement("pre");
         pre.textContent = source;
-        close.onclick = () => dialog.close();
-        dialog.onclose = () => dialog.remove();
-        dialog.append(close, pre);
-        document.body.append(dialog);
-        dialog.showModal();
+        close.onclick = () => dialog2.close();
+        dialog2.onclose = () => dialog2.remove();
+        dialog2.append(close, pre);
+        document.body.append(dialog2);
+        dialog2.showModal();
       } catch (error) {
         showToast(error.message);
       }
@@ -15956,9 +16029,9 @@
 
   // ui/rnode-ui.js
   function initRNode({ onSave }) {
-    const dialog = document.createElement("dialog");
-    dialog.id = "rnode-dialog";
-    dialog.innerHTML = `<form id="rnode-form"><div class="dialog-top"><h2>USB RNode</h2><button type="button" data-close aria-label="Close">\xD7</button></div>
+    const dialog2 = document.createElement("dialog");
+    dialog2.id = "rnode-dialog";
+    dialog2.innerHTML = `<form id="rnode-form"><div class="dialog-top"><h2>USB RNode</h2><button type="button" data-close aria-label="Close">\xD7</button></div>
     <label>Name<input id="rnode-name" required maxlength="60"></label>
     <label>USB port<input id="rnode-port" list="rnode-ports" placeholder="COM3 or /dev/ttyUSB0" required><datalist id="rnode-ports"></datalist></label>
     <button type="button" id="rnode-refresh">Refresh USB ports</button>
@@ -15968,10 +16041,11 @@
     <div class="station-position"><label>Spreading factor<input id="rnode-sf" type="number" min="5" max="12" required></label>
     <label>Coding rate<select id="rnode-cr">${[5, 6, 7, 8].map((c) => `<option value="${c}">4/${c}</option>`).join("")}</select></label>
     <label>TX power (dBm)<input id="rnode-power" type="number" min="0" max="22" required></label></div>
-    <label class="switch-row"><span>Receive only</span><input id="rnode-receive" type="checkbox"></label>
+    <label class="toggle"><span>Receive only</span><input id="rnode-receive" type="checkbox"></label>
+    <details><summary>Advanced radio options</summary><label>Reticulum fields (JSON)<textarea id="rnode-options" rows="4" spellcheck="false"></textarea></label></details>
     <p id="rnode-profile" class="muted"></p><p class="muted">Save this draft, then save Settings to apply it. Frequency must match the radio\u2019s hardware band.</p>
     <p id="rnode-error" role="alert" class="error"></p><button type="submit" class="primary">Save radio settings</button></form>`;
-    document.body.append(dialog);
+    document.body.append(dialog2);
     let editing = null;
     function bandLimits() {
       const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[$("rnode-band").value];
@@ -15994,7 +16068,15 @@
     $("rnode-refresh").onclick = () => refresh2().catch((error) => showToast(error.message));
     $("rnode-form").onsubmit = (event) => {
       event.preventDefault();
+      let options;
+      try {
+        options = JSON.parse($("rnode-options").value || "{}");
+      } catch {
+        $("rnode-error").textContent = "Advanced options must be valid JSON.";
+        return;
+      }
       const item = {
+        options,
         name: $("rnode-name").value.trim(),
         type: "RNodeInterface",
         enabled: true,
@@ -16008,11 +16090,12 @@
         receiveOnly: $("rnode-receive").checked
       };
       onSave(item, editing);
-      dialog.close();
+      dialog2.close();
       showToast("Radio draft saved; save Settings to apply it");
     };
     return async function open2(item = null, index = null, station = null) {
       editing = index;
+      $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
       const radio = {
         name: "USB RNode",
         serialPort: "",
@@ -16166,9 +16249,9 @@
 
   // ui/stations-ui.js
   function initStations({ onProfile } = {}) {
-    const dialog = document.createElement("dialog");
-    dialog.id = "stations-dialog";
-    dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
+    const dialog2 = document.createElement("dialog");
+    dialog2.id = "stations-dialog";
+    dialog2.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
     <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
@@ -16185,12 +16268,12 @@
     <p id="stations-transfer-status" role="status"></p>
     <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
     </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
-    document.body.append(dialog);
-    dialog.querySelector("button").onclick = () => dialog.close();
+    document.body.append(dialog2);
+    dialog2.querySelector("button").onclick = () => dialog2.close();
     let timer3;
     let locationRequest;
     let transfer;
-    dialog.addEventListener("close", () => {
+    dialog2.addEventListener("close", () => {
       clearTimeout(timer3);
       transfer?.cancel();
       locationRequest?.cancel();
@@ -16223,7 +16306,7 @@
             "beforeend",
             "Showing the first 500 stations; use your position to show the closest first."
           );
-        if (result.refresh.phase === "loading" && dialog.open)
+        if (result.refresh.phase === "loading" && dialog2.open)
           timer3 = setTimeout(render, 1e3);
       } catch (error) {
         $("stations-status").textContent = error.message;
@@ -16241,7 +16324,7 @@
       locationRequest = stationLocation(navigator.geolocation);
       try {
         const position = await locationRequest.promise;
-        if (!dialog.open) return;
+        if (!dialog2.open) return;
         $("stations-lat").value = position.latitude;
         $("stations-lon").value = position.longitude;
         $("stations-location-status").textContent = `Position accuracy: about ${Math.ceil(position.accuracy)} m. Used locally; not announced.`;
@@ -16298,7 +16381,7 @@
         transfer = stationTransfer(api, {
           owner,
           url: $("stations-url").value,
-          isCurrent: () => dialog.open && model.active?.id === owner,
+          isCurrent: () => dialog2.open && model.active?.id === owner,
           onProgress(job) {
             const labels = {
               finding_path: "Finding route",
@@ -16315,7 +16398,7 @@
         });
         const result = await transfer.done;
         status.textContent = result.cancelled ? "Update cancelled. Saved stations kept." : `Directory updated \xB7 ${result.imported} stations.`;
-        if (dialog.open && model.active?.id === owner) await render();
+        if (dialog2.open && model.active?.id === owner) await render();
       } catch (error) {
         status.textContent = `${error.message}. Saved stations kept.`;
       } finally {
@@ -16333,13 +16416,27 @@
   var interfaceDrafts = [];
   var editingIndex = null;
   var openRNode;
+  var LINK_NAMES = {
+    TCPClientInterface: "TCP connection",
+    TCPServerInterface: "TCP listener",
+    BackboneInterface: "Backbone",
+    AutoInterface: "LAN discovery",
+    UDPInterface: "UDP",
+    SerialInterface: "Serial",
+    KISSInterface: "KISS",
+    AX25KISSInterface: "AX.25 KISS"
+  };
   function renderInterfaces() {
     $("interface-list").replaceChildren();
     interfaceDrafts.forEach((item, index) => {
       const row = document.createElement("div");
       row.className = "interface-row";
-      const tcp = item.type === "TCPClientInterface";
       const radio = item.type === "RNodeInterface";
+      const socket = [
+        "TCPClientInterface",
+        "TCPServerInterface",
+        "BackboneInterface"
+      ].includes(item.type);
       const enabled = item.enabled ?? Boolean(item.host);
       const live = model.network.interfaces.find(
         (entry) => entry.name.includes(`[ciXnet ${item.name}/`) || entry.name.includes(`[ciXnet ${item.name}]`)
@@ -16347,34 +16444,39 @@
       const saved = model.settings.interfaces.some(
         (entry) => JSON.stringify(entry) === JSON.stringify(item)
       );
-      const status = !saved ? "Pending save" : !enabled ? "Disabled" : live?.online ? "Connected" : "Connecting / retrying";
-      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${tcp ? `${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : radio ? `${escapeHTML(item.serialPort)} \xB7 ${item.frequency / 1e6} MHz \xB7 SF${item.sf} \xB7 ${status}${item.receiveOnly ? " \xB7 receive only" : ""}` : `${escapeHTML(item.type)} \xB7 Not implemented`}</small></span>`;
-      if (tcp || radio) {
-        const toggle = document.createElement("input");
-        toggle.type = "checkbox";
-        toggle.checked = enabled;
-        toggle.setAttribute("aria-label", `Enable ${item.name}`);
-        toggle.onchange = () => {
-          item.enabled = toggle.checked;
-          renderInterfaces();
-        };
-        const edit = document.createElement("button");
-        edit.type = "button";
-        edit.textContent = "Edit";
-        edit.onclick = () => {
-          if (radio) {
-            openRNode(item, index);
-            return;
-          }
-          editingIndex = index;
-          $("interface-name").value = item.name;
-          $("interface-host").value = item.host || "";
-          $("interface-port").value = item.port || 4242;
-          $("interface-add").textContent = "Update";
-          $("interface-name").focus();
-        };
-        row.append(toggle, edit);
-      }
+      const status = !saved ? "Pending save" : !enabled ? "Disabled" : live?.online ? item.type === "TCPServerInterface" ? "Listening" : "Connected" : "Connecting / retrying";
+      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : radio ? `${escapeHTML(item.serialPort)} \xB7 ${item.frequency / 1e6} MHz \xB7 SF${item.sf} \xB7 ${status}${item.receiveOnly ? " \xB7 receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} \xB7 ${status}`}</small></span>`;
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = enabled;
+      toggle.setAttribute("aria-label", `Enable ${item.name}`);
+      toggle.onchange = () => {
+        item.enabled = toggle.checked;
+        renderInterfaces();
+      };
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = "Edit";
+      edit.onclick = () => {
+        if (radio) {
+          openRNode(item, index);
+          return;
+        }
+        editingIndex = index;
+        $("interface-type").value = item.type;
+        $("interface-options").value = JSON.stringify(
+          item.options || {},
+          null,
+          2
+        );
+        $("interface-name").value = item.name;
+        $("interface-host").value = item.host || "";
+        $("interface-port").value = item.port || 4242;
+        $("interface-add").textContent = "Update";
+        $("interface-type").onchange();
+        $("interface-name").focus();
+      };
+      row.append(toggle, edit);
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Remove";
@@ -16390,7 +16492,14 @@
   }
   function openSettings() {
     $("theme-mode").value = document.documentElement.dataset.themePreference || "dark";
+    $("check-updates").checked = model.settings.checkUpdates !== false;
     $("local-discovery").checked = model.settings.localDiscovery;
+    $("transport-enabled").checked = model.settings.transportEnabled || false;
+    $("local-options").value = JSON.stringify(
+      model.settings.localOptions || {},
+      null,
+      2
+    );
     $("fallback").checked = model.settings.fallback;
     $("fallback-host").value = model.settings.fallbackHost || "gw.cixnet.org";
     $("fallback-port").value = model.settings.fallbackPort || 4242;
@@ -16415,10 +16524,11 @@
       );
     }
     $("propagation-status").textContent = "Save changes before checking mailboxes. Automatic checks visit each configured relay.";
-    interfaceDrafts = structuredClone(model.settings.interfaces).filter(
-      (item) => item.type !== "AutoInterface"
-    );
+    interfaceDrafts = structuredClone(model.settings.interfaces);
     editingIndex = null;
+    $("interface-type").value = "TCPClientInterface";
+    $("interface-type").onchange();
+    $("interface-options").value = "";
     $("interface-add").textContent = "Add";
     $("settings-error").textContent = "";
     renderInterfaces();
@@ -16428,7 +16538,17 @@
   }
   async function saveSettings(event) {
     event.preventDefault();
+    let localOptions;
+    try {
+      localOptions = JSON.parse($("local-options").value || "{}");
+    } catch {
+      $("settings-error").textContent = "LAN discovery options must be valid JSON.";
+      return;
+    }
     const settings = {
+      localOptions,
+      checkUpdates: $("check-updates").checked,
+      transportEnabled: $("transport-enabled").checked,
       localDiscovery: $("local-discovery").checked,
       fallback: $("fallback").checked,
       fallbackHost: $("fallback-host").value.trim(),
@@ -16441,10 +16561,12 @@
       mailboxCheckMinutes: Number($("mailbox-check-minutes").value)
     };
     try {
-      await api("settings", settings);
+      const result = await api("settings", settings);
       model.settings = structuredClone(settings);
       $("settings-dialog").close();
-      showToast("Settings saved and interfaces applied");
+      showToast(
+        result.restartRequired ? "Interfaces applied; restart ciXnet to change transport forwarding" : "Settings saved and interfaces applied"
+      );
     } catch (error) {
       $("settings-error").textContent = error.message;
     }
@@ -16457,6 +16579,19 @@
         renderInterfaces();
       }
     });
+    $("interface-type").onchange = () => {
+      const type = $("interface-type").value;
+      const socket = [
+        "TCPClientInterface",
+        "TCPServerInterface",
+        "BackboneInterface"
+      ].includes(type);
+      $("interface-host").hidden = !socket;
+      $("interface-port").hidden = !socket;
+      $("interface-host").placeholder = type === "TCPServerInterface" ? "Listen address (0.0.0.0 for all IPv4)" : "Hostname or IP";
+      if (type === "TCPServerInterface" && !$("interface-host").value)
+        $("interface-host").value = "0.0.0.0";
+    };
     $("rnode-add").onclick = () => openRNode();
     initStations({
       onProfile: (station) => {
@@ -16504,15 +16639,31 @@
     $("interface-add").onclick = () => {
       const name = $("interface-name").value.trim();
       if (!name) return $("interface-name").focus();
+      const type = $("interface-type").value;
+      const socket = [
+        "TCPClientInterface",
+        "TCPServerInterface",
+        "BackboneInterface"
+      ].includes(type);
       const host = $("interface-host").value.trim();
       const port = Number($("interface-port").value);
-      if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+      if (socket && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) {
         $("settings-error").textContent = "Enter a host and TCP port from 1 to 65535.";
+        return;
+      }
+      let options;
+      try {
+        options = JSON.parse($("interface-options").value || "{}");
+        if (!options || Array.isArray(options) || typeof options !== "object")
+          throw new Error();
+      } catch {
+        $("settings-error").textContent = "Advanced options must be a JSON object.";
         return;
       }
       const item = {
         name,
-        type: "TCPClientInterface",
+        type,
+        options,
         host,
         port,
         enabled: true
@@ -16524,6 +16675,7 @@
       $("interface-name").value = "";
       $("interface-host").value = "";
       $("interface-port").value = "4242";
+      $("interface-options").value = "";
       $("settings-error").textContent = "";
       renderInterfaces();
     };
@@ -16628,6 +16780,7 @@
   async function poll() {
     try {
       await refreshNetwork();
+      renderUpdate(model.network.updates);
       if (model.active) {
         const owner = model.active.id;
         const protection = await api("identity/protection/status", { owner });
@@ -16658,6 +16811,7 @@
   }
   async function start() {
     initDialogs();
+    initUpdates();
     initDownloads();
     initAbout();
     initProtection();
@@ -16729,7 +16883,7 @@
           return;
         }
       }
-      document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+      document.querySelectorAll("dialog[open]").forEach((dialog2) => dialog2.close());
       resetBrowser();
       resetGroups();
       clearMessageDraft();

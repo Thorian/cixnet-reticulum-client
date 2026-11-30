@@ -30,6 +30,9 @@ class Application:
 
     def __init__(self, profiles, network, messaging, ui_root, port, no_local=False):
         """Connect the HTTP boundary to identity, messaging and browser services."""
+        from updates import Updates
+
+        self.updates = Updates(profiles)
         self.profiles = profiles
         self.network = network
         self.messaging = messaging
@@ -57,6 +60,8 @@ class Application:
 
     def get(self, path):
         """Return the requested read-only API view for the local client."""
+        if path == "/api/updates":
+            return self.updates.status()
         if path == "/api/pairing/status":
             return self.pairing.status()
         if getattr(self, "pairing", None) and self.pairing.remote is not None:
@@ -82,11 +87,24 @@ class Application:
                 "messaging": "available",
             }
         if path == "/api/network":
-            return self.network.status()
+            return {**self.network.status(), "updates": self.updates.status()}
         raise KeyError(path)
 
     def post(self, path, body):
         """Apply local UI operations, enforcing identity locks before private access."""
+        if path == "/api/updates/check":
+            import threading
+
+            threading.Thread(
+                target=self.updates.check, kwargs={"manual": True}, daemon=True
+            ).start()
+            return self.updates.status()
+        if path == "/api/updates/dismiss":
+            return self.updates.dismiss()
+        if path == "/api/updates/download":
+            return self.updates.download()
+        if path == "/api/updates/install":
+            return self.updates.install()
         if path.startswith("/api/pairing/"):
             if path == "/api/pairing/invite":
                 if type(body.get("allowFirewall", False)) is not bool:
@@ -295,6 +313,7 @@ class Application:
                 self.network.apply_interfaces(
                     body["localDiscovery"] and not self.no_local,
                     body.get("interfaces", []),
+                    body.get("localOptions", {}),
                 )
             except Exception:
                 self.profiles.save_settings(previous)
@@ -304,7 +323,11 @@ class Application:
             self.messaging.announce_minutes = self.profiles.read()["settings"][
                 "announceMinutes"
             ]
-            return {"ok": True}
+            return {
+                "ok": True,
+                "restartRequired": body.get("transportEnabled", False)
+                != self.network.transport_enabled,
+            }
         if path == "/api/identities/announce":
             for profile in self.profiles.read()["profiles"]:
                 self.messaging.activate(profile)
@@ -326,8 +349,13 @@ class Application:
                 else "application/octet-stream",
             )
         if path == "/api/network/start":
+            settings = self.profiles.read()["settings"]
+            if self.network.phase != "running":
+                self.network.transport_enabled = settings.get("transportEnabled", False)
             self.network.start(
-                self.profiles.read()["settings"]["localDiscovery"] and not self.no_local
+                settings["localDiscovery"] and not self.no_local,
+                settings["interfaces"],
+                settings.get("localOptions", {}),
             )
             return self.network.status()
         if path == "/api/messaging/block":

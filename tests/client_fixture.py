@@ -13,13 +13,16 @@ sys.path.insert(0, str(ROOT))
 
 
 def main():
+    from unittest.mock import patch
+
     import RNS
 
     RNS.Transport.DESTINATION_VALUE = 8
     RNS.Transport.DESTINATION_COST = 8
     RNS.Transport.PR_VALUE = 8
     RNS.Transport.PR_COST = 8
-    runpy.run_path(str(ROOT / "server.py"), run_name="__main__")
+    with patch("updates.Updates.start"):
+        runpy.run_path(str(ROOT / "server.py"), run_name="__main__")
 
 
 if __name__ == "__main__":

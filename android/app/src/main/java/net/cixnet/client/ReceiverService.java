@@ -161,6 +161,15 @@ public final class ReceiverService extends Service {
     }
   }
 
+  /** Only the foreground activity opens the installer after a user request. */
+  public void installUpdate(String path) throws IOException {
+    File expected = new File(getFilesDir(), "cixnet/updates/ciXnet-debug.apk");
+    if (!expected.getCanonicalPath().equals(new File(path).getCanonicalPath())
+        || !expected.isFile()) throw new IOException("Invalid update package");
+    File request = new File(getFilesDir(), "update-install-request");
+    Files.write(request.toPath(), new byte[] {1});
+  }
+
   private Notification receiverNotification(String text) {
     PendingIntent open =
         PendingIntent.getActivity(

@@ -228,6 +228,18 @@ class Outbox:
         """Only direct proof or a signed receipt from this recipient ends all copies."""
         app = self.messaging
         with app.lock:
+            # Receipt proves this recipient is reachable; wake their queued work.
+            # Ignore repeated receipts so they cannot continually bypass backoff.
+            app.db.execute(
+                """UPDATE outbox SET due=0
+                WHERE owner=? AND EXISTS (
+                    SELECT 1 FROM messages queued JOIN messages delivered
+                    ON queued.owner=delivered.owner AND queued.peer=delivered.peer
+                    WHERE queued.id=outbox.id AND queued.owner=outbox.owner
+                    AND queued.status='queued' AND delivered.id=?
+                    AND delivered.status!='delivered')""",
+                (owner, ident),
+            )
             batch = app.pending.pop(ident, None)
             if batch:
                 batch["done"] = True

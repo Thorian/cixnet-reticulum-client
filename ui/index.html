@@ -391,6 +391,13 @@
           Check relay mailboxes now
         </button>
         <p id="propagation-status" class="muted" aria-live="polite"></p>
+        <h3>Updates</h3>
+        <label class="toggle"
+          ><span>Check GitHub for updates once a day</span
+          ><input id="check-updates" type="checkbox"
+        /></label>
+        <button type="button" id="updates-check">Check now</button>
+        <p id="updates-status" class="muted" role="status"></p>
         <h3>Connection preferences</h3>
         <label
           >Announce every (minutes)<input
@@ -439,13 +446,45 @@
         </div>
         <p id="fallback-status" class="muted"></p>
         <button id="announce-now" type="button">Announce identities now</button>
+        <details>
+          <summary>LAN discovery options</summary>
+          <label
+            >Reticulum fields (JSON)<textarea
+              id="local-options"
+              rows="3"
+              spellcheck="false"
+              placeholder='{"group_id":"reticulum","devices":["Wi-Fi"]}'
+            ></textarea>
+          </label>
+          <p class="muted">
+            Configure the default LAN discovery link: group_id, discovery_scope,
+            discovery_port, data_port, devices, or ignored_devices.
+          </p>
+        </details>
+        <label class="toggle"
+          ><span
+            >Forward traffic between interfaces (transport; restart
+            required)</span
+          ><input type="checkbox" id="transport-enabled"
+        /></label>
         <h3>Interfaces</h3>
         <p class="muted">
-          Add a TCP connection to a Reticulum server. Add, edit, enable, or
-          remove entries, then save to apply. Unreachable servers retry
-          automatically.
+          Add, edit, enable, or remove links, then save to apply without
+          restarting. Advanced options use Reticulum configuration field names.
         </p>
         <div id="interface-list"></div>
+        <label
+          >Link type<select id="interface-type">
+            <option value="TCPClientInterface">TCP connection</option>
+            <option value="TCPServerInterface">TCP listener</option>
+            <option value="BackboneInterface">Backbone connection</option>
+            <option value="AutoInterface">LAN discovery</option>
+            <option value="UDPInterface">UDP</option>
+            <option value="SerialInterface">Serial</option>
+            <option value="KISSInterface">KISS</option>
+            <option value="AX25KISSInterface">AX.25 KISS</option>
+          </select></label
+        >
         <div class="interface-add">
           <input
             id="interface-name"
@@ -468,6 +507,24 @@
           />
           <button id="interface-add" type="button">Add</button>
         </div>
+        <details>
+          <summary>Advanced link options</summary>
+          <label
+            >Reticulum fields (JSON)<textarea
+              id="interface-options"
+              rows="5"
+              spellcheck="false"
+              placeholder='{"mode":"full"}'
+            ></textarea>
+          </label>
+          <p class="muted">
+            Examples: UDP:
+            {"listen_ip":"0.0.0.0","listen_port":4243,"forward_ip":"255.255.255.255","forward_port":4243};
+            serial: {"port":"COM3","speed":115200}; LAN:
+            {"group_id":"reticulum"}. Options depend on the link type and
+            device. Type and enabled state use the controls above.
+          </p>
+        </details>
         <button type="button" id="rnode-add">Add USB RNode</button>
         <h3>Radio stations</h3>
         <button type="button" id="stations-open">
