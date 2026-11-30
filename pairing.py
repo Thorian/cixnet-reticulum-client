@@ -23,6 +23,7 @@ import RNS
 MAX_BYTES = 16 * 1024 * 1024
 CHUNK = 48 * 1024
 READS = {
+    "/api/radio/ports",
     "/api/groups/status",
     "/api/stations/list",
     "/api/state",
@@ -38,6 +39,8 @@ READS = {
     "/api/identity/protection/status",
 }
 WRITES = {
+    "/api/groups/fetch",
+    "/api/groups/fetch-cancel",
     "/api/groups/connect",
     "/api/groups/action",
     "/api/stations/import",

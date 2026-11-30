@@ -172,6 +172,20 @@ class Network:
                             ),
                             "rx": item.get("rxb", 0),
                             "tx": item.get("txb", 0),
+                            "radio": {
+                                key: item.get(key)
+                                for key in (
+                                    "frequency",
+                                    "bandwidth",
+                                    "sf",
+                                    "cr",
+                                    "txpower",
+                                    "rssi",
+                                    "snr",
+                                )
+                            }
+                            if item.get("type") == "RNodeInterface"
+                            else None,
                         }
                     )
                 with self.lock:

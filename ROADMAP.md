@@ -79,6 +79,6 @@ Later: optional group-chat integration, onion connectivity and further service i
 
 ## RRC groups — initial client
 
-Implemented: RRC v1 numeric CBOR envelopes, authenticated hub links, hub discovery, join/part, text/notice/action display, ping replies, per-identity saved hubs/rooms and bounded history. A real exchange against the independent rrcd reference hub passed.
+Implemented: RRC v1 numeric CBOR envelopes, authenticated hub links, hub discovery, join/part, text/notice/action display, ping replies, public room listings, startup reconnection with backoff, per-identity saved hubs/rooms and bounded history. A real exchange against the independent rrcd reference hub passed.
 
-Next: live MeshChatX-to-ciXnet exchanges, room lists, unread notifications, reconnect/backoff, moderation/keyed-room UI, resource notices, and group data in profile backups. RRC rooms use live hub connections; they do not provide LXMF offline delivery.
+Next: live MeshChatX-to-ciXnet exchanges, unread notifications, moderation/keyed-room UI, resource notices, and group data in profile backups. RRC rooms use live hub connections; they do not provide LXMF offline delivery.

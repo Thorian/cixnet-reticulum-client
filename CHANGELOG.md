@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.8 — 30 November 2026
+
+- List public RRC rooms, search their names and descriptions, and keep a local cache across restarts.
+- Fetch room lists from known hubs one at a time, with progress and cancellation.
+- Put saved hubs and joined rooms first; show unjoined rooms in collapsible lists beneath their hubs.
+- Reconnect saved hubs on startup and after dropped links. Add a button to remove a saved hub without deleting its history.
+- Display server notices and actions separately from chat; keep only the newest identical notice from each sender in a room.
+- Match outgoing messages to hub echoes even when the hub replaces message IDs or trims outer whitespace. Repair earlier pending/echo duplicates.
+- Group TCP clients beneath their listener and tighten connection status wording and spacing.
+- Add USB RNode configuration, radio readback and receive-only mode on Windows/Linux. Station-table profiles can fill the radio settings.
+
 ## 0.1.7 — 29 November 2026
 
 - Add RRC Groups: discover hubs, join and leave rooms, exchange text and retain per-identity history.

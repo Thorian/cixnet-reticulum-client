@@ -2609,3 +2609,171 @@ body.using-phone .identity-screen {
   flex: 1;
   min-width: 110px;
 }
+
+/* Connections show listeners once, with their accepted clients underneath. */
+#connection-dialog {
+  width: min(600px, calc(100vw - 24px));
+}
+#connection-dialog .status-row {
+  padding: 8px 0;
+  gap: 12px;
+}
+#connection-dialog .status-row span {
+  overflow-wrap: anywhere;
+}
+#connection-dialog .status-row strong {
+  flex-shrink: 0;
+}
+#connection-dialog .notice {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+.connection-client {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0 4px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.group-room {
+  margin-left: 12px;
+  width: calc(100% - 18px);
+  background: color-mix(in srgb, var(--green) 15%, var(--panel));
+  border-left: 3px solid var(--green);
+  padding: 8px 12px;
+}
+.group-directory-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.group-directory-row small {
+  display: block;
+  color: var(--muted);
+}
+#group-directory {
+  padding: 8px 0;
+}
+#group-directory summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.group-room {
+  --entry-bg: #233947;
+  --entry-color: #a9cfe5;
+  --entry-hover: #2d4a5d;
+  background: var(--entry-bg);
+  color: var(--entry-color);
+  border-left-color: var(--entry-color);
+}
+:root[data-theme="light"] .group-room {
+  --entry-bg: #e2edf3;
+  --entry-color: #31576c;
+  --entry-hover: #cbdfe9;
+}
+.group-room:hover,
+.group-room.entry-selected {
+  background: var(--entry-hover);
+}
+.groups-panel h2 {
+  margin: 0;
+}
+.groups-panel > .muted,
+#group-status {
+  margin: 6px 0;
+}
+.groups-panel .group-controls {
+  gap: 6px;
+  margin: 5px 0;
+}
+.groups-panel input,
+.groups-panel button {
+  padding: 8px 10px;
+}
+#group-directory {
+  max-height: 35vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+
+.groups-panel [hidden] {
+  display: none;
+}
+.group-directory-row {
+  padding: 5px 0;
+}
+.group-directory-row strong {
+  font-size: 13px;
+}
+.group-directory-row small {
+  font-size: 12px;
+}
+#group-directory {
+  background: var(--panel);
+}
+
+.group-fetch {
+  padding: 8px;
+  display: grid;
+  gap: 5px;
+}
+.group-fetch small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.group-public-list summary {
+  cursor: pointer;
+  padding: 4px 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.group-room-unjoined {
+  background: transparent;
+  color: var(--muted);
+  border-left-color: var(--line);
+}
+
+.group-public-list {
+  min-width: 0;
+  width: 100%;
+}
+.group-room {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.group-room-unjoined {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.group-notice,
+.group-action {
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.group-notice {
+  border-left: 2px solid var(--line);
+  margin: 4px 0;
+  background: color-mix(in srgb, var(--muted) 4%, transparent);
+}
+.group-notice-label {
+  font-size: 10px;
+}
+.group-notice p,
+.group-action p {
+  margin: 3px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.group-notice time,
+.group-action time {
+  float: right;
+  font-size: 10px;
+  opacity: 0.75;
+}

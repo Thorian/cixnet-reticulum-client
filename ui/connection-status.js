@@ -30,16 +30,12 @@ export function connectionStatus(network) {
   if (links.some((item) => item.name.includes("Local test"))) {
     return { connected: true, label: "Local test link active" };
   }
-  if (links.length)
-    return { connected: true, label: "TCP link active · server unverified" };
+  if (links.length) return { connected: true, label: "TCP connected" };
   const peers = network.interfaces
     .filter((item) => item.type === "AutoInterface")
     .reduce((sum, item) => sum + item.peers, 0);
   return {
     connected: peers > 0,
-    label:
-      peers > 0
-        ? "LAN peers found · server unverified"
-        : "No network peers found",
+    label: peers > 0 ? "LAN peers connected" : "No network peers found",
   };
 }

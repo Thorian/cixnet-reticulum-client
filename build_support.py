@@ -3,6 +3,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 RUNTIME_VERSIONS = {
+    "pyserial": "3.5",
     "rns": "1.6.1",
     "cbor2": "5.6.5",
     "lxmf": "1.3.1",

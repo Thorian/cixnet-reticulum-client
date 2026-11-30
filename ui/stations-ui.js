@@ -3,7 +3,7 @@ import { $, api, model, escapeHTML, showDialog } from "./core.js";
 import { stationTransfer } from "./station-transfer.js";
 import { stationLocation } from "./station-location.js";
 
-export function initStations() {
+export function initStations({ onProfile } = {}) {
   const dialog = document.createElement("dialog");
   dialog.id = "stations-dialog";
   dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">×</button></div>
@@ -51,9 +51,9 @@ export function initStations() {
       $("stations-status").textContent =
         `${result.stations.length} stations · ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1000).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating…" : result.refresh.error || ""}`;
       $("stations-results").innerHTML = result.stations.length
-        ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th></tr></thead><tbody>${result.stations
+        ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th><th>Radio</th></tr></thead><tbody>${result.stations
             .slice(0, 500)
-            .map((s) => {
+            .map((s, index) => {
               const lat = Number(s.latitude),
                 lon = Number(s.longitude);
               const located =
@@ -69,10 +69,16 @@ export function initStations() {
               const nav = located
                 ? `geo:${lat},${lon}?q=${lat},${lon}(${encodeURIComponent(s.name)})`
                 : "";
-              return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "—" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1000}</td><td>SF${s.sf} · 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1000).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "—"}</td></tr>`;
+              return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "—" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1000}</td><td>SF${s.sf} · 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1000).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "—"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
             })
             .join("")}</tbody></table></div>`
         : "No stations saved yet.";
+      $("stations-results")
+        .querySelectorAll("[data-radio-profile]")
+        .forEach((button) => {
+          button.onclick = () =>
+            onProfile?.(result.stations[Number(button.dataset.radioProfile)]);
+        });
       if (result.stations.length > 500)
         $("stations-results").insertAdjacentText(
           "beforeend",
