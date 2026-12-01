@@ -1,4 +1,14 @@
-# Validation — 29 November 2026
+# Validation — 1 December 2026
+
+## 0.1.10
+
+- All 145 backend tests and 66 frontend tests passed. Python lint passed. The packaged Windows receiver started with a fresh profile and reported version 0.1.10.
+
+- Reproduced the 0.1.9 receiver startup failure on Android 15 and the Xperia. The update checker tried to open version metadata as an extracted file.
+- Read version metadata through the Python resource loader instead. The repaired APK started successfully on both devices; the Xperia receiver reported ready and ran as a foreground service.
+- Added a regression test that reads the version from an import archive without an extracted metadata file.
+- Checked compact joined channels, unread badges and the hidden channel directory in the browser client.
+- Checked NomadNet character-art scaling on a live page and at a narrow width.
 
 ## 0.1.6 — profile backup
 

@@ -49,6 +49,69 @@ class GroupsTests(unittest.TestCase):
         self.manager.db.close()
         self.temp.cleanup()
 
+    def test_unread_counts_exclude_notices_and_self_and_survive_restart(self):
+        for mid, sender, kind in (
+            ("a", "peer", 20),
+            ("b", "peer", 22),
+            ("c", "peer", 21),
+            ("d", self.owner, 20),
+        ):
+            self.manager.db.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    self.owner,
+                    self.address,
+                    mid,
+                    "lobby",
+                    sender,
+                    "Nick",
+                    "Text",
+                    kind,
+                    1,
+                    1,
+                ),
+            )
+        self.manager.db.commit()
+        snapshot = self.manager.status(self.owner, directory=False)
+        self.assertEqual(snapshot["hubs"][0]["unread"], {"lobby": 2})
+        self.assertEqual(snapshot["hubs"][0]["availableRooms"], [])
+        self.manager.status(
+            self.owner, self.address, "lobby", directory=False, read=True
+        )
+        self.manager.db.close()
+        self.manager = Groups(self.profiles, self.manager.network)
+        self.assertEqual(self.manager.status(self.owner)["hubs"][0]["unread"], {})
+        self.manager.db.execute(
+            "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (self.owner, self.address, "e", "lobby", "peer", "Nick", "New", 20, 1, 1),
+        )
+        self.manager.db.commit()
+        self.assertEqual(
+            self.manager.status(self.owner)["hubs"][0]["unread"], {"lobby": 1}
+        )
+        with patch.object(
+            self.manager.catalog,
+            "entries",
+            side_effect=AssertionError("Directory should stay unloaded"),
+        ):
+            self.manager.status(self.owner, directory=False)
+
+    def test_reconnect_rejoins_without_fetching_directory(self):
+        self.session.phase = "handshaking"
+        welcome = wire.encode(wire.envelope(wire.WELCOME, self.hub.hash), 4096)
+        with (
+            patch.object(self.session, "request_rooms") as request,
+            patch.object(self.session, "send") as send,
+        ):
+            self.session.receive(welcome, None)
+            request.assert_not_called()
+            send.assert_any_call(wire.JOIN, "lobby")
+        self.session.phase = "handshaking"
+        self.session.temporary = True
+        with patch.object(self.session, "request_rooms") as request:
+            self.session.receive(welcome, None)
+            request.assert_called_once()
+
     def test_public_rooms_accept_only_hub_notices(self):
         self.session.list_deadline = float("inf")
         text = (

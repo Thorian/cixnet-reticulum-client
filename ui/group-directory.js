@@ -33,3 +33,22 @@ export function hubMatches(hub, query) {
     publicRooms(hub.availableRooms).some((room) => roomMatches(room, query))
   );
 }
+
+/** Joined rooms form one inbox, independent of their hub's directory. */
+export function joinedRooms(hubs, query = "") {
+  const entries = [];
+  for (const hub of hubs) {
+    if (hub.saved === false) continue;
+    for (const room of new Set(hub.rooms || [])) {
+      if (!`${room} ${hub.name}`.toLowerCase().includes(query.toLowerCase()))
+        continue;
+      entries.push({ hub, room, unread: hub.unread?.[room] || 0 });
+    }
+  }
+  return entries.sort(
+    (a, b) =>
+      Number(b.unread > 0) - Number(a.unread > 0) ||
+      a.room.localeCompare(b.room) ||
+      a.hub.name.localeCompare(b.hub.name),
+  );
+}

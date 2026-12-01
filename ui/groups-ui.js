@@ -6,8 +6,9 @@ import {
   directoryNotice,
   roomMatches,
   hubMatches,
+  joinedRooms,
 } from "./group-directory.js";
-const expandedHubs = new Map();
+let directoryVisible = false;
 let selectedHub = null;
 let selectedRoom = null;
 let currentOwner = null;
@@ -18,8 +19,35 @@ let renderEpoch = 0;
 export function resetGroups() {
   selectedHub = selectedRoom = currentOwner = null;
   signature = "";
-  expandedHubs.clear();
+  directoryVisible = false;
+  showGroupUnread([]);
   $("groups-detail").replaceChildren();
+}
+
+export function leaveGroups() {
+  directoryVisible = false;
+  signature = "";
+  if ($("group-manage")) $("group-manage").open = false;
+}
+
+function showGroupUnread(hubs) {
+  const total = joinedRooms(hubs).reduce((sum, entry) => sum + entry.unread, 0);
+  for (const button of document.querySelectorAll('[data-tab="groups"]')) {
+    button.querySelector(".group-tab-unread")?.remove();
+    if (!total) continue;
+    const badge = document.createElement("span");
+    badge.className = "group-unread group-tab-unread";
+    badge.textContent = total > 99 ? "99+" : String(total);
+    badge.setAttribute("aria-label", `${total} unread group messages`);
+    button.append(badge);
+  }
+}
+
+export async function refreshGroupUnread() {
+  const owner = model.active?.id;
+  if (!owner) return;
+  const result = await api("groups/status", { owner, directory: false });
+  if (model.active?.id === owner) showGroupUnread(result.hubs);
 }
 
 async function perform(path, body) {
@@ -53,6 +81,8 @@ export async function renderGroups() {
     owner,
     hub: selectedHub,
     room: selectedRoom,
+    directory: directoryVisible,
+    read: !!selectedRoom && document.visibilityState === "visible",
   });
   if (
     model.active?.id !== owner ||
@@ -60,8 +90,11 @@ export async function renderGroups() {
     epoch !== renderEpoch
   )
     return;
+  showGroupUnread(result.hubs);
   const query = $("search").value.trim().toLowerCase();
-  const discovered = model.network.announces.filter((a) => a.kind === "group");
+  const discovered = directoryVisible
+    ? model.network.announces.filter((a) => a.kind === "group")
+    : [];
   const next = JSON.stringify([
     result,
     discovered,
@@ -69,10 +102,12 @@ export async function renderGroups() {
     selectedRoom,
     query,
     busy,
+    directoryVisible,
   ]);
   if (next === signature) return;
   signature = next;
   const list = $("list-content");
+  const firstRender = !list.querySelector(".group-list-tools");
   list.replaceChildren();
   const all = new Map(
     discovered.map((h) => [
@@ -89,141 +124,99 @@ export async function renderGroups() {
   const saved = new Set(
     result.hubs.filter((h) => h.saved !== false).map((h) => h.address),
   );
-  const fetchBar = document.createElement("div");
-  fetchBar.className = "group-fetch";
-  const fetchButton = document.createElement("button");
-  fetchButton.textContent = result.fetch?.running
-    ? "Cancel fetch"
-    : "Fetch all rooms";
-  fetchButton.onclick = async () => {
-    if (result.fetch?.running) return perform("fetch-cancel", {});
-    if (!(await confirmRoomFetch(all.size))) return;
-    await perform("fetch", {
-      hubs: [...all.values()].map((h) => ({
-        address: h.address,
-        name: h.name,
-      })),
-    });
+  const toolbar = document.createElement("div");
+  toolbar.className = "group-list-tools";
+  const directoryButton = document.createElement("button");
+  directoryButton.textContent = directoryVisible
+    ? "Hide channels"
+    : "List channels";
+  directoryButton.setAttribute("aria-expanded", String(directoryVisible));
+  directoryButton.onclick = () => {
+    directoryVisible = !directoryVisible;
+    if ($("group-manage") && !selectedHub)
+      $("group-manage").open = directoryVisible;
+    signature = "";
+    renderGroups().catch((e) => showToast(e.message));
   };
-  fetchBar.append(fetchButton);
-  const progress = document.createElement("small");
-  progress.setAttribute("role", "status");
-  const job = result.fetch;
-  progress.textContent = job
-    ? `${job.completed}/${job.total} · ${job.succeeded} fetched · ${job.failed} unavailable${job.current ? ` · ${job.current}` : job.cancelled ? " · Cancelled" : job.running ? "" : " · Finished"}${job.error ? ` · ${job.error}` : ""}`
-    : "Room lists are saved on this device.";
-  fetchBar.append(progress);
-  list.append(fetchBar);
-  const ordered = [...all.values()].sort(
-    (a, b) =>
-      Number(saved.has(b.address)) - Number(saved.has(a.address)) ||
-      Number(b.phase === "connected") - Number(a.phase === "connected") ||
-      a.name.localeCompare(b.name),
-  );
-  let section = null;
-  for (const hub of ordered) {
-    if (!hubMatches(hub, query)) continue;
-    const hubNameMatches = `${hub.name} ${hub.address}`
-      .toLowerCase()
-      .includes(query);
-    const heading = saved.has(hub.address) ? "Your hubs & rooms" : "Other hubs";
-    if (section !== heading) {
-      section = heading;
-      const title = document.createElement("h3");
-      title.className = "browser-list-heading";
-      title.textContent = heading;
-      list.append(title);
-    }
-    const button = document.createElement("button");
-    button.className = "browser-site entry-group";
-    button.classList.toggle("entry-selected", hub.address === selectedHub);
-    button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong>${hub.phase === "available" ? "" : `<small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`}`;
-    button.onclick = () => {
+  toolbar.append(directoryButton);
+  list.append(toolbar);
+  if (firstRender) list.scrollTop = 0;
+  const joined = joinedRooms(result.hubs, query);
+  for (const { hub, room, unread } of joined) {
+    const entry = document.createElement("button");
+    entry.className = "browser-site group-room group-joined-room";
+    entry.classList.toggle(
+      "entry-selected",
+      hub.address === selectedHub && room === selectedRoom,
+    );
+    entry.classList.toggle("has-unread", unread > 0);
+    entry.innerHTML = `<span class="group-room-label"><strong>#${escapeHTML(room.replace(/^#\s*/, ""))}</strong><small>${escapeHTML(hub.name)}</small></span>${unread ? `<span class="group-unread" aria-label="${unread} unread messages">${unread > 99 ? "99+" : unread}</span>` : ""}`;
+    entry.onclick = () => {
       selectedHub = hub.address;
-      selectedRoom = null;
-      if ($("group-directory")) $("group-directory").open = true;
+      selectedRoom = room;
+      directoryVisible = false;
+      if ($("group-manage")) $("group-manage").open = false;
       signature = "";
       renderGroups().catch((e) => showToast(e.message));
     };
-    list.append(button);
-    for (const room of new Set(hub.rooms)) {
-      if (
-        query &&
-        !hubNameMatches &&
-        !roomMatches(
-          publicRooms(hub.availableRooms).find((r) => r.name === room) || {
-            name: room,
-          },
-          query,
-        )
-      )
-        continue;
-      const entry = document.createElement("button");
-      entry.className = "browser-site group-room";
-      entry.classList.toggle(
-        "entry-selected",
-        hub.address === selectedHub && room === selectedRoom,
-      );
-      entry.textContent = room.startsWith("#") ? room : `# ${room}`;
-      entry.title = hub.joined?.includes(room)
-        ? "Joined"
-        : "Rejoins when connected";
-      entry.onclick = () => {
+    list.append(entry);
+  }
+  if (!joined.length) {
+    const empty = document.createElement("p");
+    empty.className = "list-empty";
+    empty.textContent = query
+      ? "No joined channels match."
+      : "No joined channels. Choose List channels to find one.";
+    list.append(empty);
+  }
+  if (directoryVisible) {
+    const fetchBar = document.createElement("div");
+    fetchBar.className = "group-fetch";
+    const fetchButton = document.createElement("button");
+    fetchButton.textContent = result.fetch?.running
+      ? "Cancel fetch"
+      : "Fetch all rooms";
+    fetchButton.onclick = async () => {
+      if (result.fetch?.running) return perform("fetch-cancel", {});
+      if (!(await confirmRoomFetch(all.size))) return;
+      await perform("fetch", {
+        hubs: [...all.values()].map(({ address, name }) => ({ address, name })),
+      });
+    };
+    fetchBar.append(fetchButton);
+    if (result.fetch) {
+      const progress = document.createElement("small");
+      progress.setAttribute("role", "status");
+      const job = result.fetch;
+      progress.textContent = `${job.completed}/${job.total} · ${job.succeeded} fetched · ${job.failed} unavailable${job.current ? ` · ${job.current}` : ""}`;
+      fetchBar.append(progress);
+    }
+    list.append(fetchBar);
+    for (const hub of [...all.values()].sort(
+      (a, b) =>
+        Number(saved.has(b.address)) - Number(saved.has(a.address)) ||
+        a.name.localeCompare(b.name),
+    )) {
+      if (!hubMatches(hub, query)) continue;
+      const button = document.createElement("button");
+      button.className = "browser-site entry-group";
+      button.classList.toggle("entry-selected", hub.address === selectedHub);
+      button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
+      button.onclick = () => {
         selectedHub = hub.address;
-        selectedRoom = room;
-        if ($("group-directory")) $("group-directory").open = false;
+        selectedRoom = null;
         signature = "";
         renderGroups().catch((e) => showToast(e.message));
       };
-      list.append(entry);
-    }
-    const unjoined = publicRooms(hub.availableRooms).filter(
-      (room) =>
-        !hub.rooms.includes(room.name) &&
-        (!query || hubNameMatches || roomMatches(room, query)),
-    );
-    if (unjoined.length) {
-      const rooms = document.createElement("details");
-      rooms.className = "group-public-list";
-      rooms.open =
-        !!query || (expandedHubs.get(hub.address) ?? unjoined.length <= 8);
-      const summary = document.createElement("summary");
-      summary.textContent = `Public rooms (${unjoined.length})`;
-      rooms.append(summary);
-      rooms.ontoggle = () => {
-        if (!query && rooms.isConnected)
-          expandedHubs.set(hub.address, rooms.open);
-      };
-      for (const room of unjoined) {
-        const entry = document.createElement("button");
-        entry.className = "browser-site group-room group-room-unjoined";
-        entry.textContent = room.name.startsWith("#")
-          ? room.name
-          : `# ${room.name}`;
-        entry.title = room.topic || "Public room";
-        entry.onclick = () => {
-          selectedHub = hub.address;
-          selectedRoom = null;
-          if ($("group-directory")) $("group-directory").open = true;
-          signature = "";
-          renderGroups().catch((e) => showToast(e.message));
-        };
-        rooms.append(entry);
-      }
-      list.append(rooms);
+      list.append(button);
     }
   }
-  if (!all.size)
-    list.insertAdjacentHTML(
-      "beforeend",
-      '<p class="list-empty">Listening for RRC hubs. You can also enter a hub address.</p>',
-    );
   const pane = $("groups-detail");
   if (!pane.querySelector("#group-connect")) {
     pane.innerHTML = `<div class="groups-panel"><h2 id="group-title">Groups</h2>
-      <form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button><button type="button" id="group-forget" title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">Remove from saved hubs</button></form>
-      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button><button type="button" id="group-part">Leave room</button></form>
-      <details id="group-directory" open><summary>Public rooms</summary><button type="button" id="group-refresh">Refresh rooms</button><div id="group-rooms"></div></details><div id="group-messages" role="log" aria-label="Room messages"></div>
+      <details id="group-manage"><summary>Hub settings</summary><form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button><button type="button" id="group-forget" title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">Remove from saved hubs</button></form><button type="button" id="group-part">Leave room</button></details>
+      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button></form>
+      <section id="group-directory"><h3>Public rooms</h3><button type="button" id="group-refresh">Refresh rooms</button><div id="group-rooms"></div></section><div id="group-messages" role="log" aria-label="Room messages"></div>
       <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
     $("group-connect").onsubmit = (e) => {
       e.preventDefault();
@@ -249,7 +242,7 @@ export async function renderGroups() {
     $("group-join").onsubmit = (e) => {
       e.preventDefault();
       selectedRoom = $("group-room").value.trim().toLowerCase();
-      $("group-directory").open = false;
+      directoryVisible = false;
       perform("action", {
         hub: selectedHub,
         room: selectedRoom,
@@ -280,15 +273,18 @@ export async function renderGroups() {
   const hub = all.get(selectedHub);
   $("group-forget").hidden = !saved.has(selectedHub);
   $("group-forget").disabled = busy;
+  $("group-part").hidden = !selectedRoom;
   if (selectedHub && document.activeElement !== $("group-hub"))
     $("group-hub").value = selectedHub;
   $("group-status").textContent = hub
     ? `${hub.name} · ${hub.phase.replaceAll("_", " ")}${hub.roomListChecked ? ` · Rooms checked ${new Date(hub.roomListChecked * 1000).toLocaleString()}` : ""}${hub.error ? " · " + hub.error : ""}`
     : "Choose or connect to a hub";
+  $("group-directory").hidden = !directoryVisible;
+  $("group-join").hidden = !directoryVisible;
   $("group-rooms").replaceChildren();
   $("group-refresh").disabled =
     hub?.phase !== "connected" || busy || hub?.roomListPending;
-  const rooms = publicRooms(hub?.availableRooms);
+  const rooms = directoryVisible ? publicRooms(hub?.availableRooms) : [];
   const matchingRooms = rooms.filter(
     (room) =>
       !query ||
@@ -296,7 +292,7 @@ export async function renderGroups() {
       roomMatches(room, query),
   );
   $("group-title").textContent = selectedRoom
-    ? `# ${selectedRoom}`
+    ? `#${selectedRoom.replace(/^#\s*/, "")}`
     : hub?.name || "Groups";
   $("group-messages").hidden = !selectedRoom;
   $("group-send").hidden = !selectedRoom;
@@ -328,16 +324,17 @@ export async function renderGroups() {
     button.onclick = () => {
       selectedRoom = room.name;
       if (joined) {
+        directoryVisible = false;
         signature = "";
         renderGroups().catch((e) => showToast(e.message));
       } else {
-        $("group-directory").open = false;
         (async () => {
           if (hub?.phase !== "connected") {
             await perform("connect", { hub: selectedHub, name: hub.name });
             showToast("Connecting to hub. Join the room once connected.");
             return;
           }
+          directoryVisible = false;
           await perform("action", {
             hub: selectedHub,
             action: "join",

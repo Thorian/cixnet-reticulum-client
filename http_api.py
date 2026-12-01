@@ -152,7 +152,13 @@ class Application:
             self.profiles.get(owner)
             self.protection.require_unlocked(owner)
             if path == "/api/groups/status":
-                return self.groups.status(owner, body.get("hub"), body.get("room"))
+                return self.groups.status(
+                    owner,
+                    body.get("hub"),
+                    body.get("room"),
+                    directory=body.get("directory", True) is True,
+                    read=body.get("read") is True,
+                )
             if path == "/api/groups/fetch":
                 return self.groups.catalog.start(owner, body.get("hubs"))
             if path == "/api/groups/fetch-cancel":

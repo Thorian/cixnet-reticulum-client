@@ -61,6 +61,9 @@ class Groups:
         ).fetchone():
             compact_echo_pairs(self.db)
             self.db.execute("INSERT INTO group_migrations VALUES('rewritten_echoes')")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS room_reads(owner TEXT,hub TEXT,room TEXT,last_event INTEGER,PRIMARY KEY(owner,hub,room))"
+        )
         self.db.commit()
         from group_catalog import RoomCatalog
 
@@ -125,10 +128,28 @@ class Groups:
     def _profile(self, owner):
         return self.profiles.get(owner)
 
-    def status(self, owner, hub=None, room=None):
+    def status(self, owner, hub=None, room=None, *, directory=True, read=False):
         self._profile(owner)
         with self.lock:
-            cached = {item["address"]: item for item in self.catalog.entries(owner)}
+            cached = (
+                {item["address"]: item for item in self.catalog.entries(owner)}
+                if directory
+                else {}
+            )
+            if read and hub and room:
+                # A row watermark also handles messages with equal timestamps.
+                changed = self.db.execute(
+                    "INSERT INTO room_reads VALUES(?,?,?,COALESCE((SELECT MAX(rowid) FROM events WHERE owner=? AND hub=? AND room=?),0)) ON CONFLICT(owner,hub,room) DO UPDATE SET last_event=excluded.last_event WHERE excluded.last_event>room_reads.last_event",
+                    (owner, hub, room, owner, hub, room),
+                ).rowcount
+                if changed:
+                    self.db.commit()
+            unread = {}
+            for address, channel, count in self.db.execute(
+                "SELECT e.hub,e.room,COUNT(*) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND e.sender<>? AND e.kind IN (20,22) AND e.rowid>COALESCE(r.last_event,0) GROUP BY e.hub,e.room",
+                (owner, owner),
+            ):
+                unread.setdefault(address, {})[channel] = count
             hubs = []
             for address, name, rooms, autoconnect in self.db.execute(
                 "SELECT address,name,rooms,autoconnect FROM hubs WHERE owner=? ORDER BY name",
@@ -146,8 +167,9 @@ class Groups:
                         "error": session.error if session else None,
                         "joined": sorted(session.joined) if session else [],
                         "autoconnect": bool(autoconnect),
+                        "unread": unread.get(address, {}),
                         "availableRooms": session.available_rooms
-                        if session and session.room_list_loaded
+                        if directory and session and session.room_list_loaded
                         else cached.get(address, {}).get("availableRooms", []),
                         "roomListLoaded": bool(session and session.room_list_loaded)
                         or address in cached,
@@ -513,7 +535,8 @@ class Session:
                         (self.owner, self.address),
                     ).fetchone()
                     rooms = json.loads(row[0]) if row and not self.temporary else []
-                    self.request_rooms()
+                    if self.temporary:
+                        self.request_rooms()
                     for saved in rooms:
                         self.send(wire.JOIN, saved)
                 elif (

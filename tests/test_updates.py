@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,6 +32,30 @@ def release(version="0.1.9", content=b"package", android=False):
             )
         ],
     )
+
+
+class PackagedVersionTests(unittest.TestCase):
+    def test_version_is_read_from_import_archive_without_extracted_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "app.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.write(
+                    Path(__file__).resolve().parents[1] / "updates.py", "updates.py"
+                )
+                bundle.writestr("package.json", json.dumps({"version": "0.1.9"}))
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import sys; sys.path.insert(0, sys.argv[1]); import updates; print(updates.installed_version())",
+                    str(archive),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(result.stdout.strip(), "0.1.9")
 
 
 class UpdateTests(unittest.TestCase):

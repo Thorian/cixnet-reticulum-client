@@ -857,3 +857,25 @@ test("Micron accepts local link shorthand used by RSS pages", () => {
     ],
   );
 });
+
+test("Micron character pictures stay in one grid while prose and links stay separate", async () => {
+  const { parseMicron, micronArtBlocks } = await import("../ui/micron.js");
+  const rows = ["⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿", "⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿"];
+  const blocks = micronArtBlocks(
+    parseMicron(
+      rows.join("\n") +
+        "\nOrdinary text wraps normally.\n┏━┓┏━╸╻ ╻┏━┓\n┣┳┛┣╸ ┃┏┛┃ ┃",
+    ).blocks,
+  );
+  assert.equal(blocks[0].type, "art");
+  assert.equal(blocks[0].lines.length, 2);
+  assert.equal(blocks[0].lines[1][0].text, rows[1]);
+  assert.equal(blocks[1].type, "line");
+  assert.equal(blocks[2].type, "art");
+  assert.equal(blocks[2].lines.length, 2);
+  assert.equal(
+    micronArtBlocks(parseMicron("A normal sentence with ⣿ in it.").blocks)[0]
+      .type,
+    "line",
+  );
+});

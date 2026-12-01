@@ -87,7 +87,8 @@ public final class ReceiverService extends Service {
       try {
         Files.write(
             new File(getFilesDir(), "receiver-error.txt").toPath(),
-            "Receiver could not start. Check the Android diagnostic log."
+            ("Receiver could not start.\n\n"
+                    + error.toString())
                 .getBytes(StandardCharsets.UTF_8));
       } catch (IOException ignored) {
         /* The notification still reports failure. */

@@ -1,6 +1,11 @@
 import { initUpdates, renderUpdate } from "./updates-ui.js";
 import { initDialogs } from "./dialogs.js";
-import { renderGroups, resetGroups } from "./groups-ui.js";
+import {
+  renderGroups,
+  resetGroups,
+  leaveGroups,
+  refreshGroupUnread,
+} from "./groups-ui.js";
 /** Application entry point: explicit navigation, startup, and one polling loop.
  * Feature modules export functions instead of replacing each other's functions.
  */
@@ -52,6 +57,7 @@ let lastPollError = "";
 
 /** Switch views without removing the browser's live document from the DOM. */
 function showTab(tab) {
+  if (model.tab === "groups" && tab !== "groups") leaveGroups();
   model.tab = tab;
   $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
   $("browse-detail").classList.toggle("hidden", tab !== "browse");
@@ -148,6 +154,7 @@ async function poll() {
         return;
       }
       await refreshHistory();
+      if (model.tab !== "groups") await refreshGroupUnread();
       if (model.tab === "contacts") {
         renderConversations();
         renderMessages();

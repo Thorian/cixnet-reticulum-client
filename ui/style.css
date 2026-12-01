@@ -2635,120 +2635,127 @@ body.using-phone .identity-screen {
   font-size: 12px;
   color: var(--muted);
 }
-.group-room {
-  margin-left: 12px;
-  width: calc(100% - 18px);
-  background: color-mix(in srgb, var(--green) 15%, var(--panel));
-  border-left: 3px solid var(--green);
-  padding: 8px 12px;
+/* A room inbox stays separate from the optional channel directory. */
+.group-list-tools {
+  padding: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.group-list-tools button {
+  width: 100%;
+  padding: 6px 10px;
+}
+.group-joined-room {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 8px);
+  margin: 2px 4px;
+  padding: 7px 10px;
+  min-height: 0;
+  border-left: 2px solid transparent;
+  background: var(--panel);
+}
+.group-joined-room.entry-selected,
+.group-joined-room:hover {
+  background: color-mix(in srgb, var(--green) 14%, var(--panel));
+  border-left-color: var(--green);
+}
+.group-room-label {
+  flex: 1;
+  min-width: 0;
+}
+.group-room-label strong,
+.group-room-label small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-room-label strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.group-room-label small {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.has-unread .group-room-label strong {
+  font-weight: 750;
+  color: var(--text);
+}
+.group-unread {
+  background: var(--green);
+  color: #102417;
+  border-radius: 20px;
+  min-width: 20px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
 }
 .group-directory-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
+  gap: 8px;
+  padding: 5px 0;
   border-bottom: 1px solid var(--line);
 }
 .group-directory-row small {
   display: block;
   color: var(--muted);
+  font-size: 11px;
 }
-#group-directory {
-  padding: 8px 0;
-}
-#group-directory summary {
-  cursor: pointer;
-  margin-bottom: 8px;
-}
-
-.group-room {
-  --entry-bg: #233947;
-  --entry-color: #a9cfe5;
-  --entry-hover: #2d4a5d;
-  background: var(--entry-bg);
-  color: var(--entry-color);
-  border-left-color: var(--entry-color);
-}
-:root[data-theme="light"] .group-room {
-  --entry-bg: #e2edf3;
-  --entry-color: #31576c;
-  --entry-hover: #cbdfe9;
-}
-.group-room:hover,
-.group-room.entry-selected {
-  background: var(--entry-hover);
+.group-directory-row strong {
+  font-size: 13px;
 }
 .groups-panel h2 {
   margin: 0;
 }
 .groups-panel > .muted,
 #group-status {
-  margin: 6px 0;
+  margin: 4px 0;
+  font-size: 11px;
 }
 .groups-panel .group-controls {
-  gap: 6px;
-  margin: 5px 0;
+  gap: 5px;
+  margin: 4px 0;
 }
 .groups-panel input,
 .groups-panel button {
-  padding: 8px 10px;
+  padding: 7px 9px;
+}
+.groups-panel [hidden] {
+  display: none;
+}
+#group-manage summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
 }
 #group-directory {
   max-height: 35vh;
   overflow: auto;
   flex-shrink: 0;
-}
-
-.groups-panel [hidden] {
-  display: none;
-}
-.group-directory-row {
   padding: 5px 0;
 }
-.group-directory-row strong {
+#group-directory h3 {
   font-size: 13px;
+  margin: 4px 0;
 }
-.group-directory-row small {
-  font-size: 12px;
-}
-#group-directory {
-  background: var(--panel);
-}
-
 .group-fetch {
-  padding: 8px;
+  padding: 5px 8px;
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 .group-fetch small {
   color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.group-public-list summary {
-  cursor: pointer;
-  padding: 4px 12px;
-  color: var(--muted);
   font-size: 11px;
-}
-.group-room-unjoined {
-  background: transparent;
-  color: var(--muted);
-  border-left-color: var(--line);
-}
-
-.group-public-list {
-  min-width: 0;
-  width: 100%;
-}
-.group-room {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.group-room-unjoined {
-  padding: 5px 9px;
-  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .group-notice,
@@ -2776,4 +2783,34 @@ body.using-phone .identity-screen {
   float: right;
   font-size: 10px;
   opacity: 0.75;
+}
+
+.group-tab-unread {
+  margin-left: 4px;
+  font-size: 10px;
+  min-width: 16px;
+  padding: 1px 4px;
+}
+
+.tabs {
+  gap: 3px;
+}
+.tabs button {
+  font-size: 12px;
+  padding: 9px 2px;
+}
+
+/* Character pictures shrink as a single grid instead of wrapping their rows. */
+.micron-art {
+  overflow: hidden;
+  min-width: 0;
+}
+.micron-art-grid {
+  line-height: 1;
+  width: max-content;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  transform-origin: top left;
+  font-variant-ligatures: none;
 }
