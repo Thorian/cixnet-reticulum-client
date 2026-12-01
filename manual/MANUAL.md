@@ -499,9 +499,13 @@ Choose **Manage identity → Back up profile** to save the key, conversations, b
 
 ## Groups
 
-![Groups and discovered hubs](images/groups-hubs.png)
+![Joined channels and unread counts](images/groups-compact.png)
 
-Open **Groups** to see discovered RRC hubs, or paste a hub destination and press **Connect**. Connecting identifies your selected Reticulum identity to that hub. Choose a room from **Public rooms** and press **Join**, or enter a room name and press **Join room**. Joined rooms appear beneath their hub in the sidebar. Sending becomes available after the hub confirms your membership. **Leave room** parts the selected room; **Disconnect** closes the hub connection.
+Open **Groups** for your joined channels. Each entry shows `#channel` with its hub name underneath. Unread channels have bold names and a message count; the Groups tab shows the total. Opening a channel clears its count. Read state is saved on this device, and server notices and your own messages do not count as unread.
+
+Press **List channels** to browse hubs and their cached public rooms. Select a hub, then choose **Join**, or use **Join room** to enter a room name. **Refresh rooms** requests that hub's current list. Sending becomes available after the hub confirms membership. The directory closes when you switch tabs or open a joined channel. Reconnecting saved hubs rejoins your rooms without requesting their directories.
+
+**Hub settings** contains Connect, Disconnect, Leave room and Remove from saved hubs. You can also paste a hub destination there. Connecting identifies your selected Reticulum identity to that hub.
 
 The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Saved hubs reconnect on startup and after a dropped link, with a delay between attempts. Disconnect turns off automatic reconnection for that hub until you press Connect again. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
 
@@ -525,8 +529,8 @@ The **Use** button in the station table copies the selected radio profile into t
 
 **Fetch all rooms** contacts known hubs one at a time. Confirm the warning to start, watch the progress above the hub list, or press **Cancel fetch** to stop. A slow or unreachable hub can take up to 90 seconds before the client moves on. Recently checked hubs have a five-minute cooldown.
 
-Completed room lists are stored on this device and survive restarts. Search includes cached room names and descriptions while offline. Joined rooms appear first beneath their hub; unjoined public rooms appear in a collapsible list below them. Select a public room to see its description and Join button. The hub view shows when its cached list was checked.
+Completed room lists are stored on this device and survive restarts. Open **List channels** to search cached room names and descriptions, including while offline. Joined channels stay at the top. Select a hub to see its public rooms and their Join buttons. The hub view shows when its cached list was checked.
 
 Fetching identifies you to the contacted hubs but does not join rooms or add automatic connections. Existing hub links stay open; temporary fetch links close afterward. Cancellation keeps completed results. The cache holds the 256 most recently checked hubs per identity; private rooms are not listed.
 
-To remove a hub from the top list, select it and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.
+To stop using a hub, select it through **List channels**, open **Hub settings** and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.

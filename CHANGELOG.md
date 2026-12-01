@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.10 — 1 December 2026
+
+- Fix Android receiver startup when the update checker reads bundled version metadata.
+
+- Scale NomadNet character artwork to fit the page without wrapping or stretching it.
+
+- Put joined group channels together, with compact labels and smaller hub names.
+- Add persistent unread counts for channels and the Groups tab.
+- Keep the channel directory behind List channels and close it on tab changes.
+- Stop fetching public room lists automatically when saved hubs reconnect.
+
 ## 0.1.9 — 30 November 2026
 
 - Add editable TCP listeners, backbone, UDP and serial/KISS links in Settings, with live interface changes and saved configuration.

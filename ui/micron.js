@@ -325,20 +325,86 @@ function appendTokens(element, tokens, onLink) {
   }
 }
 
+/** Keep runs of character artwork together without treating prose as an image. */
+export function micronArtBlocks(blocks) {
+  const result = [];
+  for (const block of blocks) {
+    const text = block.inlines?.every((token) => token.type === "text")
+      ? block.inlines.map((token) => token.text).join("")
+      : "";
+    const ink = text.replace(/\s/g, "");
+    const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
+    if (block.type === "line" && pixels >= 8 && pixels >= ink.length / 2) {
+      const previous = result.at(-1);
+      if (
+        previous?.type === "art" &&
+        previous.depth === block.depth &&
+        previous.align === block.align
+      )
+        previous.lines.push(block.inlines);
+      else result.push({ ...block, type: "art", lines: [block.inlines] });
+    } else result.push(block);
+  }
+  return result;
+}
+
+const artLayouts = new WeakMap();
+
+/** Scale a complete character grid; line wrapping would destroy its geometry. */
+function fitMicronArt(root) {
+  const frames = [...root.querySelectorAll(".micron-art")];
+  if (!frames.length) return;
+  const fit = () => {
+    for (const frame of frames) {
+      const grid = frame.firstElementChild;
+      const width = frame.clientWidth;
+      if (!width || !grid.offsetWidth) continue; // Hidden Browse tab: fit on return.
+      const scale = Math.min(1, width / grid.offsetWidth);
+      grid.style.transform = `scale(${scale})`;
+      const height = `${Math.ceil(grid.offsetHeight * scale)}px`;
+      if (frame.style.height !== height) frame.style.height = height;
+      const remaining = Math.max(0, width - grid.offsetWidth * scale);
+      grid.style.marginLeft = `${frame.style.textAlign === "center" ? remaining / 2 : frame.style.textAlign === "right" ? remaining : 0}px`;
+    }
+  };
+  fit();
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(fit);
+    for (const frame of frames) {
+      observer.observe(frame);
+      observer.observe(frame.firstElementChild);
+    }
+    artLayouts.set(root, observer);
+  }
+}
+
 /** Render parsed page blocks into the selected document root. */
 export function renderMicron(root, source, onLink, onImage = null) {
   const page = parseMicron(source);
+  artLayouts.get(root)?.disconnect();
+  artLayouts.delete(root);
   root.replaceChildren();
   root.style.color = page.fg || "";
   root.style.backgroundColor = page.bg || "";
   const folds = [];
-  for (const block of page.blocks) {
+  for (const block of micronArtBlocks(page.blocks)) {
     if (block.type === "heading")
       while (folds.length && block.depth <= folds[folds.length - 1].depth)
         folds.pop();
     let parent = folds.length ? folds[folds.length - 1].node : root;
     let element;
-    if (block.type === "image") {
+    if (block.type === "art") {
+      element = document.createElement("div");
+      const grid = document.createElement("div");
+      grid.className = "micron-art-grid";
+      for (const tokens of block.lines) {
+        const row = document.createElement("div");
+        appendTokens(row, tokens, onLink);
+        grid.append(row);
+      }
+      element.append(grid);
+      parent.append(element);
+    } else if (block.type === "image") {
       element = document.createElement("div");
       const image = document.createElement("img");
       image.alt = block.alt;
@@ -397,6 +463,7 @@ export function renderMicron(root, source, onLink, onImage = null) {
     element.style.marginInline = `${Math.max(0, block.depth - 1) * 2}ch`;
     if (block.anchor) element.dataset.micronAnchor = block.anchor;
   }
+  fitMicronArt(root);
 }
 
 /** Collect only the form fields requested by the parsed link selectors. */

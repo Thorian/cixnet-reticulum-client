@@ -3,11 +3,11 @@
 import hashlib
 import json
 import math
+import pkgutil
 import re
 import sys
 import threading
 import time
-from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -26,9 +26,11 @@ def version_number(value):
 
 
 def installed_version():
-    return json.loads(Path(__file__).with_name("package.json").read_text("utf-8"))[
-        "version"
-    ]
+    # Android keeps Python resources in its import archive, not beside __file__.
+    data = pkgutil.get_data(__name__, "package.json")
+    if data is None:
+        raise RuntimeError("The app version metadata is missing")
+    return json.loads(data)["version"]
 
 
 class GitHubRedirects(HTTPRedirectHandler):
