@@ -50,7 +50,7 @@ function renderInterfaces() {
             ? "Listening"
             : "Connected"
           : "Connecting / retrying";
-    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : radio ? `${escapeHTML(item.serialPort)} · ${item.frequency / 1e6} MHz · SF${item.sf} · ${status}${item.receiveOnly ? " · receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} · ${status}`}</small></span>`;
+    row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "—"} · ${status}` : radio ? `${item.transport === "ble" ? "Bluetooth LE" : item.transport === "classic" ? "Bluetooth Classic" : "USB"} / ${escapeHTML(item.serialPort)} · ${item.frequency / 1e6} MHz · SF${item.sf} · ${status}${item.receiveOnly ? " · receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} · ${status}`}</small></span>`;
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
     toggle.checked = enabled;

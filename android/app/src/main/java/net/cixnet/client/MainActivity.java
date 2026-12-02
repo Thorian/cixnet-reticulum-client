@@ -309,6 +309,7 @@ public final class MainActivity extends Activity {
 
   private void monitorReceiver() {
     installPendingUpdate();
+    requestBluetoothAccess();
     if (destroyed) return;
     try {
       JSONObject ready =
@@ -457,6 +458,37 @@ public final class MainActivity extends Activity {
       mediaRequest = null;
     }
     if (code == 12) finishLocationRequest(hasLocationPermission());
+    if (code == 13 && bluetoothPermissionsGranted()) enableBluetooth();
+  }
+
+  private boolean bluetoothPermissionsGranted() {
+    if (Build.VERSION.SDK_INT >= 31)
+      return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+              == PackageManager.PERMISSION_GRANTED
+          && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+              == PackageManager.PERMISSION_GRANTED;
+    return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        == PackageManager.PERMISSION_GRANTED;
+  }
+
+  private void requestBluetoothAccess() {
+    File request = new File(getFilesDir(), "bluetooth-access-request");
+    if (!request.exists() || !request.delete()) return;
+    if (bluetoothPermissionsGranted()) enableBluetooth();
+    else if (Build.VERSION.SDK_INT >= 31)
+      requestPermissions(
+          new String[] {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN},
+          13);
+    else requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION}, 13);
+  }
+
+  private void enableBluetooth() {
+    android.bluetooth.BluetoothManager manager =
+        getSystemService(android.bluetooth.BluetoothManager.class);
+    android.bluetooth.BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+    if (adapter != null && !adapter.isEnabled())
+      startActivityForResult(
+          new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), 21);
   }
 
   private boolean hasLocationPermission() {

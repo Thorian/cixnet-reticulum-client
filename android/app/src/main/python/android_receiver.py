@@ -56,7 +56,10 @@ class AndroidInternet:
 
 
 def run(service, directory, ui):
+    import android_bluetooth
     import android_crypto
+
+    android_bluetooth.initialise(service)
     import RNS.Stamps
 
     android_crypto.install()

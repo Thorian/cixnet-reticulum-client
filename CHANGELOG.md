@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.13 — 2 December 2026
+
+- Add Bluetooth LE and Classic RNode connections on Android, with device scanning and runtime permissions.
+- Let Automatic LoRa mode tune saved Bluetooth radios on Android.
+- Stop reconnecting a Bluetooth radio after its interface is removed.
+- Run affected feature tests once per pull request; keep the full suite available for major rebuilds.
+
 ## 0.1.12 — 2 December 2026
 
 - Wait for the current Android receiver and its authenticated HTTP API before opening the interface after an update.

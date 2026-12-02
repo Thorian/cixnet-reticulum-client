@@ -155,6 +155,10 @@ class Application:
             return self.auto_lora.start(body.get("latitude"), body.get("longitude"))
         if path == "/api/radio/automatic/stop":
             return self.auto_lora.stop()
+        if path == "/api/radio/bluetooth":
+            from rnode_config import bluetooth_devices
+
+            return bluetooth_devices(scan=body.get("scan") is True)
         if path == "/api/radio/ports":
             from rnode_config import ports
 

@@ -75,3 +75,23 @@ adb shell am instrument -w net.cixnet.client.test/net.cixnet.client.CryptoInstru
 ```
 
 The test compares public keys with Reticulum's original implementation and generates and verifies a production-cost link stamp. Timing results appear in the Python logcat output.
+
+
+## Bluetooth RNodes
+
+Open **Settings → Add RNode**. Select **Bluetooth LE** for the Heltec LoRa32 v3
+used in our test setup, or **Bluetooth Classic** for a radio with an SPP serial
+service. Tap **Scan for RNodes**, allow Bluetooth access and turn Bluetooth on
+when asked. On Android 8–11, scanning needs foreground location permission.
+Choose an address from the suggestions, or enter the radio's MAC address.
+
+Select the hardware band and radio profile, save the radio draft, then save
+Settings. If the radio asks for a pairing PIN, confirm it on the phone using the
+PIN shown by the radio. Pairing can also be done in Android's Bluetooth settings.
+The connection dialog shows the radio online only after Reticulum configures it.
+Connections retry after a radio disconnect and survive closing the interface.
+Disabling or removing the saved interface closes its Bluetooth connection.
+
+**Radio stations → Automatic LoRa mode** can tune a saved Bluetooth RNode using
+the current position. It keeps the configured power and receive-only choice.
+USB on Android remains unsupported. Stop any other app using the same radio.

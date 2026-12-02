@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.1.12
+## Download 0.1.13
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.12/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.12/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.12)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.13/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.1.13/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.1.13)
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -30,7 +30,7 @@ The screenshot uses demonstration messages. Read the [user guide](manual/MANUAL.
 - DNS authorities with locally assigned suffixes, persistent bookmarks and an external-browser bridge.
 - Encrypted phone pairing so the desktop can use the phone's existing history.
 - A saved radio-station directory that learns discovery announces and sorts candidates by location.
-- USB RNode configuration on Windows/Linux, with automatic nearby-profile tuning and receive-only mode.
+- USB RNodes on Windows/Linux and Bluetooth LE or Classic RNodes on Android, with nearby-profile tuning and receive-only mode.
 
 Messaging uses standard Reticulum and LXMF protocols. ciXnet's additional services use their own application namespaces.
 

@@ -168,7 +168,10 @@ class Network:
 
     def radio_interface(self, name):
         """Resolve only an attached RNode, never a similarly named TCP interface."""
-        from RNS.Interfaces.RNodeInterface import RNodeInterface
+        if RNS.vendor.platformutils.is_android():
+            from RNS.Interfaces.Android.RNodeInterface import RNodeInterface
+        else:
+            from RNS.Interfaces.RNodeInterface import RNodeInterface
 
         return next(
             (

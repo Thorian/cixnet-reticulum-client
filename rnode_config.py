@@ -1,4 +1,4 @@
-"""USB RNode profiles, independent of interface attachment and UI code."""
+"""RNode profiles, independent of interface attachment and UI code."""
 
 import re
 
@@ -14,7 +14,15 @@ BANDWIDTHS = {7800, 10400, 15600, 20800, 31250, 41700, 62500, 125000, 250000, 50
 
 def validate_rnode(item):
     port = item.get("serialPort")
-    if not isinstance(port, str) or not re.fullmatch(
+    transport = item.get("transport", "usb")
+    if transport not in ("usb", "ble", "classic"):
+        raise ValueError("Choose USB, Bluetooth LE or Bluetooth Classic")
+    if transport != "usb":
+        if not isinstance(port, str) or not re.fullmatch(
+            r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", port
+        ):
+            raise ValueError("Choose a Bluetooth radio or enter its MAC address")
+    elif not isinstance(port, str) or not re.fullmatch(
         r"COM[1-9][0-9]{0,3}|/dev/(?:ttyUSB[0-9]+|ttyACM[0-9]+|cu\.[A-Za-z0-9_-]+|serial/by-id/[A-Za-z0-9_.:+-]+)",
         port,
     ):
@@ -39,9 +47,13 @@ def validate_rnode(item):
 
 def definition(item):
     validate_rnode(item)
-    if RNS.vendor.platformutils.is_android():
-        raise ValueError("USB RNode support currently requires Windows or Linux")
-    return dict(
+    android = RNS.vendor.platformutils.is_android()
+    transport = item.get("transport", "usb")
+    if android and transport == "usb":
+        raise ValueError("Choose Bluetooth for an Android RNode")
+    if not android and transport != "usb":
+        raise ValueError("Bluetooth RNode connections currently require Android")
+    result = dict(
         type="RNodeInterface",
         enabled="Yes",
         port=item["serialPort"],
@@ -53,6 +65,19 @@ def definition(item):
         outgoing="No" if item.get("receiveOnly") else "Yes",
         mode="internal",
     )
+    if android:
+        result.update(
+            native_bluetooth=item["serialPort"].upper(), native_bluetooth_mode=transport
+        )
+    return result
+
+
+def bluetooth_devices(scan=False):
+    if not RNS.vendor.platformutils.is_android():
+        return dict(supported=False, permitted=False, enabled=False, devices=[])
+    from android_bluetooth import devices
+
+    return devices(scan)
 
 
 def ports():

@@ -89,6 +89,8 @@ def validate_interfaces(interfaces):
                 "codingrate",
                 "txpower",
                 "outgoing",
+                "native_bluetooth",
+                "native_bluetooth_mode",
             }:
                 raise ValueError(
                     "Use the radio controls for port, frequency, modulation, and power"
@@ -97,7 +99,7 @@ def validate_interfaces(interfaces):
             port = item["serialPort"].casefold()
             if port in radio_ports:
                 raise ValueError(
-                    "A USB serial port can only be used by one enabled RNode"
+                    "A radio connection can only be used by one enabled RNode"
                 )
             radio_ports.add(port)
 

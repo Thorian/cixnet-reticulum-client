@@ -186,3 +186,10 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - The readiness probe was tested against a real loopback server: bound but not serving, authenticated success, a stale key, redirects and a stopped listener.
 - Ready files include the Android version code, so a previous installation's file cannot open the new interface prematurely. API probes run off the UI thread and retry with a bounded timeout.
 - A main-frame connection failure returns to the waiting screen; image and remote-frame errors do not restart the client.
+
+
+## 0.1.13 — Bluetooth RNodes
+
+- Android native Bluetooth code compiles. Focused tests cover USB/Bluetooth profile validation, permission handoff, binary byte conversion, idle read pacing, the staged upstream driver hook, and automatic tuning/restoration on Android.
+- BLE uses the RNode Nordic UART service; Classic uses the SPP service. RX buffers and scan duration are bounded. GATT writes are serialized and acknowledged before advancing.
+- No Xperia was connected over USB during development. Real-phone pairing, radio reception and reconnect behavior remain to be checked on the supplied RNode.
