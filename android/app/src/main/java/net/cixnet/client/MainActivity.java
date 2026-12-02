@@ -111,6 +111,7 @@ public final class MainActivity extends Activity {
       File error = new File(getFilesDir(), "receiver-error.txt");
       if (error.exists()) {
         waiting.setText(new String(Files.readAllBytes(error.toPath()), StandardCharsets.UTF_8));
+        handler.postDelayed(() -> awaitReceiver(waiting), 2000);
         return;
       }
       JSONObject ready =
@@ -120,11 +121,29 @@ public final class MainActivity extends Activity {
                   StandardCharsets.UTF_8));
       int port = ready.getInt("port");
       String nextKey = ready.getString("accessKey");
+      if (ready.optInt("versionCode", -1) != BuildConfig.VERSION_CODE)
+        throw new IOException("Waiting for the updated receiver");
       if (!nextKey.matches("[A-Za-z0-9_-]{43}")) throw new IOException("Invalid access key");
       if (port < 1 || port > 65535) throw new IOException("Invalid receiver port");
-      accessKey = nextKey;
-      origin = "http://127.0.0.1:" + port;
-      openClient();
+      String nextOrigin = "http://127.0.0.1:" + port;
+      // A ready file can survive an update or a killed receiver process.
+      new Thread(
+              () -> {
+                boolean available = ReceiverProbe.ready(nextOrigin, nextKey);
+                handler.post(
+                    () -> {
+                      if (destroyed) return;
+                      if (!available) {
+                        handler.postDelayed(() -> awaitReceiver(waiting), 500);
+                        return;
+                      }
+                      accessKey = nextKey;
+                      origin = nextOrigin;
+                      openClient();
+                    });
+              },
+              "ciXnet startup check")
+          .start();
     } catch (Exception notReady) {
       handler.postDelayed(() -> awaitReceiver(waiting), 500);
     }
@@ -149,6 +168,24 @@ public final class MainActivity extends Activity {
           @Override
           public void onPageFinished(WebView view, String url) {
             if (isOwnOrigin(Uri.parse(url))) downloads.attach(view, origin);
+          }
+
+          @Override
+          public void onReceivedError(
+              WebView view, WebResourceRequest request, WebResourceError error) {
+            if (view == browser
+                && request.isForMainFrame()
+                && isOwnOrigin(request.getUrl())
+                && (error.getErrorCode() == ERROR_CONNECT
+                    || error.getErrorCode() == ERROR_TIMEOUT)) {
+              TextView waiting = new TextView(MainActivity.this);
+              waiting.setText("ciXnet · Waiting for receiver…");
+              waiting.setPadding(32, 64, 32, 32);
+              showContent(waiting);
+              view.destroy();
+              browser = null;
+              awaitReceiver(waiting);
+            }
           }
 
           @Override
@@ -283,11 +320,17 @@ public final class MainActivity extends Activity {
       String nextKey = ready.getString("accessKey");
       if (!nextKey.matches("[A-Za-z0-9_-]{43}")) throw new IOException("Invalid access key");
       String next = "http://127.0.0.1:" + port;
-      if (port > 0 && port <= 65535 && (!next.equals(origin) || !nextKey.equals(accessKey))) {
-        origin = next;
-        accessKey = nextKey;
-        if (browser != null) browser.destroy();
-        openClient();
+      if (browser != null
+          && port > 0
+          && port <= 65535
+          && (!next.equals(origin) || !nextKey.equals(accessKey))) {
+        browser.destroy();
+        browser = null;
+        TextView waiting = new TextView(this);
+        waiting.setText("ciXnet · Waiting for receiver…");
+        waiting.setPadding(32, 64, 32, 32);
+        showContent(waiting);
+        awaitReceiver(waiting);
       }
     } catch (Exception restarting) {
       /* The UI reports core unavailability until the receiver is ready again. */
