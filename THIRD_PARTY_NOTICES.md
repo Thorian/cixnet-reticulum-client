@@ -53,3 +53,12 @@ Pairing transport reuses the bundled Reticulum Link implementation; no new crypt
 ## Reticulum Relay Chat
 
 The Groups client independently implements the [RRC specification](https://rrc.kc1awv.net/), used by MeshChatX relay chat. RRC and MeshChatX public sources were consulted for interoperability; their application code is not bundled. CBOR encoding uses [cbor2 5.6.5](https://github.com/agronholm/cbor2), under its MIT license, retained in ui/licenses/cbor2-MIT.txt.
+
+
+## Android RNode transport hook
+
+The Android build retains Reticulum's RNode driver and its original license.
+`android_rnode_build.py` adds a native Bluetooth byte-stream hook to the staged
+copy so it can use Chaquopy without Kivy/PyJNIus USB dependencies. Radio framing,
+configuration and packet processing remain upstream code. The source checkout
+is unchanged; the build stops if the expected upstream hook locations change.

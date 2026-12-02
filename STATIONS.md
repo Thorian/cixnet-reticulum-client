@@ -24,7 +24,7 @@ same transport identity remain separate. Limits: 10,000 records per source,
 
 Records say “advertised”: hearing an announce through TCP or a radio does not
 prove a direct radio neighbour. No direct reception or coverage claim is made.
-The client can apply selected station profiles or try nearby profiles automatically on a configured USB RNode on Windows or Linux. Choose the hardware band when adding the radio.
+The client can apply selected station profiles or try nearby profiles automatically on a configured USB RNode on Windows or Linux, or a Bluetooth RNode on Android. Choose the hardware band when adding the radio.
 Use my location requests one device location fix on demand. Android asks for foreground location permission and accepts approximate or precise access. Remote web origins are denied access to this native permission flow. Location watching ends after a fix, denial/timeout, dialog close or hiding the app. Accuracy is displayed; manual entry remains available. No background-location permission or location announcement is added.
 
 ## Directory updates
@@ -81,11 +81,11 @@ Open Settings → **Add USB RNode**. Choose a USB port, hardware band, frequency
 
 In the station table, **Use** copies that station’s four radio parameters into the first saved RNode draft, or starts a new draft. Review its USB port and hardware band before saving. Position sorting selects candidates; it does not prove reception.
 
-Radio interfaces use Reticulum’s internal mode so unrelated Internet announcements are not rebroadcast onto the radio. These settings are stored in the client, not the RNode EEPROM. Android USB and Bluetooth support are separate follow-up work.
+Radio interfaces use Reticulum’s internal mode so unrelated Internet announcements are not rebroadcast onto the radio. These settings are stored in the client, not the RNode EEPROM. Android Bluetooth LE and Classic connections are configured in the same radio editor. Android USB remains follow-up work.
 
 ## Automatic LoRa mode
 
-Open Settings → Radio stations → **Automatic LoRa mode**. Connect a USB RNode
+Open Settings → Radio stations → **Automatic LoRa mode**. Connect a USB RNode on Windows/Linux or a Bluetooth RNode on Android
 that is already saved in Settings. The button uses the position entered in the
 dialog, or requests one device location fix if the fields are empty. Use **Use my
 location** to refresh that position after travelling.

@@ -523,11 +523,11 @@ Tap outside a popup to close it. Edited identity/settings forms offer **Save**, 
 
 Settings → **Add USB RNode** connects a serial RNode on Windows or Linux. Save the radio draft, then save Settings. The connection dialog shows its online state and reported frequency/spreading factor. Enable **Receive only** to listen without sending.
 
-The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. Bluetooth and Android USB integration are not included yet.
+The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. On Android, choose Bluetooth LE or Classic in the same editor, scan for the radio and grant Bluetooth access. Android USB is not included yet.
 
 ### Automatic LoRa mode
 
-With a configured USB RNode connected, open **Settings → Saved stations and radio
+With a configured USB or Android Bluetooth RNode connected, open **Settings → Saved stations and radio
 profiles → Automatic LoRa mode**. The client uses the entered position, or asks
 for a location fix if both fields are empty, then tries nearby compatible radio
 profiles without another settings save. Use **Use my location** after travelling.

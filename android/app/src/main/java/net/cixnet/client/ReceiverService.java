@@ -27,11 +27,13 @@ public final class ReceiverService extends Service {
   private PowerManager.WakeLock wakeLock;
   private WifiManager.MulticastLock multicastLock;
   private FallbackInternet fallbackInternet;
+  private BluetoothRadio bluetoothRadio;
 
   @Override
   public void onCreate() {
     super.onCreate();
     fallbackInternet = new FallbackInternet(this);
+    bluetoothRadio = new BluetoothRadio(this);
     new File(getFilesDir(), "receiver-ready.json").delete();
     new File(getFilesDir(), "receiver-error.txt").delete();
     NotificationManager manager = getSystemService(NotificationManager.class);
@@ -218,6 +220,14 @@ public final class ReceiverService extends Service {
     }
   }
 
+  public BluetoothRadio bluetoothRadio() {
+    return bluetoothRadio;
+  }
+
+  public void requestBluetoothAccess() throws IOException {
+    Files.write(new File(getFilesDir(), "bluetooth-access-request").toPath(), new byte[] {1});
+  }
+
   public FallbackInternet fallbackInternet() {
     return fallbackInternet;
   }
@@ -225,6 +235,7 @@ public final class ReceiverService extends Service {
   @Override
   public void onDestroy() {
     if (fallbackInternet != null) fallbackInternet.release();
+    if (bluetoothRadio != null) bluetoothRadio.close();
     new File(getFilesDir(), "receiver-ready.json").delete();
     if (Python.isStarted()) Python.getInstance().getModule("android_receiver").callAttr("stop");
     if (multicastLock != null && multicastLock.isHeld()) multicastLock.release();

@@ -61,3 +61,37 @@ class RNodeConfigTests(unittest.TestCase):
             self.assertFalse(ports()["supported"])
             with self.assertRaises(ValueError):
                 definitions(False, [profile()])
+
+    def test_android_bluetooth_uses_native_stream_with_all_radio_values(self):
+        for transport in ("ble", "classic"):
+            radio = {
+                **profile(),
+                "transport": transport,
+                "serialPort": "aa:bb:cc:dd:ee:ff",
+            }
+            with patch("RNS.vendor.platformutils.is_android", return_value=True):
+                config = definitions(False, [radio])["ciXnet USB radio"]
+            self.assertEqual(config["native_bluetooth"], "AA:BB:CC:DD:EE:FF")
+            self.assertEqual(config["native_bluetooth_mode"], transport)
+            self.assertEqual(config["frequency"], 915000000)
+            self.assertEqual(config["outgoing"], "No")
+            with self.assertRaises(ValueError):
+                definitions(False, [radio])
+
+    def test_bluetooth_rejects_malformed_addresses_and_advanced_overrides(self):
+        radio = {**profile(), "transport": "ble", "serialPort": "AA:BB:CC:DD:EE:FF"}
+        for changes in (
+            {"serialPort": "not a device"},
+            {"serialPort": "AA:BB:CC:DD:EE:FF\n[evil]"},
+            {"transport": "arbitrary"},
+            {"options": {"native_bluetooth": "00:00:00:00:00:00"}},
+        ):
+            with self.assertRaises(ValueError):
+                validate_interfaces([{**radio, **changes}])
+        with self.assertRaises(ValueError):
+            validate_interfaces(
+                [
+                    radio,
+                    {**radio, "name": "Duplicate", "serialPort": "aa:bb:cc:dd:ee:ff"},
+                ]
+            )

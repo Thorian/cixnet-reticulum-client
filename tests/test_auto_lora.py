@@ -80,6 +80,18 @@ class AutomaticTests(unittest.TestCase):
         result = candidates([station(), station("Same profile"), wrong, far], RADIO)
         self.assertEqual([s["name"] for s in result], ["Nearby"])
 
+    def test_android_uses_a_saved_bluetooth_radio_without_usb_enumeration(self):
+        settings = self.profiles.read()["settings"]
+        radio = {**RADIO, "transport": "ble", "serialPort": "AA:BB:CC:DD:EE:FF"}
+        self.profiles.save_settings({**settings, "interfaces": [radio]})
+        with patch("RNS.vendor.platformutils.is_android", return_value=True):
+            self.mode.start(44, -66)
+            self.mode.tick()
+        self.assertEqual(self.applied[-1][0]["transport"], "ble")
+        self.assertTrue(self.applied[-1][0]["receiveOnly"])
+        self.mode.stop()
+        self.assertEqual(self.applied[-1][0], radio)
+
     def test_start_tunes_without_a_second_save_and_stop_restores_original(self):
         self.mode.start(44, -66)
         self.mode.tick()

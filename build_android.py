@@ -74,6 +74,10 @@ def stage(root, reticulum, lxmf, retdns=None, nomadpl=None):
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
+    from android_rnode_build import native_bluetooth_driver
+
+    radio = python / "RNS/Interfaces/Android/RNodeInterface.py"
+    radio.write_text(native_bluetooth_driver(radio.read_text("utf-8")), "utf-8")
     # Android owns service shutdown. CPython signal handlers cannot be installed
     # by a Java service worker. Keep native desktop behavior unchanged.
     for relative in ("RNS/Reticulum.py", "LXMF/LXMRouter.py"):

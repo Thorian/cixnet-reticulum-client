@@ -16199,10 +16199,12 @@
   function initRNode({ onSave }) {
     const dialog2 = document.createElement("dialog");
     dialog2.id = "rnode-dialog";
-    dialog2.innerHTML = `<form id="rnode-form"><div class="dialog-top"><h2>USB RNode</h2><button type="button" data-close aria-label="Close">\xD7</button></div>
+    dialog2.innerHTML = `<form id="rnode-form"><div class="dialog-top"><h2>RNode</h2><button type="button" data-close aria-label="Close">\xD7</button></div>
     <label>Name<input id="rnode-name" required maxlength="60"></label>
-    <label>USB port<input id="rnode-port" list="rnode-ports" placeholder="COM3 or /dev/ttyUSB0" required><datalist id="rnode-ports"></datalist></label>
+    <label>Connection<select id="rnode-transport"><option value="usb">USB</option><option value="ble">Bluetooth LE</option><option value="classic">Bluetooth Classic</option></select></label>
+    <label><span id="rnode-port-label">USB port</span><input id="rnode-port" list="rnode-ports" placeholder="COM3 or /dev/ttyUSB0" required><datalist id="rnode-ports"></datalist></label>
     <button type="button" id="rnode-refresh">Refresh USB ports</button>
+    <p id="rnode-bluetooth-status" role="status"></p>
     <label>Hardware band<select id="rnode-band"><option value="900">850\u2013950 MHz</option><option value="400">420\u2013520 MHz</option><option value="2400">2.4\u20132.5 GHz</option></select></label>
     <div class="station-position"><label>Frequency (MHz)<input id="rnode-frequency" type="number" step="0.000001" required></label>
     <label>Bandwidth<select id="rnode-bandwidth">${[7800, 10400, 15600, 20800, 31250, 41700, 62500, 125e3, 25e4, 5e5].map((b) => `<option value="${b}">${b / 1e3} kHz</option>`).join("")}</select></label></div>
@@ -16221,19 +16223,86 @@
       $("rnode-frequency").max = max;
     }
     $("rnode-band").onchange = bandLimits;
-    async function refresh2() {
-      const result = await api("radio/ports", {});
-      $("rnode-refresh").disabled = !result.supported;
+    let timer3;
+    let waitingForBluetooth = false;
+    let permissionDeadline = 0;
+    let radioDevices = [];
+    dialog2.addEventListener("close", () => {
+      clearTimeout(timer3);
+      waitingForBluetooth = false;
+    });
+    function connectionControls() {
+      const bluetooth = $("rnode-transport").value !== "usb";
+      $("rnode-port-label").textContent = bluetooth ? "Bluetooth device address" : "USB port";
+      $("rnode-port").placeholder = bluetooth ? "AA:BB:CC:DD:EE:FF" : "COM3 or /dev/ttyUSB0";
+      $("rnode-refresh").textContent = bluetooth ? "Scan for RNodes" : "Refresh USB ports";
+    }
+    async function refresh2(scan = false) {
+      clearTimeout(timer3);
+      const selectedTransport = $("rnode-transport").value;
+      const bluetooth = selectedTransport !== "usb";
+      const result = await api(
+        bluetooth ? "radio/bluetooth" : "radio/ports",
+        bluetooth ? { scan } : {}
+      );
+      if (!dialog2.open || $("rnode-transport").value !== selectedTransport)
+        return;
+      if (!bluetooth && !result.supported) {
+        const available = await api("radio/bluetooth", {});
+        if (available.supported) {
+          $("rnode-transport").value = "ble";
+          $("rnode-port").value = "";
+          connectionControls();
+          return refresh2();
+        }
+      }
       $("rnode-form").querySelector('[type="submit"]').disabled = !result.supported;
       $("rnode-ports").replaceChildren();
-      for (const port of result.ports)
-        $("rnode-ports").append(new Option(port.description, port.port));
-      if (!$("rnode-port").value && result.ports.length === 1)
-        $("rnode-port").value = result.ports[0].port;
-      if (!result.supported)
-        $("rnode-error").textContent = "USB RNode support currently requires Windows or Linux.";
+      radioDevices = result.devices || [];
+      for (const device of bluetooth ? radioDevices : result.ports)
+        $("rnode-ports").append(
+          new Option(
+            bluetooth ? `${device.name} \xB7 ${device.transport === "ble" ? "BLE" : "Classic"}` : device.description,
+            bluetooth ? device.address : device.port
+          )
+        );
+      if (bluetooth) {
+        if (scan && (!result.permitted || !result.enabled)) {
+          waitingForBluetooth = true;
+          permissionDeadline = Date.now() + 45e3;
+        }
+        $("rnode-bluetooth-status").textContent = !result.supported ? "Bluetooth RNodes currently require Android." : !result.permitted ? "Allow Bluetooth access when prompted." : !result.enabled ? "Turn Bluetooth on when prompted." : result.error || (result.scanning ? "Scanning\u2026 choose a radio address from the list." : "Choose a paired or discovered radio, or enter its address.");
+        if (waitingForBluetooth && Date.now() > permissionDeadline)
+          waitingForBluetooth = false;
+        if (waitingForBluetooth && result.permitted && result.enabled) {
+          waitingForBluetooth = false;
+          return refresh2(true);
+        }
+        if (result.scanning || waitingForBluetooth)
+          timer3 = setTimeout(
+            () => refresh2().catch((error) => {
+              $("rnode-error").textContent = error.message;
+            }),
+            1e3
+          );
+      } else {
+        $("rnode-bluetooth-status").textContent = "";
+        if (!$("rnode-port").value && result.ports.length === 1)
+          $("rnode-port").value = result.ports[0].port;
+      }
     }
-    $("rnode-refresh").onclick = () => refresh2().catch((error) => showToast(error.message));
+    $("rnode-transport").onchange = () => {
+      $("rnode-port").value = "";
+      connectionControls();
+      refresh2().catch((error) => showToast(error.message));
+    };
+    $("rnode-port").oninput = () => {
+      const device = radioDevices.find(
+        (device2) => device2.address.toLowerCase() === $("rnode-port").value.toLowerCase()
+      );
+      if (device) $("rnode-transport").value = device.transport;
+    };
+    $("rnode-refresh").onclick = () => refresh2(true).catch((error) => showToast(error.message));
     $("rnode-form").onsubmit = (event) => {
       event.preventDefault();
       let options;
@@ -16249,6 +16318,7 @@
         type: "RNodeInterface",
         enabled: true,
         serialPort: $("rnode-port").value.trim(),
+        transport: $("rnode-transport").value,
         band: $("rnode-band").value,
         frequency: Math.round(Number($("rnode-frequency").value) * 1e6),
         bandwidth: Number($("rnode-bandwidth").value),
@@ -16265,7 +16335,8 @@
       editing = index;
       $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
       const radio = {
-        name: "USB RNode",
+        name: "RNode",
+        transport: "usb",
         serialPort: "",
         band: "900",
         frequency: 915e6,
@@ -16281,6 +16352,7 @@
           radio[key] = station[key];
       for (const [id, key] of [
         ["name", "name"],
+        ["transport", "transport"],
         ["port", "serialPort"],
         ["band", "band"],
         ["bandwidth", "bandwidth"],
@@ -16294,12 +16366,13 @@
       $("rnode-receive").checked = radio.receiveOnly;
       $("rnode-profile").textContent = station ? "Profile from " + station.name : "";
       $("rnode-error").textContent = "";
+      connectionControls();
+      showDialog("rnode-dialog");
       try {
         await refresh2();
       } catch (error) {
         $("rnode-error").textContent = error.message;
       }
-      showDialog("rnode-dialog");
     };
   }
 
@@ -16651,7 +16724,7 @@
         (entry) => JSON.stringify(entry) === JSON.stringify(item)
       );
       const status = !saved ? "Pending save" : !enabled ? "Disabled" : live?.online ? item.type === "TCPServerInterface" ? "Listening" : "Connected" : "Connecting / retrying";
-      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : radio ? `${escapeHTML(item.serialPort)} \xB7 ${item.frequency / 1e6} MHz \xB7 SF${item.sf} \xB7 ${status}${item.receiveOnly ? " \xB7 receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} \xB7 ${status}`}</small></span>`;
+      row.innerHTML = `<span>${escapeHTML(item.name)}<small>${socket ? `${escapeHTML(LINK_NAMES[item.type] || item.type)} / ${escapeHTML(item.host || "No host")} : ${item.port || "\u2014"} \xB7 ${status}` : radio ? `${item.transport === "ble" ? "Bluetooth LE" : item.transport === "classic" ? "Bluetooth Classic" : "USB"} / ${escapeHTML(item.serialPort)} \xB7 ${item.frequency / 1e6} MHz \xB7 SF${item.sf} \xB7 ${status}${item.receiveOnly ? " \xB7 receive only" : ""}` : `${escapeHTML(LINK_NAMES[item.type] || item.type)} \xB7 ${status}`}</small></span>`;
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
       toggle.checked = enabled;

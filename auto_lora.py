@@ -92,8 +92,7 @@ class AutomaticLoRa:
             )
 
     def start(self, latitude, longitude):
-        if RNS.vendor.platformutils.is_android():
-            raise ValueError("Automatic USB LoRa currently requires Windows or Linux")
+        android = RNS.vendor.platformutils.is_android()
         if self.network.phase != "running":
             raise ValueError("Start the Reticulum core first")
         settings = self.profiles.read()["settings"]
@@ -103,10 +102,18 @@ class AutomaticLoRa:
         radios = [
             r
             for r in settings["interfaces"]
-            if r.get("type") == "RNodeInterface" and r.get("serialPort") in attached
+            if r.get("type") == "RNodeInterface"
+            and (
+                (android and r.get("transport") in ("ble", "classic"))
+                or (not android and r.get("serialPort") in attached)
+            )
         ]
         if not radios:
-            raise ValueError("Connect a configured USB RNode first")
+            raise ValueError(
+                "Add a Bluetooth RNode in Settings first"
+                if android
+                else "Connect a configured USB RNode first"
+            )
         radio = copy.deepcopy(next((r for r in radios if r.get("enabled")), radios[0]))
         if self.mode and radio["serialPort"] == self.mode["original"]["serialPort"]:
             radio = copy.deepcopy(self.mode["original"])
