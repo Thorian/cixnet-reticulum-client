@@ -155,8 +155,9 @@ class Updates:
             previous_phase = self.phase
             previous_release = self.state["latest"]
             self.phase, self.error = "checking", ""
-            self._save()
         try:
+            with self.lock:
+                self._save()
             request = Request(
                 LATEST,
                 headers={
@@ -266,9 +267,13 @@ class Updates:
             with self.lock:
                 self.phase = "ready"
         except Exception as error:
-            temporary.unlink(missing_ok=True)
             with self.lock:
                 self.phase, self.error = "idle", str(error)[:200]
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                # A locked temporary file must not hide the download failure.
+                pass
 
     def install(self):
         with self.lock:

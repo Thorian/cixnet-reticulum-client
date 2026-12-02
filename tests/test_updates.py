@@ -100,6 +100,16 @@ class UpdateTests(unittest.TestCase):
             self.updates.check()
             self.assertEqual(opener.open.call_count, 2)
 
+    def test_failed_state_write_does_not_leave_check_running(self):
+        with patch.object(self.updates, "_save", side_effect=OSError("Disk full")):
+            result = self.updates.check(manual=True)
+        self.assertEqual(result["phase"], "idle")
+        self.assertIn("Disk full", result["error"])
+        self.updates.state["checked"] -= DAY
+        context, _ = self.response(json.dumps(release()).encode())
+        with context:
+            self.assertTrue(self.updates.check()["available"])
+
     def test_disabling_checks_prevents_background_request(self):
         self.settings["checkUpdates"] = False
         self.updates.stop = Mock()
@@ -152,6 +162,19 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.updates.directory / "ciXnet-windows.zip").exists())
         with self.assertRaises(ValueError):
             self.updates.install()
+
+    def test_failed_download_recovers_when_temporary_file_is_locked(self):
+        asset = self.updates.parse_release(release())["asset"]
+        self.updates.phase = "downloading"
+        context, _ = self.response(b"invalid")
+        with (
+            context,
+            patch("pathlib.Path.unlink", side_effect=PermissionError("Locked")),
+        ):
+            self.updates._download(asset)
+        self.assertEqual(self.updates.phase, "idle")
+        self.assertIn("checksum", self.updates.error)
+        self.assertFalse((self.updates.directory / asset["name"]).exists())
 
     def test_archive_traversal_and_missing_executables_are_rejected(self):
         package = Path(self.temp.name) / "update.zip"

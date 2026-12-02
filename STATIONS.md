@@ -24,7 +24,7 @@ same transport identity remain separate. Limits: 10,000 records per source,
 
 Records say “advertised”: hearing an announce through TCP or a radio does not
 prove a direct radio neighbour. No direct reception or coverage claim is made.
-The working source can apply selected station profiles to a USB RNode on Windows or Linux. Automatic scanning and nearest-station tuning are not implemented. Choose the hardware band explicitly.
+The client can apply selected station profiles or try nearby profiles automatically on a configured USB RNode on Windows or Linux. Choose the hardware band when adding the radio.
 Use my location requests one device location fix on demand. Android asks for foreground location permission and accepts approximate or precise access. Remote web origins are denied access to this native permission flow. Location watching ends after a fix, denial/timeout, dialog close or hiding the app. Accuracy is displayed; manual entry remains available. No background-location permission or location announcement is added.
 
 ## Directory updates
@@ -43,7 +43,7 @@ Use my location requests one device location fix on demand. Android asks for for
 The station file is published under the existing ciXnet website at
 `nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`.
 The native NomadNet handler is active on the same website identity; a client download and import passed.
-The gateway HTTPS copy remains to be deployed. The HTTPS endpoint
+The gateway HTTPS copy is published. The HTTPS endpoint
 requires TLS even if the separate information page stays plain HTTP. A failure
 is visible in the dialog; there is no fallback to scraping RMAP. No automatic
 client update loop or bundled third-party snapshot is enabled in this preview.
@@ -82,3 +82,43 @@ Open Settings → **Add USB RNode**. Choose a USB port, hardware band, frequency
 In the station table, **Use** copies that station’s four radio parameters into the first saved RNode draft, or starts a new draft. Review its USB port and hardware band before saving. Position sorting selects candidates; it does not prove reception.
 
 Radio interfaces use Reticulum’s internal mode so unrelated Internet announcements are not rebroadcast onto the radio. These settings are stored in the client, not the RNode EEPROM. Android USB and Bluetooth support are separate follow-up work.
+
+## Automatic LoRa mode
+
+Open Settings → Radio stations → **Automatic LoRa mode**. Connect a USB RNode
+that is already saved in Settings. The button uses the position entered in the
+dialog, or requests one device location fix if the fields are empty. Use **Use my
+location** to refresh that position after travelling.
+
+The client tries up to 12 distinct compatible profiles within 250 km, nearest
+first, listening for 60 seconds on each. It keeps the configured hardware band,
+TX power and access settings. Scanning is receive-only. After a full scan without
+reception, it uses the closest profile with the original receive-only setting
+and tries again after five minutes. Active links and queued radio transmissions
+delay a channel change.
+
+The status shows the suggested station and current radio parameters. **Traffic
+heard** means a validated announce arrived through that RNode on the selected
+profile. It does not establish that the advertised station is a direct neighbour.
+
+Automatic mode and its public station candidates survive a restart. The position
+used to select them is not saved. **Stop automatic mode** restores the previous
+radio configuration; saving manual interface settings also stops automatic mode.
+A tuning error is shown in the dialog and restores the previous settings. Fix
+the USB connection and press the button again to retry.
+
+## Local profiles
+
+`deployment/gateway/local-stations.json` holds ciXnet-maintained entries. Both
+compiler commands merge these after filtering the upstream RMAP snapshot. Local
+entries are deliberate operator additions and do not need a month of RMAP history.
+Do not invent sightings: zero first/last-heard timestamps mean no observation.
+
+The planned Drum Head profile uses 915 MHz, 500 kHz bandwidth, SF10, CR 4/5,
+and approximate village coordinates (45.150, -61.603). Its temporary catalog ID
+is not a Reticulum transport identity. Replace it with the PiWorker transport ID
+and remove “planned” when the radio is installed and tested.
+
+The published list is available at `https://gw.cixnet.org/stations-v1.json`,
+through the existing website's NomadNet `/file/stations-v1.json`, and its NomadPL
+`/downloads/stations-v1.json`. The same bytes are published at all three addresses.

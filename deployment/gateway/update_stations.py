@@ -5,7 +5,7 @@ import json
 import urllib.request
 from pathlib import Path
 
-from compile_stations import compile_list
+from compile_stations import compile_list, include_local
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
         data = response.read(16 * 1024 * 1024 + 1)
     if len(data) > 16 * 1024 * 1024:
         raise ValueError("Source exceeds 16 MiB; keeping the existing list")
-    result = compile_list(data.decode("utf-8"))
+    result = include_local(compile_list(data.decode("utf-8")))
     temporary = args.output.with_suffix(".tmp")
     temporary.write_text(
         json.dumps(result, separators=(",", ":"), allow_nan=False), encoding="utf-8"

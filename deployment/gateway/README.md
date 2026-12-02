@@ -55,3 +55,11 @@ The upstream package remains unmodified. When upgrading Reticulum, check that
 `preprocess_inbound` still calls `packet_filter` before incrementing `packet.hops`.
 To return to the standard launcher, remove that override, reload systemd, and
 restart `cixnet-reticulum.service`. This does not remove the two new peers.
+
+### Local radio profiles
+
+Keep ciXnet's own profiles in `local-stations.json` beside the compiler. Both
+`compile_stations.py` and `update_stations.py` merge it after applying the upstream
+age filters. Planned entries use zero sighting timestamps and a temporary catalog
+ID; replace that ID with the actual transport identity when deployed. Publish the
+result atomically to the gateway web root and the existing website downloads folder.

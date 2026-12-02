@@ -32,11 +32,22 @@ test("NomadPL reports form navigation, suppresses repeat submission and tracks d
     addEventListener: on,
     window,
     URL,
+    FormData: class {
+      /** Expose a synthetic successful text field for cross-destination search. */
+      constructor() {
+        this.fields = [["q", "radio & pages"]];
+      }
+      /** Match the browser FormData iteration contract. */
+      [Symbol.iterator]() {
+        return this.fields[Symbol.iterator]();
+      }
+    },
   });
   const messagingAddress = "abcdef0123456789abcdef0123456789";
   for (const href of [
     `lxmf://${messagingAddress}`,
     `lxmf@${messagingAddress}`,
+    `nomadnet://${messagingAddress}/page/forum/thread.mu?cat=regional&thread=atlantic-canada`,
   ]) {
     let blocked = false;
     const link = { href, getAttribute: () => href, hasAttribute: () => false };
@@ -54,6 +65,23 @@ test("NomadPL reports form navigation, suppresses repeat submission and tracks d
     assert.equal(reports.at(-1).href, href);
   }
   const form = { target: "" };
+  const searchEvent = {
+    target: {
+      target: "",
+      method: "get",
+      getAttribute: () =>
+        "nomadpl://82c0db2955cbedb0f2da8ef41521a0d7/index.cgi",
+    },
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+  };
+  events.submit.forEach((fn) => fn(searchEvent));
+  assert.equal(searchEvent.defaultPrevented, true);
+  assert.equal(
+    reports.at(-1).href,
+    "nomadpl://82c0db2955cbedb0f2da8ef41521a0d7/index.cgi?q=radio+%26+pages",
+  );
   let prevented = 0;
   const submit = () =>
     events.submit.forEach((fn) =>

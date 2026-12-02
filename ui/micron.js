@@ -291,7 +291,6 @@ function appendTokens(element, tokens, onLink) {
       } else {
         node = document.createElement("button");
         node.type = "button";
-        /** Follow this parsed Micron link with its declared form-field selectors. */
         node.onclick = () => onLink(token.target, token.fields);
       }
       node.textContent = token.label;
@@ -429,12 +428,8 @@ export function renderMicron(root, source, onLink, onImage = null) {
     } else if (block.type === "table") {
       element = document.createElement("table");
       block.rows.forEach((row, index) => {
-        /** Create one row of the locally rendered Micron table. */
-
         const tr = document.createElement("tr");
         row.forEach((tokens) => {
-          /** Create a header or data cell and fill it with safe parsed tokens. */
-
           const td = document.createElement(
             block.header && index === 0 ? "th" : "td",
           );

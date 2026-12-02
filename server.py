@@ -13,6 +13,7 @@ class ClientServer(HTTPServer):
     def service_actions(self):
         # HTTPServer invokes this on the main thread, including when idle.
         """Advance background networking and delivery between HTTP requests."""
+        self.application.auto_lora.tick()
         self.application.fallback.tick()
         self.application.pairing.tick()
         self.application.messaging.announce_due()
@@ -195,6 +196,7 @@ def main(
     try:
         server.serve_forever()
     finally:
+        application.auto_lora.close()
         application.updates.close()
         application.groups.close()
         application.fallback.close()

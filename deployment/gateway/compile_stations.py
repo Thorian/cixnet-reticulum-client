@@ -83,12 +83,31 @@ def compile_list(html, now=None):
     }
 
 
+def include_local(document, path=None):
+    """Keep operator-maintained profiles across upstream snapshot replacements."""
+    path = path or Path(__file__).with_name("local-stations.json")
+    if not path.exists():
+        return document
+    if path.stat().st_size > 65536:
+        raise ValueError("Local station overrides exceed 64 KiB")
+    local = json.loads(path.read_text(encoding="utf-8"))["stations"]
+    if not isinstance(local, list) or len(local) > 100:
+        raise ValueError("Invalid local station overrides")
+    merged = {key(item): item for item in document["stations"]}
+    for row in local:
+        item = normalise(row)
+        merged[key(item)] = item
+    if len(merged) > MAX_RECORDS:
+        raise ValueError("Merged station directory is too large")
+    return {**document, "stations": sorted(merged.values(), key=key)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="RMAP HTML fetched by the operator")
     parser.add_argument("output", type=Path, help="Static stations-v1.json output")
     args = parser.parse_args()
-    result = compile_list(args.snapshot.read_text(encoding="utf-8"))
+    result = include_local(compile_list(args.snapshot.read_text(encoding="utf-8")))
     temporary = args.output.with_suffix(".tmp")
     temporary.write_text(
         json.dumps(result, separators=(",", ":"), allow_nan=False), encoding="utf-8"

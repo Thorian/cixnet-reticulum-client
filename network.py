@@ -166,6 +166,33 @@ class Network:
         self.managed = wanted
         self.local_enabled = local
 
+    def radio_interface(self, name):
+        """Resolve only an attached RNode, never a similarly named TCP interface."""
+        from RNS.Interfaces.RNodeInterface import RNodeInterface
+
+        return next(
+            (
+                interface
+                for interface in RNS.Transport.interfaces
+                if isinstance(interface, RNodeInterface)
+                and interface.name == "ciXnet " + name
+            ),
+            None,
+        )
+
+    def radio_busy(self, name):
+        """Do not change channels underneath a live link or queued transmission."""
+        radio = self.radio_interface(name)
+        if radio is None:
+            return False
+        return bool(
+            getattr(radio, "packet_queue", [])
+            or any(
+                getattr(link, "attached_interface", None) is radio
+                for link in RNS.Transport.active_links + RNS.Transport.pending_links
+            )
+        )
+
     def _observe(self):
         """Read counters off the UI thread; observations never imply a server role."""
         try:

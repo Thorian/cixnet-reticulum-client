@@ -121,6 +121,26 @@ class StationTests(unittest.TestCase):
                 store.import_list(json.dumps(document).encode())
             store.db.close()
 
+    def test_local_profiles_survive_recompilation_without_invented_sightings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "local-stations.json"
+            local = station()
+            local.update(name="Planned radio", first_seen=0, last_seen=0)
+            path.write_text(json.dumps({"stations": [local]}), encoding="utf-8")
+            original = dict(version=1, compiled_at=time.time(), stations=[station()])
+            result = compiler.include_local(original, path)
+            self.assertEqual(len(result["stations"]), 2)
+            self.assertEqual(len(compiler.include_local(result, path)["stations"]), 2)
+            planned = next(
+                s for s in result["stations"] if s["name"] == "Planned radio"
+            )
+            self.assertEqual(planned["last_seen"], 0)
+            local["sf"] = 99
+            path.write_text(json.dumps({"stations": [local]}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                compiler.include_local(original, path)
+            self.assertEqual(len(original["stations"]), 1)
+
     def test_compiler_strict_month_and_day_boundaries_and_profile_fields(self):
         now = time.time()
         base = dict(

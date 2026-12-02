@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.11 — 2 December 2026
+
+- Fix NomadNet deep links and cross-node NomadPL search forms.
+- Preserve operator-maintained radio profiles during station-directory refreshes and show unobserved profiles as “Not heard”.
+- Add Automatic LoRa mode for configured USB RNodes: try nearby station profiles, show confirmed radio reception, and restore the previous settings when stopped.
+- Keep failed state writes and locked temporary downloads from leaving the updater stuck.
+- Protect group drafts when a send finishes after switching rooms or identities.
+- Separate group control setup from polling and remove redundant comments.
+- Correct the Windows backup instructions.
+
 ## 0.1.10 — 1 December 2026
 
 - Fix Android receiver startup when the update checker reads bundled version metadata.

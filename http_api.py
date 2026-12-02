@@ -49,6 +49,9 @@ class Application:
         from groups import Groups
 
         self.groups = Groups(profiles, network)
+        from auto_lora import AutomaticLoRa
+
+        self.auto_lora = AutomaticLoRa(profiles, network, no_local)
         self.network.on_destination = self.messaging.outbox.path_available
         from fallback import FallbackGateway
 
@@ -87,7 +90,11 @@ class Application:
                 "messaging": "available",
             }
         if path == "/api/network":
-            return {**self.network.status(), "updates": self.updates.status()}
+            return {
+                **self.network.status(),
+                "updates": self.updates.status(),
+                "autoLora": self.auto_lora.status(),
+            }
         raise KeyError(path)
 
     def post(self, path, body):
@@ -144,6 +151,10 @@ class Application:
         owner = body.get("owner")
         if isinstance(owner, str):
             self.protection.require_unlocked(owner)
+        if path == "/api/radio/automatic/start":
+            return self.auto_lora.start(body.get("latitude"), body.get("longitude"))
+        if path == "/api/radio/automatic/stop":
+            return self.auto_lora.stop()
         if path == "/api/radio/ports":
             from rnode_config import ports
 
@@ -313,6 +324,8 @@ class Application:
         if path == "/api/identity/rename":
             return self.profiles.rename(body.get("id"), body.get("nickname"))
         if path == "/api/settings":
+            if self.auto_lora.mode:
+                self.auto_lora.stop()
             previous = self.profiles.read()["settings"]
             self.profiles.save_settings(body)
             try:

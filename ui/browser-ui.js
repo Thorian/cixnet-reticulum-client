@@ -1,5 +1,6 @@
 import { freshness, applyFreshness } from "./announce-freshness.js";
 import { lxmfAddress } from "./lxmf-links.js";
+import { nomadnetLink } from "./nomadnet-links.js";
 import {
   browseKinds,
   loadBrowseKinds,
@@ -655,6 +656,18 @@ export async function openBrowserURL(
   sourceView = false,
 ) {
   if (model.tab !== "browse" || !$("browser-document")) return;
+  try {
+    const native = nomadnetLink(url);
+    if (native) {
+      if (native.data && data)
+        throw new Error("Conflicting NomadNet link variables");
+      url = native.url;
+      data = native.data || data;
+    }
+  } catch (error) {
+    showToast(error.message);
+    return;
+  }
   const recipient = lxmfAddress(url);
   if (recipient) {
     onMessage(recipient);
@@ -963,7 +976,8 @@ function receiveFrameNavigation(event) {
     if (typeof data.href !== "string" || data.href.length > 2048) return;
     const recipient = lxmfAddress(data.href);
     if (recipient) onMessage(recipient);
-    else if (data.href.startsWith("nomadpl://")) openBrowserURL(data.href);
+    else if (/^(nomadpl|nomadnet):\/\//i.test(data.href))
+      openBrowserURL(data.href);
     return;
   }
 
