@@ -325,234 +325,422 @@
         <button data-close aria-label="Close">×</button>
       </div>
       <form id="settings-form">
-        <label
-          >Appearance
-          <select id="theme-mode">
-            <option value="dark">Night</option>
-            <option value="light">Day</option>
-            <option value="system">Follow device</option>
-          </select>
-        </label>
-        <p class="muted">
-          Applies immediately and is remembered on this device.
-        </p>
-        <p class="muted">
-          Nickname, display name, and avatar are managed separately.
-        </p>
-        <button id="settings-identity" type="button">Manage identity</button
-        ><button id="settings-pairing" type="button">Phone pairing</button>
-        <h3>Offline messaging</h3>
-        <label
-          >Propagation servers
-          <textarea
-            id="propagation-servers"
-            rows="3"
-            spellcheck="false"
-            placeholder="One relay destination address per line"
-          ></textarea>
-        </label>
-        <div class="relay-picker">
-          <select
-            id="propagation-discovered"
-            aria-label="Discovered propagation servers"
-          ></select>
-          <button id="propagation-add" type="button">Add</button>
-        </div>
-        <label
-          >Delivery mode
-          <select id="delivery-mode">
-            <option value="auto">Direct and every reachable relay</option>
-            <option value="direct">Direct only</option>
-            <option value="relay">Relays only</option>
-          </select>
-        </label>
-        <p class="muted">
-          Each relay is a separate mailbox. Keep leaving copies until all have
-          one, or the recipient confirms receipt. Up to eight relays; saved
-          across restarts.
-        </p>
-        <label
-          >Check mailboxes every (minutes)
-          <input
-            id="mailbox-check-minutes"
-            type="number"
-            min="1"
-            max="60"
-            step="1"
-            required
-          />
-        </label>
-        <p class="muted">
-          Default: 5 minutes. Relay announces can trigger an earlier check when
-          the last contact was over a minute ago. More frequent checks use more
-          airtime.
-        </p>
-        <button id="propagation-sync" type="button">
-          Check relay mailboxes now
-        </button>
-        <p id="propagation-status" class="muted" aria-live="polite"></p>
-        <h3>Updates</h3>
-        <label class="toggle"
-          ><span>Check GitHub for updates once a day</span
-          ><input id="check-updates" type="checkbox"
-        /></label>
-        <button type="button" id="updates-check">Check now</button>
-        <p id="updates-status" class="muted" role="status"></p>
-        <h3>Connection preferences</h3>
-        <label
-          >Announce every (minutes)<input
-            id="announce-minutes"
-            type="number"
-            min="1"
-            max="1440"
-            step="1"
-            required
-        /></label>
-        <p class="muted">
-          All identities on this device announce at startup, when created or
-          imported, and at this interval while the client service runs. Default:
-          45 minutes. Frequent announces use more airtime.
-        </p>
-        <label class="toggle"
-          ><span
-            >Discover local Reticulum peers<small
-              >Find nearby Reticulum peers. Changes apply when saved.</small
-            ></span
-          ><input id="local-discovery" type="checkbox" /></label
-        ><label class="toggle"
-          ><span
-            >Use ciXnet fallback gateway<small
-              >Connect automatically when no relay or transport server is
-              reachable. May use mobile data.</small
-            ></span
-          ><input id="fallback" type="checkbox"
-        /></label>
-        <div class="pairing-fields">
-          <label
-            >Gateway address<input
-              id="fallback-host"
-              value="gw.cixnet.org"
-              spellcheck="false"
-              autocomplete="off"
-          /></label>
-          <label
-            >TCP port<input
-              id="fallback-port"
-              type="number"
-              min="1"
-              max="65535"
-              value="4242"
-          /></label>
-        </div>
-        <p id="fallback-status" class="muted"></p>
-        <button id="announce-now" type="button">Announce identities now</button>
-        <details>
-          <summary>LAN discovery options</summary>
-          <label
-            >Reticulum fields (JSON)<textarea
-              id="local-options"
-              rows="3"
-              spellcheck="false"
-              placeholder='{"group_id":"reticulum","devices":["Wi-Fi"]}'
-            ></textarea>
-          </label>
-          <p class="muted">
-            Configure the default LAN discovery link: group_id, discovery_scope,
-            discovery_port, data_port, devices, or ignored_devices.
-          </p>
-        </details>
-        <label class="toggle"
-          ><span
-            >Forward traffic between interfaces (transport; restart
-            required)</span
-          ><input type="checkbox" id="transport-enabled"
-        /></label>
-        <h3>Interfaces</h3>
-        <p class="muted">
-          Add, edit, enable, or remove links, then save to apply without
-          restarting. Advanced options use Reticulum configuration field names.
-        </p>
-        <div id="interface-list"></div>
-        <label
-          >Link type<select id="interface-type">
-            <option value="TCPClientInterface">TCP connection</option>
-            <option value="TCPServerInterface">TCP listener</option>
-            <option value="BackboneInterface">Backbone connection</option>
-            <option value="AutoInterface">LAN discovery</option>
-            <option value="UDPInterface">UDP</option>
-            <option value="SerialInterface">Serial</option>
-            <option value="KISSInterface">KISS</option>
-            <option value="AX25KISSInterface">AX.25 KISS</option>
-          </select></label
+        <div
+          class="settings-tabs"
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation="vertical"
         >
-        <div class="interface-add">
-          <input
-            id="interface-name"
-            placeholder="Interface name"
-            maxlength="60"
-            aria-label="Interface name"
-          /><input
-            id="interface-host"
-            placeholder="Hostname or IP"
-            aria-label="TCP host"
-            maxlength="253"
-          />
-          <input
-            id="interface-port"
-            type="number"
-            min="1"
-            max="65535"
-            value="4242"
-            aria-label="TCP port"
-          />
-          <button id="interface-add" type="button">Add</button>
+          <button
+            type="button"
+            role="tab"
+            id="settings-tab-general"
+            aria-controls="settings-panel-general"
+            aria-selected="true"
+            tabindex="0"
+            data-settings-tab="general"
+          >
+            <span>General</span
+            ><small>Appearance, identity and updates</small></button
+          ><button
+            type="button"
+            role="tab"
+            id="settings-tab-connections"
+            aria-controls="settings-panel-connections"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="connections"
+          >
+            <span>Connections</span
+            ><small>Wi-Fi, internet and gateways</small></button
+          ><button
+            type="button"
+            role="tab"
+            id="settings-tab-lora"
+            aria-controls="settings-panel-lora"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="lora"
+          >
+            <span>LoRa radio</span
+            ><small>Radios and nearby stations</small></button
+          ><button
+            type="button"
+            role="tab"
+            id="settings-tab-messages"
+            aria-controls="settings-panel-messages"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="messages"
+          >
+            <span>Messages</span
+            ><small>Delivery and offline mailboxes</small></button
+          ><button
+            type="button"
+            role="tab"
+            id="settings-tab-privacy"
+            aria-controls="settings-panel-privacy"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="privacy"
+          >
+            <span>Privacy</span><small>Identity lock</small>
+          </button>
         </div>
-        <details>
-          <summary>Advanced link options</summary>
-          <label
-            >Reticulum fields (JSON)<textarea
-              id="interface-options"
-              rows="5"
-              spellcheck="false"
-              placeholder='{"mode":"full"}'
-            ></textarea>
-          </label>
-          <p class="muted">
-            Examples: UDP:
-            {"listen_ip":"0.0.0.0","listen_port":4243,"forward_ip":"255.255.255.255","forward_port":4243};
-            serial: {"port":"COM3","speed":115200}; LAN:
-            {"group_id":"reticulum"}. Options depend on the link type and
-            device. Type and enabled state use the controls above.
-          </p>
-        </details>
-        <button type="button" id="rnode-add">Add RNode</button>
-        <h3>Radio stations</h3>
-        <button type="button" id="stations-open">
-          Saved stations and radio profiles
-        </button>
-        <h3>NomadNet+ graphics</h3>
-        <label
-          >Loading preference<select id="media">
-            <option value="auto">Automatic · based on connection speed</option>
-            <option value="all">Load all graphics</option>
-            <option value="text">Text only</option>
-          </select></label
-        >
-        <p class="muted">Saved for the future browser integration.</p>
-        <h3>Identity protection</h3>
-        <p id="protection-status" role="status"></p>
-        <button type="button" id="protection-enable">
-          Enable Windows Hello</button
-        ><button type="button" id="protection-disable">
-          Disable protection
-        </button>
-        <p class="notice">
-          Locking hides this identity’s interface while background reception
-          continues. Saved identity and message files are not encrypted by this
-          lock.
-        </p>
-        <p id="settings-error" class="error" role="alert"></p>
-        <button class="primary">Save settings</button>
+        <div class="settings-content">
+          <section
+            class="settings-panel"
+            role="tabpanel"
+            id="settings-panel-general"
+            aria-labelledby="settings-tab-general"
+          >
+            <header class="settings-heading">
+              <h3>General</h3>
+              <p>Make ciXnet comfortable to use.</p>
+            </header>
+            <div class="settings-card">
+              <h4>Appearance & identity</h4>
+              <label
+                >Appearance
+                <select id="theme-mode">
+                  <option value="dark">Night</option>
+                  <option value="light">Day</option>
+                  <option value="system">Follow device</option>
+                </select>
+              </label>
+              <p class="muted">
+                Applies immediately and is remembered on this device.
+              </p>
+              <p class="muted">
+                Change your name and avatar, or connect this client to your
+                phone.
+              </p>
+              <div class="settings-actions">
+                <button id="settings-identity" type="button">
+                  Manage identity</button
+                ><button id="settings-pairing" type="button">
+                  Phone pairing
+                </button>
+              </div>
+            </div>
+            <div class="settings-card">
+              <h4>Browsing</h4>
+              <label
+                >Loading preference<select id="media">
+                  <option value="auto">
+                    Automatic · based on connection speed
+                  </option>
+                  <option value="all">Load all graphics</option>
+                  <option value="text">Text only</option>
+                </select></label
+              >
+            </div>
+            <div class="settings-card">
+              <h4>App updates</h4>
+              <label class="toggle"
+                ><span>Check GitHub for updates once a day</span
+                ><input id="check-updates" type="checkbox"
+              /></label>
+              <button type="button" id="updates-check">Check now</button>
+              <p id="updates-status" class="muted" role="status"></p>
+            </div>
+          </section>
+          <section
+            class="settings-panel"
+            role="tabpanel"
+            id="settings-panel-connections"
+            aria-labelledby="settings-tab-connections"
+            hidden
+          >
+            <header class="settings-heading">
+              <h3>Connections</h3>
+              <p>Choose how ciXnet reaches other people.</p>
+            </header>
+            <div class="settings-card">
+              <h4>Connect automatically</h4>
+
+              <label class="toggle"
+                ><span
+                  >Find devices on the local network<small
+                    >Look for Reticulum devices on the same Wi-Fi or wired
+                    network.</small
+                  ></span
+                ><input id="local-discovery" type="checkbox" /></label
+              ><label class="toggle"
+                ><span
+                  >Use the internet when needed<small
+                    >Connect automatically when no relay or transport server is
+                    reachable. May use mobile data.</small
+                  ></span
+                ><input id="fallback" type="checkbox"
+              /></label>
+              <details>
+                <summary>Change gateway address</summary>
+                <div class="pairing-fields">
+                  <label
+                    >Gateway address<input
+                      id="fallback-host"
+                      value="gw.cixnet.org"
+                      spellcheck="false"
+                      autocomplete="off"
+                  /></label>
+                  <label
+                    >TCP port<input
+                      id="fallback-port"
+                      type="number"
+                      min="1"
+                      max="65535"
+                      value="4242"
+                  /></label>
+                </div>
+              </details>
+              <p id="fallback-status" class="muted"></p>
+            </div>
+            <div class="settings-card">
+              <h4>Saved connections</h4>
+              <div id="interface-list"></div>
+              <details>
+                <summary>Advanced: add connections & configure routing</summary>
+                <details>
+                  <summary>LAN discovery options</summary>
+                  <label
+                    >Reticulum fields (JSON)<textarea
+                      id="local-options"
+                      rows="3"
+                      spellcheck="false"
+                      placeholder='{"group_id":"reticulum","devices":["Wi-Fi"]}'
+                    ></textarea>
+                  </label>
+                  <p class="muted">
+                    Configure the default LAN discovery link: group_id,
+                    discovery_scope, discovery_port, data_port, devices, or
+                    ignored_devices.
+                  </p>
+                </details>
+                <label class="toggle"
+                  ><span
+                    >Forward traffic between interfaces (transport; restart
+                    required)</span
+                  ><input type="checkbox" id="transport-enabled"
+                /></label>
+                <h3>Other connections</h3>
+                <p class="muted">
+                  Add, edit, enable, or remove links, then save to apply without
+                  restarting. Advanced options use Reticulum configuration field
+                  names.
+                </p>
+
+                <label
+                  >Link type<select id="interface-type">
+                    <option value="TCPClientInterface">TCP connection</option>
+                    <option value="TCPServerInterface">TCP listener</option>
+                    <option value="BackboneInterface">
+                      Backbone connection
+                    </option>
+                    <option value="AutoInterface">LAN discovery</option>
+                    <option value="UDPInterface">UDP</option>
+                    <option value="SerialInterface">Serial</option>
+                    <option value="KISSInterface">KISS</option>
+                    <option value="AX25KISSInterface">AX.25 KISS</option>
+                  </select></label
+                >
+                <div class="interface-add">
+                  <input
+                    id="interface-name"
+                    placeholder="Interface name"
+                    maxlength="60"
+                    aria-label="Interface name"
+                  /><input
+                    id="interface-host"
+                    placeholder="Hostname or IP"
+                    aria-label="TCP host"
+                    maxlength="253"
+                  />
+                  <input
+                    id="interface-port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value="4242"
+                    aria-label="TCP port"
+                  />
+                  <button id="interface-add" type="button">Add</button>
+                </div>
+                <details>
+                  <summary>Advanced link options</summary>
+                  <label
+                    >Reticulum fields (JSON)<textarea
+                      id="interface-options"
+                      rows="5"
+                      spellcheck="false"
+                      placeholder='{"mode":"full"}'
+                    ></textarea>
+                  </label>
+                  <p class="muted">
+                    Examples: UDP:
+                    {"listen_ip":"0.0.0.0","listen_port":4243,"forward_ip":"255.255.255.255","forward_port":4243};
+                    serial: {"port":"COM3","speed":115200}; LAN:
+                    {"group_id":"reticulum"}. Options depend on the link type
+                    and device. Type and enabled state use the controls above.
+                  </p>
+                </details>
+              </details>
+            </div>
+          </section>
+          <section
+            class="settings-panel"
+            role="tabpanel"
+            id="settings-panel-lora"
+            aria-labelledby="settings-tab-lora"
+            hidden
+          >
+            <header class="settings-heading">
+              <h3>LoRa radio</h3>
+              <p>Use a radio beyond Wi-Fi or mobile data.</p>
+            </header>
+            <div class="settings-card">
+              <h4>Your radios</h4>
+
+              <div id="radio-interface-list"></div>
+              <button type="button" id="rnode-add">Add RNode</button>
+            </div>
+            <div class="settings-card">
+              <h4>Find local radio settings</h4>
+              <p class="muted">
+                Use nearby stations as a starting point, or let automatic mode
+                try their settings.
+              </p>
+              <button type="button" id="stations-open">
+                Find stations & automatic LoRa
+              </button>
+            </div>
+          </section>
+          <section
+            class="settings-panel"
+            role="tabpanel"
+            id="settings-panel-messages"
+            aria-labelledby="settings-tab-messages"
+            hidden
+          >
+            <header class="settings-heading">
+              <h3>Messages</h3>
+              <p>Choose how messages are delivered when someone is offline.</p>
+            </header>
+            <div class="settings-card">
+              <h4>Offline delivery</h4>
+              <p class="muted">
+                Relays hold encrypted messages until the recipient collects
+                them. The default delivery mode works for most people.
+              </p>
+              <label
+                >Delivery mode
+                <select id="delivery-mode">
+                  <option value="auto">
+                    Automatic: direct and available relays
+                  </option>
+                  <option value="direct">Direct only</option>
+                  <option value="relay">Relays only</option>
+                </select>
+              </label>
+              <p class="muted">
+                Each relay is a separate mailbox. Keep leaving copies until all
+                have one, or the recipient confirms receipt. Up to eight relays;
+                saved across restarts.
+              </p>
+              <label
+                >Check mailboxes every (minutes)
+                <input
+                  id="mailbox-check-minutes"
+                  type="number"
+                  min="1"
+                  max="60"
+                  step="1"
+                  required
+                />
+              </label>
+              <p class="muted">
+                Default: 5 minutes. Relay announces can trigger an earlier check
+                when the last contact was over a minute ago. More frequent
+                checks use more airtime.
+              </p>
+              <details>
+                <summary>Manage relay mailboxes</summary>
+                <label
+                  >Relay addresses
+                  <textarea
+                    id="propagation-servers"
+                    rows="3"
+                    spellcheck="false"
+                    placeholder="One relay destination address per line"
+                  ></textarea>
+                </label>
+                <div class="relay-picker">
+                  <select
+                    id="propagation-discovered"
+                    aria-label="Discovered propagation servers"
+                  ></select>
+                  <button id="propagation-add" type="button">Add</button>
+                </div>
+              </details>
+              <button id="propagation-sync" type="button">
+                Check relay mailboxes now
+              </button>
+              <p id="propagation-status" class="muted" aria-live="polite"></p>
+              <details>
+                <summary>Announce settings</summary>
+                <label
+                  >Announce every (minutes)<input
+                    id="announce-minutes"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    step="1"
+                    required
+                /></label>
+                <p class="muted">
+                  All identities on this device announce at startup, when
+                  created or imported, and at this interval while the client
+                  service runs. Default: 45 minutes. Frequent announces use more
+                  airtime.
+                </p>
+                <button id="announce-now" type="button">
+                  Announce identities now
+                </button>
+              </details>
+            </div>
+          </section>
+          <section
+            class="settings-panel"
+            role="tabpanel"
+            id="settings-panel-privacy"
+            aria-labelledby="settings-tab-privacy"
+            hidden
+          >
+            <header class="settings-heading">
+              <h3>Privacy</h3>
+              <p>Control who can open your identity on this device.</p>
+            </header>
+            <div class="settings-card">
+              <h4>Lock this identity</h4>
+              <p id="protection-status" role="status"></p>
+              <button type="button" id="protection-enable">
+                Enable Windows Hello</button
+              ><button type="button" id="protection-disable">
+                Disable protection
+              </button>
+              <p class="notice">
+                Locking hides this identity’s interface while background
+                reception continues. Saved identity and message files are not
+                encrypted by this lock.
+              </p>
+            </div>
+          </section>
+        </div>
+        <div class="settings-footer">
+          <p id="settings-error" class="error" role="alert"></p>
+          <span class="muted">Save applies changes in every tab.</span
+          ><button class="primary">Save settings</button>
+        </div>
       </form>
     </dialog>
     <dialog id="connection-dialog">

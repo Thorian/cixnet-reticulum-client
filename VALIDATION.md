@@ -1,5 +1,11 @@
 # Validation — 1 December 2026
 
+## 0.1.14 — 2 December 2026
+
+- Settings uses a fixed frame and vertical navigation. Browser measurements confirmed identical bounds before and after switching General/LoRa. Frontend checks and UI formatting passed.
+- On Xperia, Bluetooth LE configured and reconnected the real Heltec RNode. Six actual page transfers completed with all non-radio Reticulum links disabled: three NomadNet pages and three NomadPL requests, including a repeat. One route lookup initially timed out and passed on retry.
+- NomadPL checks fetched HTML through the phone-hosted browser bridge. These were transfer checks, not a visual page-layout or battery endurance audit. No receiver crash or Bluetooth disconnect was observed. Phone connection settings were restored and verified.
+
 ## Drum Head station directory — 2 December 2026
 
 - Refreshed upstream candidates and merged the planned Drum Head profile: 149 total entries, 32,695 bytes, SHA256 `038022614a6411cb482d3461cd7e2e8f2ebda43521db20f453898ba2dce27a40`.

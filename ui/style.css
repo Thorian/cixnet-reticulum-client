@@ -2814,3 +2814,222 @@ body.using-phone .identity-screen {
   transform-origin: top left;
   font-variant-ligatures: none;
 }
+
+/* A stable settings frame: navigation stays put while each section scrolls. */
+#settings-dialog {
+  width: min(900px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  height: min(740px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+}
+#settings-dialog .dialog-top {
+  height: 60px;
+  padding: 14px 22px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+#settings-form {
+  height: calc(100% - 60px);
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+}
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 10px;
+  overflow-y: auto;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+}
+.settings-tabs [role="tab"] {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  min-height: 62px;
+}
+.settings-tabs [role="tab"] span {
+  font-weight: 600;
+}
+.settings-tabs [role="tab"] small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.settings-tabs [aria-selected="true"] {
+  background: var(--selected);
+  border-color: var(--control-border);
+  color: var(--green);
+}
+.settings-tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+.settings-content {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  min-height: 0;
+  padding: 24px;
+}
+.settings-panel {
+  display: grid;
+  gap: 18px;
+}
+.settings-panel[hidden] {
+  display: none;
+}
+.settings-heading h3 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+.settings-heading p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.settings-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.settings-card h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.settings-card > p {
+  margin: 0;
+  font-size: 12px;
+}
+.settings-panel label,
+.settings-panel .toggle {
+  margin: 0;
+}
+.settings-panel label {
+  font-size: 13px;
+}
+.settings-panel input:not([type="checkbox"]),
+.settings-panel select,
+.settings-panel textarea {
+  padding: 10px;
+}
+.settings-panel details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  min-width: 0;
+}
+.settings-panel details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-panel details[open] > summary {
+  margin-bottom: 12px;
+}
+.settings-panel details label {
+  margin-top: 10px;
+}
+.settings-panel details p {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.settings-panel .settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.settings-actions button {
+  flex: 1;
+}
+.settings-card > button {
+  justify-self: start;
+}
+.settings-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.settings-footer .error {
+  width: 100%;
+  margin: 0;
+}
+.settings-footer .error:empty {
+  display: none;
+}
+.settings-footer .muted {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  #settings-dialog {
+    width: calc(100vw - 12px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  #settings-dialog .dialog-top {
+    padding: 12px 14px;
+  }
+  #settings-form {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+  .settings-tabs {
+    padding: 10px 6px;
+    gap: 4px;
+  }
+  .settings-tabs [role="tab"] {
+    padding: 12px 7px;
+    min-height: 46px;
+    font-size: 12px;
+  }
+  .settings-tabs [role="tab"] small {
+    display: none;
+  }
+  .settings-content {
+    padding: 14px 10px;
+  }
+  .settings-heading h3 {
+    font-size: 19px;
+  }
+  .settings-heading p {
+    font-size: 12px;
+  }
+  .settings-card {
+    padding: 12px;
+    gap: 10px;
+  }
+  .settings-panel .settings-actions {
+    flex-direction: column;
+  }
+  .settings-panel .pairing-fields,
+  .settings-panel .interface-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-panel .interface-row {
+    flex-wrap: wrap;
+  }
+  .settings-panel .interface-row > span {
+    flex-basis: 100%;
+  }
+  .settings-footer {
+    padding: 10px 12px;
+  }
+  .settings-footer .muted {
+    max-width: 130px;
+    line-height: 1.4;
+  }
+}

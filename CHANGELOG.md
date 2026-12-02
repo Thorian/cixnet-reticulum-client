@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.14 — 2 December 2026
+
+- Redesign Settings with a left sidebar, clear sections and a dedicated LoRa page.
+- Keep the Settings window steady when switching sections and remember each section’s scroll position.
+- Group everyday controls together and keep technical network and relay configuration behind expandable controls.
+- Update the manual and the Drum Head station profile with its working transport identity.
+
 ## 0.1.13 — 2 December 2026
 
 - Add Bluetooth LE and Classic RNode connections on Android, with device scanning and runtime permissions.
