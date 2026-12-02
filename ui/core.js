@@ -43,7 +43,6 @@ let tokenRefresh = null;
  * request; never retry accepted requests or arbitrary network failures.
  */
 export async function apiResponse(path, body) {
-  /** Send one API attempt with the current per-process mutation token. */
   const send = () =>
     fetch(
       `/api/${path}`,
@@ -69,8 +68,6 @@ export async function apiResponse(path, body) {
   if (body === undefined || response.status !== 403) return response;
   if (!tokenRefresh) {
     tokenRefresh = (async () => {
-      /** Fetch the new receiver token after an explicitly rejected mutation. */
-
       const stateResponse = await fetch("/api/state", {
         headers: model.accessKey
           ? { Authorization: "Bearer " + model.accessKey }

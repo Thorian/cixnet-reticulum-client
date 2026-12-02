@@ -126,7 +126,7 @@ For troubleshooting, **receiver.log** lives in the data folder, with rotation at
 3. Extract the complete new package; keep its supporting files together.
 4. Start the updated application and confirm the expected identities and history are present.
 
-An identity export backs up the key only. You can also copy the complete data folder while ciXnet is closed. Full-data restoration has not yet been tested, and there is no built-in backup tool. Both copies contain private information.
+An identity export backs up the key only. Use **Manage identity → Back up profile** to include LXMF conversations, attachments, bookmarks and preferences. Group history is not included in that archive. To preserve all local data, copy the complete data folder while ciXnet is closed. Keep these backups private.
 
 ### Windows, Android and Linux at a glance
 
@@ -524,6 +524,21 @@ Tap outside a popup to close it. Edited identity/settings forms offer **Save**, 
 Settings → **Add USB RNode** connects a serial RNode on Windows or Linux. Save the radio draft, then save Settings. The connection dialog shows its online state and reported frequency/spreading factor. Enable **Receive only** to listen without sending.
 
 The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. Bluetooth and Android USB integration are not included yet.
+
+### Automatic LoRa mode
+
+With a configured USB RNode connected, open **Settings → Saved stations and radio
+profiles → Automatic LoRa mode**. The client uses the entered position, or asks
+for a location fix if both fields are empty, then tries nearby compatible radio
+profiles without another settings save. Use **Use my location** after travelling.
+
+The status shows the station profile being tried and its frequency, bandwidth,
+spreading factor and coding rate. **Traffic heard** appears only after a validated
+announce arrives through that radio. Scanning listens for a minute per profile;
+after an unsuccessful scan it keeps the closest profile and retries in five
+minutes. Active links delay tuning. **Stop automatic mode** restores the original
+settings. The mode survives restarts. See [Radio station details](../STATIONS.md#automatic-lora-mode)
+for selection limits and recovery after a USB error.
 
 ### Finding public group rooms
 

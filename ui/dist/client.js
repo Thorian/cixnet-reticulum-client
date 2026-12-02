@@ -12331,58 +12331,7 @@
       }
     }
     const pane = $("groups-detail");
-    if (!pane.querySelector("#group-connect")) {
-      pane.innerHTML = `<div class="groups-panel"><h2 id="group-title">Groups</h2>
-      <details id="group-manage"><summary>Hub settings</summary><form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button><button type="button" id="group-forget" title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">Remove from saved hubs</button></form><button type="button" id="group-part">Leave room</button></details>
-      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button></form>
-      <section id="group-directory"><h3>Public rooms</h3><button type="button" id="group-refresh">Refresh rooms</button><div id="group-rooms"></div></section><div id="group-messages" role="log" aria-label="Room messages"></div>
-      <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
-      $("group-connect").onsubmit = (e) => {
-        e.preventDefault();
-        selectedHub = $("group-hub").value.trim();
-        perform("connect", {
-          hub: selectedHub,
-          name: model.network.announces.find((a) => a.address === selectedHub)?.display_name
-        });
-      };
-      $("group-refresh").onclick = () => perform("action", { hub: selectedHub, action: "list" });
-      $("group-forget").onclick = async () => {
-        if (await perform("action", { hub: selectedHub, action: "forget" })) {
-          selectedRoom = null;
-          signature = "";
-          await renderGroups();
-          showToast("Hub removed from saved hubs. History kept.");
-        }
-      };
-      $("group-disconnect").onclick = () => perform("action", { hub: selectedHub, action: "disconnect" });
-      $("group-join").onsubmit = (e) => {
-        e.preventDefault();
-        selectedRoom = $("group-room").value.trim().toLowerCase();
-        directoryVisible = false;
-        perform("action", {
-          hub: selectedHub,
-          room: selectedRoom,
-          action: "join"
-        });
-      };
-      $("group-part").onclick = () => perform("action", {
-        hub: selectedHub,
-        room: selectedRoom,
-        action: "part"
-      });
-      $("group-send").onsubmit = async (e) => {
-        e.preventDefault();
-        if (busy) return;
-        const input = $("group-text"), text = input.value;
-        const sent = await perform("action", {
-          hub: selectedHub,
-          room: selectedRoom,
-          action: "send",
-          text
-        });
-        if (sent && input.value === text) input.value = "";
-      };
-    }
+    ensureGroupPanel(pane);
     const hub = all.get(selectedHub);
     $("group-forget").hidden = !saved.has(selectedHub);
     $("group-forget").disabled = busy;
@@ -12447,6 +12396,91 @@
     const log = $("group-messages"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.innerHTML = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map(groupMessage).join("");
     if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  function ensureGroupPanel(pane) {
+    if (pane.querySelector("#group-connect")) return;
+    pane.innerHTML = `
+    <div class="groups-panel">
+      <h2 id="group-title">Groups</h2>
+      <details id="group-manage">
+        <summary>Hub settings</summary>
+        <form id="group-connect" class="group-controls">
+          <input id="group-hub" aria-label="RRC hub address"
+                 placeholder="RRC hub address" required pattern="[0-9a-f]{32}">
+          <button>Connect</button>
+          <button type="button" id="group-disconnect">Disconnect</button>
+          <button type="button" id="group-forget"
+                  title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">
+            Remove from saved hubs
+          </button>
+        </form>
+        <button type="button" id="group-part">Leave room</button>
+      </details>
+      <p id="group-status" role="status"></p>
+      <form id="group-join" class="group-controls">
+        <input id="group-room" aria-label="Room name" placeholder="Room name" required>
+        <button>Join room</button>
+      </form>
+      <section id="group-directory">
+        <h3>Public rooms</h3>
+        <button type="button" id="group-refresh">Refresh rooms</button>
+        <div id="group-rooms"></div>
+      </section>
+      <div id="group-messages" role="log" aria-label="Room messages"></div>
+      <form id="group-send" class="group-controls">
+        <input id="group-text" aria-label="Group message" placeholder="Message" required>
+        <button>Send</button>
+      </form>
+    </div>`;
+    $("group-connect").onsubmit = (e) => {
+      e.preventDefault();
+      selectedHub = $("group-hub").value.trim();
+      perform("connect", {
+        hub: selectedHub,
+        name: model.network.announces.find((a) => a.address === selectedHub)?.display_name
+      });
+    };
+    $("group-refresh").onclick = () => perform("action", { hub: selectedHub, action: "list" });
+    $("group-forget").onclick = async () => {
+      if (await perform("action", { hub: selectedHub, action: "forget" })) {
+        selectedRoom = null;
+        signature = "";
+        await renderGroups();
+        showToast("Hub removed from saved hubs. History kept.");
+      }
+    };
+    $("group-disconnect").onclick = () => perform("action", { hub: selectedHub, action: "disconnect" });
+    $("group-join").onsubmit = (e) => {
+      e.preventDefault();
+      selectedRoom = $("group-room").value.trim().toLowerCase();
+      directoryVisible = false;
+      perform("action", {
+        hub: selectedHub,
+        room: selectedRoom,
+        action: "join"
+      });
+    };
+    $("group-part").onclick = () => perform("action", {
+      hub: selectedHub,
+      room: selectedRoom,
+      action: "part"
+    });
+    $("group-send").onsubmit = async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const input = $("group-text"), text = input.value;
+      const owner = model.active.id;
+      const hub = selectedHub;
+      const room = selectedRoom;
+      const sent = await perform("action", {
+        hub: selectedHub,
+        room: selectedRoom,
+        action: "send",
+        text
+      });
+      if (sent && model.active?.id === owner && selectedHub === hub && selectedRoom === room && input.isConnected && input.value === text)
+        input.value = "";
+    };
   }
   function confirmRoomFetch(count) {
     return new Promise((resolve) => {
@@ -14409,6 +14443,32 @@
     return match ? match[1].toLowerCase() : null;
   }
 
+  // ui/nomadnet-links.js
+  function nomadnetLink(value) {
+    if (typeof value !== "string" || !/^nomadnet:\/\//i.test(value)) return null;
+    if (value.length > 2048) throw new Error("NomadNet link is too long");
+    const parsed = new URL(value);
+    if (!/^[a-f0-9]{32}$/i.test(parsed.hostname) || parsed.username || parsed.password || parsed.port)
+      throw new Error("Invalid NomadNet destination");
+    const path = decodeURIComponent(
+      parsed.pathname === "/" || !parsed.pathname ? "/page/index.mu" : parsed.pathname
+    );
+    if (/[\x00-\x20\\:?`]/.test(path) || !(/^\/page\/.+\.mu$/.test(path) || /^\/(file|media)\//.test(path)))
+      throw new Error("Invalid NomadNet page path");
+    const data = {};
+    const entries = [...parsed.searchParams];
+    if (entries.length > 8) throw new Error("Too many NomadNet link variables");
+    for (const [name, text] of entries) {
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(name) || text.length > 512 || /[\x00-\x1f\x7f]/.test(text) || Object.prototype.hasOwnProperty.call(data, "var_" + name))
+        throw new Error("Invalid NomadNet link variable");
+      data["var_" + name] = text;
+    }
+    return {
+      url: parsed.hostname.toLowerCase() + ":" + path + parsed.hash,
+      data: entries.length ? data : null
+    };
+  }
+
   // ui/browse-filters.js
   var browseKinds = [
     { kind: "lxmf", label: "Stations", icon: "account" },
@@ -15506,6 +15566,18 @@
   }
   async function openBrowserURL(url, data = null, replace = false, sourceView = false) {
     if (model.tab !== "browse" || !$("browser-document")) return;
+    try {
+      const native = nomadnetLink(url);
+      if (native) {
+        if (native.data && data)
+          throw new Error("Conflicting NomadNet link variables");
+        url = native.url;
+        data = native.data || data;
+      }
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
     const recipient = lxmfAddress(url);
     if (recipient) {
       onMessage(recipient);
@@ -15779,7 +15851,8 @@
       if (typeof data.href !== "string" || data.href.length > 2048) return;
       const recipient = lxmfAddress(data.href);
       if (recipient) onMessage(recipient);
-      else if (data.href.startsWith("nomadpl://")) openBrowserURL(data.href);
+      else if (/^(nomadpl|nomadnet):\/\//i.test(data.href))
+        openBrowserURL(data.href);
       return;
     }
     if (data.type !== "cixnet-navigation" || typeof data.href !== "string" || data.href.length > 8192 || typeof data.id !== "string" || data.id.length > 100)
@@ -15838,6 +15911,26 @@
     renderBrowseNodes();
   }
 
+  // ui/automatic-lora.js
+  function automaticLoRaText(state) {
+    if (!state?.enabled) return state?.error || "Automatic LoRa is off";
+    if (state.error) return state.error;
+    const station = state.candidate;
+    if (!station) return "Preparing nearby radio profiles\u2026";
+    const profile = `${station.frequency / 1e6} MHz \xB7 ${station.bandwidth / 1e3} kHz \xB7 SF${station.sf} \xB7 4/${station.cr}`;
+    if (state.heard)
+      return `${state.online ? "Traffic heard" : "Radio offline; last heard"}: ${state.heard.name} \xB7 ${profile} \xB7 ${new Date(state.heard.received * 1e3).toLocaleTimeString()}`;
+    if (state.phase === "waiting")
+      return `Using suggested profile: ${station.name} \xB7 ${profile}. No traffic confirmed; retrying nearby profiles later.`;
+    return `Trying ${state.attempt}/${state.total}: ${station.name} \xB7 ${profile}. Listening for Reticulum traffic\u2026`;
+  }
+  function renderAutomaticLoRa(state) {
+    const status = document.getElementById("lora-automatic-status");
+    if (status) status.textContent = automaticLoRaText(state);
+    const stop = document.getElementById("lora-automatic-stop");
+    if (stop) stop.hidden = !state?.enabled;
+  }
+
   // ui/announce-time.js
   function announceTime(received, now = Date.now() / 1e3) {
     const seconds = Math.max(0, Math.floor(now - received));
@@ -15892,6 +15985,7 @@
   async function refreshNetwork() {
     model.network = await api("network");
     renderNetworkStatus();
+    renderAutomaticLoRa(model.network.autoLora);
   }
   function renderNetworkStatus() {
     const network = model.network;
@@ -15905,6 +15999,7 @@
     <div class="status-row"><span>Local peer discovery</span><strong>${network.localEnabled ? `${localPeers} peers found` : "Disabled"}</strong></div>
     <div class="status-row"><span>Relay discovery</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Awaiting announce"}</strong></div>
     ${connectionInterfaces(network.interfaces)}
+    ${network.autoLora?.enabled ? `<p role="status">${escapeHTML(automaticLoRaText(network.autoLora))}</p>` : ""}
     <div class="status-row"><span>Received / sent</span><strong>${network.rx || 0} / ${network.tx || 0} bytes</strong></div>
     <div class="status-row"><span>Fallback gateway</span><strong>${network.gateway ? escapeHTML(network.gateway.host + ":" + network.gateway.port + " \xB7 " + network.gateway.phase.replaceAll("_", " ")) : "Disabled"}</strong></div>
     ${network.error ? `<p class="error">${escapeHTML(network.error)}</p>` : ""}
@@ -16325,6 +16420,8 @@
     const dialog2 = document.createElement("dialog");
     dialog2.id = "stations-dialog";
     dialog2.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
+    <div class="station-position"><button type="button" id="lora-automatic">Automatic LoRa mode</button><button type="button" id="lora-automatic-stop" hidden>Stop automatic mode</button></div>
+    <p id="lora-automatic-status" role="status"></p>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
     <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
@@ -16339,7 +16436,7 @@
     <button type="button" id="stations-cancel" hidden>Cancel update</button>
     <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
     <p id="stations-transfer-status" role="status"></p>
-    <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
+    <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. Automatic LoRa uses the saved list; refresh it when travelling.</p>
     </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
     document.body.append(dialog2);
     dialog2.querySelector("button").onclick = () => dialog2.close();
@@ -16369,7 +16466,7 @@
           const located = s.latitude != null && s.longitude != null && Number.isFinite(lat2) && Number.isFinite(lon2) && Math.abs(lat2) <= 90 && Math.abs(lon2) <= 180;
           const maps = located ? `https://www.google.com/maps/search/?api=1&query=${lat2},${lon2}` : "";
           const nav = located ? `geo:${lat2},${lon2}?q=${lat2},${lon2}(${encodeURIComponent(s.name)})` : "";
-          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
+          return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "\u2014" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1e3}</td><td>SF${s.sf} \xB7 4/${s.cr}</td><td>${s.last_seen ? escapeHTML(new Date(s.last_seen * 1e3).toLocaleDateString()) : "Not heard"}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "\u2014"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
         }).join("")}</tbody></table></div>` : "No stations saved yet.";
         $("stations-results").querySelectorAll("[data-radio-profile]").forEach((button) => {
           button.onclick = () => onProfile?.(result.stations[Number(button.dataset.radioProfile)]);
@@ -16388,6 +16485,42 @@
     $("stations-open").onclick = () => {
       showDialog("stations-dialog");
       render();
+      renderAutomaticLoRa(model.network.autoLora);
+    };
+    $("lora-automatic").onclick = async () => {
+      const button = $("lora-automatic");
+      button.disabled = true;
+      $("lora-automatic-status").textContent = "Getting location\u2026";
+      try {
+        const lat = $("stations-lat").value.trim();
+        const lon = $("stations-lon").value.trim();
+        let position;
+        if (lat && lon)
+          position = { latitude: Number(lat), longitude: Number(lon) };
+        else {
+          locationRequest = stationLocation(navigator.geolocation);
+          position = await locationRequest.promise;
+          if (!dialog2.open) return;
+          $("stations-lat").value = position.latitude;
+          $("stations-lon").value = position.longitude;
+        }
+        model.network.autoLora = await api("radio/automatic/start", position);
+        renderAutomaticLoRa(model.network.autoLora);
+        await render();
+      } catch (error) {
+        $("lora-automatic-status").textContent = error.message;
+      } finally {
+        locationRequest = null;
+        button.disabled = false;
+      }
+    };
+    $("lora-automatic-stop").onclick = async () => {
+      try {
+        model.network.autoLora = await api("radio/automatic/stop", {});
+        renderAutomaticLoRa(model.network.autoLora);
+      } catch (error) {
+        $("lora-automatic-status").textContent = error.message;
+      }
     };
     $("stations-sort").onclick = render;
     $("stations-locate").onclick = async () => {

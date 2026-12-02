@@ -171,7 +171,7 @@
     const raw = link?.getAttribute("href")?.trim() || "";
     const messaging =
       /^lxmf(?:\.delivery)?@[0-9a-f]{32}$/i.test(raw) || /^lxmf:/i.test(raw);
-    if (link && (link.href.startsWith("nomadpl://") || messaging)) {
+    if (link && (/^(nomadpl|nomadnet):\/\//i.test(raw) || messaging)) {
       event.preventDefault();
       parent.postMessage(
         { type: "cixnet-open", channel, href: messaging ? raw : link.href },
@@ -219,9 +219,38 @@
     beginNavigation(event, next.href);
   });
   document.addEventListener("submit", (event) => {
+    /** Route cross-destination GET forms, such as portal search, through the client. */
     const form = event.target;
     const target = event.submitter?.formTarget || form.target;
     if (target && target !== "_self") return;
+    const action =
+      event.submitter?.getAttribute?.("formaction") ||
+      form.getAttribute?.("action") ||
+      "";
+    const method = event.submitter?.formMethod || form.method || "get";
+    if (
+      !event.defaultPrevented &&
+      /^nomadpl:\/\//i.test(action) &&
+      method.toLowerCase() === "get"
+    ) {
+      const next = new URL(action);
+      const fields = new FormData(form);
+      const submitter = event.submitter;
+      if (submitter?.name && !submitter.disabled)
+        fields.append(submitter.name, submitter.value);
+      // Only text values belong in a GET URL. Bound the navigation as for links.
+      for (const [name, value] of fields) {
+        if (typeof value !== "string") return;
+        next.searchParams.append(name, value);
+      }
+      event.preventDefault();
+      if (next.href.length <= 2048)
+        parent.postMessage(
+          { type: "cixnet-open", channel, href: next.href },
+          parentOrigin,
+        );
+      return;
+    }
     beginNavigation(event, form);
   });
   addEventListener("pageshow", () => {

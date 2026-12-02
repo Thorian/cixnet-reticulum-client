@@ -1,5 +1,5 @@
-import { groupMessage, latestNotices } from "./group-message.js";
 /** Live RRC rooms use a hub link, independently of the LXMF inbox. */
+import { groupMessage, latestNotices } from "./group-message.js";
 import { $, api, model, escapeHTML, showToast } from "./core.js";
 import {
   publicRooms,
@@ -212,64 +212,7 @@ export async function renderGroups() {
     }
   }
   const pane = $("groups-detail");
-  if (!pane.querySelector("#group-connect")) {
-    pane.innerHTML = `<div class="groups-panel"><h2 id="group-title">Groups</h2>
-      <details id="group-manage"><summary>Hub settings</summary><form id="group-connect" class="group-controls"><input id="group-hub" aria-label="RRC hub address" placeholder="RRC hub address" required pattern="[0-9a-f]{32}"><button>Connect</button><button type="button" id="group-disconnect">Disconnect</button><button type="button" id="group-forget" title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">Remove from saved hubs</button></form><button type="button" id="group-part">Leave room</button></details>
-      <p id="group-status" role="status"></p><form id="group-join" class="group-controls"><input id="group-room" aria-label="Room name" placeholder="Room name" required><button>Join room</button></form>
-      <section id="group-directory"><h3>Public rooms</h3><button type="button" id="group-refresh">Refresh rooms</button><div id="group-rooms"></div></section><div id="group-messages" role="log" aria-label="Room messages"></div>
-      <form id="group-send" class="group-controls"><input id="group-text" aria-label="Group message" placeholder="Message" required><button>Send</button></form></div>`;
-    $("group-connect").onsubmit = (e) => {
-      e.preventDefault();
-      selectedHub = $("group-hub").value.trim();
-      perform("connect", {
-        hub: selectedHub,
-        name: model.network.announces.find((a) => a.address === selectedHub)
-          ?.display_name,
-      });
-    };
-    $("group-refresh").onclick = () =>
-      perform("action", { hub: selectedHub, action: "list" });
-    $("group-forget").onclick = async () => {
-      if (await perform("action", { hub: selectedHub, action: "forget" })) {
-        selectedRoom = null;
-        signature = "";
-        await renderGroups();
-        showToast("Hub removed from saved hubs. History kept.");
-      }
-    };
-    $("group-disconnect").onclick = () =>
-      perform("action", { hub: selectedHub, action: "disconnect" });
-    $("group-join").onsubmit = (e) => {
-      e.preventDefault();
-      selectedRoom = $("group-room").value.trim().toLowerCase();
-      directoryVisible = false;
-      perform("action", {
-        hub: selectedHub,
-        room: selectedRoom,
-        action: "join",
-      });
-    };
-    $("group-part").onclick = () =>
-      perform("action", {
-        hub: selectedHub,
-        room: selectedRoom,
-        action: "part",
-      });
-    $("group-send").onsubmit = async (e) => {
-      e.preventDefault();
-      if (busy) return;
-      const input = $("group-text"),
-        text = input.value;
-      const sent = await perform("action", {
-        hub: selectedHub,
-        room: selectedRoom,
-        action: "send",
-        text,
-      });
-      // Keep the draft on failure; the hub echo provides delivery confirmation.
-      if (sent && input.value === text) input.value = "";
-    };
-  }
+  ensureGroupPanel(pane);
   const hub = all.get(selectedHub);
   $("group-forget").hidden = !saved.has(selectedHub);
   $("group-forget").disabled = busy;
@@ -358,6 +301,107 @@ export async function renderGroups() {
     .map(groupMessage)
     .join("");
   if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+/** Create persistent controls once so polling does not replace a draft. */
+function ensureGroupPanel(pane) {
+  if (pane.querySelector("#group-connect")) return;
+
+  pane.innerHTML = `
+    <div class="groups-panel">
+      <h2 id="group-title">Groups</h2>
+      <details id="group-manage">
+        <summary>Hub settings</summary>
+        <form id="group-connect" class="group-controls">
+          <input id="group-hub" aria-label="RRC hub address"
+                 placeholder="RRC hub address" required pattern="[0-9a-f]{32}">
+          <button>Connect</button>
+          <button type="button" id="group-disconnect">Disconnect</button>
+          <button type="button" id="group-forget"
+                  title="Stop reconnecting and remove from saved hubs. Keep cached rooms and history.">
+            Remove from saved hubs
+          </button>
+        </form>
+        <button type="button" id="group-part">Leave room</button>
+      </details>
+      <p id="group-status" role="status"></p>
+      <form id="group-join" class="group-controls">
+        <input id="group-room" aria-label="Room name" placeholder="Room name" required>
+        <button>Join room</button>
+      </form>
+      <section id="group-directory">
+        <h3>Public rooms</h3>
+        <button type="button" id="group-refresh">Refresh rooms</button>
+        <div id="group-rooms"></div>
+      </section>
+      <div id="group-messages" role="log" aria-label="Room messages"></div>
+      <form id="group-send" class="group-controls">
+        <input id="group-text" aria-label="Group message" placeholder="Message" required>
+        <button>Send</button>
+      </form>
+    </div>`;
+  $("group-connect").onsubmit = (e) => {
+    e.preventDefault();
+    selectedHub = $("group-hub").value.trim();
+    perform("connect", {
+      hub: selectedHub,
+      name: model.network.announces.find((a) => a.address === selectedHub)
+        ?.display_name,
+    });
+  };
+  $("group-refresh").onclick = () =>
+    perform("action", { hub: selectedHub, action: "list" });
+  $("group-forget").onclick = async () => {
+    if (await perform("action", { hub: selectedHub, action: "forget" })) {
+      selectedRoom = null;
+      signature = "";
+      await renderGroups();
+      showToast("Hub removed from saved hubs. History kept.");
+    }
+  };
+  $("group-disconnect").onclick = () =>
+    perform("action", { hub: selectedHub, action: "disconnect" });
+  $("group-join").onsubmit = (e) => {
+    e.preventDefault();
+    selectedRoom = $("group-room").value.trim().toLowerCase();
+    directoryVisible = false;
+    perform("action", {
+      hub: selectedHub,
+      room: selectedRoom,
+      action: "join",
+    });
+  };
+  $("group-part").onclick = () =>
+    perform("action", {
+      hub: selectedHub,
+      room: selectedRoom,
+      action: "part",
+    });
+  $("group-send").onsubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const input = $("group-text"),
+      text = input.value;
+    const owner = model.active.id;
+    const hub = selectedHub;
+    const room = selectedRoom;
+    const sent = await perform("action", {
+      hub: selectedHub,
+      room: selectedRoom,
+      action: "send",
+      text,
+    });
+    // Keep the draft on failure; the hub echo provides delivery confirmation.
+    if (
+      sent &&
+      model.active?.id === owner &&
+      selectedHub === hub &&
+      selectedRoom === room &&
+      input.isConnected &&
+      input.value === text
+    )
+      input.value = "";
+  };
 }
 
 /** Use an app dialog so the warning works consistently in the Android WebView. */

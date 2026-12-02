@@ -72,7 +72,7 @@ Current state: the existing ciXnet website publishes the station file and its na
 - Test locked-screen Android reception overnight, reconnects and battery use on real devices.
 - Add Android biometric unlocking and test reboot reception behaviour before enabling it.
 - Package and test Linux; continue testing Windows and Android upgrades with saved identities/history.
-- Test USB/Bluetooth radio connections and station-profile selection before automatic tuning.
+- Automatic USB LoRa tuning is implemented; test reception with nearby peers and add Android USB/Bluetooth support.
 - Publish the compatibility matrix, migration instructions and known limits with each release.
 
 Later: optional group-chat integration, onion connectivity and further service integrations. LXST calls are part of the 1.0 scope.

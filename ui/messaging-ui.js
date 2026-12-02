@@ -384,8 +384,6 @@ export function openConversation(peer, context = null) {
 function renderSelectedFiles() {
   $("selected-files").replaceChildren();
   selectedFiles.forEach((item, index) => {
-    /** Create controls for one selected file without sending it yet. */
-
     const row = document.createElement("div");
     row.className = "selected-file";
     const label = document.createElement("span");
@@ -394,7 +392,6 @@ function renderSelectedFiles() {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
-    /** Remove this attachment draft and refresh the remaining selection. */
     remove.onclick = () => {
       selectedFiles.splice(index, 1);
       renderSelectedFiles();
@@ -506,8 +503,6 @@ export async function sendMessage(event) {
     sendButton.classList.remove("is-busy");
     sendButton.removeAttribute("aria-busy");
     controls.forEach((control) => {
-      /** Re-enable the original composer after its send request finishes. */
-
       control.disabled = false;
     });
   }

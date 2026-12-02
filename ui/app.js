@@ -241,12 +241,8 @@ async function start() {
     if (close) close.closest("dialog").close();
   });
   document.querySelectorAll("[data-tab]").forEach((button) => {
-    /** Bind each navigation button to its own tab. */
-
-    /** Open the tab associated with this navigation button. */
     button.onclick = () => showTab(button.dataset.tab);
   });
-  /** Open the connection settings dialog. */
   $("connection-open").onclick = () => showDialog("connection-dialog");
   /** Refresh only the list belonging to the currently selected tab. */
   $("search").oninput = () => {

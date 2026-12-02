@@ -1,3 +1,4 @@
+import { automaticLoRaText, renderAutomaticLoRa } from "./automatic-lora.js";
 import { freshness, applyFreshness } from "./announce-freshness.js";
 /** Live Reticulum status and announce views. This module does not start timers. */
 import { $, model, api, escapeHTML, showToast } from "./core.js";
@@ -19,6 +20,7 @@ export function initAnnounces(callbacks) {
 export async function refreshNetwork() {
   model.network = await api("network");
   renderNetworkStatus();
+  renderAutomaticLoRa(model.network.autoLora);
 }
 
 /** Describe local and TCP connectivity using actual peer counts. */
@@ -39,6 +41,7 @@ export function renderNetworkStatus() {
     <div class="status-row"><span>Local peer discovery</span><strong>${network.localEnabled ? `${localPeers} peers found` : "Disabled"}</strong></div>
     <div class="status-row"><span>Relay discovery</span><strong>${network.gateway?.serverAvailable ? "Reachable " + escapeHTML(network.gateway.server.kind) : "Awaiting announce"}</strong></div>
     ${connectionInterfaces(network.interfaces)}
+    ${network.autoLora?.enabled ? `<p role="status">${escapeHTML(automaticLoRaText(network.autoLora))}</p>` : ""}
     <div class="status-row"><span>Received / sent</span><strong>${network.rx || 0} / ${network.tx || 0} bytes</strong></div>
     <div class="status-row"><span>Fallback gateway</span><strong>${network.gateway ? escapeHTML(network.gateway.host + ":" + network.gateway.port + " · " + network.gateway.phase.replaceAll("_", " ")) : "Disabled"}</strong></div>
     ${network.error ? `<p class="error">${escapeHTML(network.error)}</p>` : ""}

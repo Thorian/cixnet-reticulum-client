@@ -55,7 +55,6 @@ function renderInterfaces() {
     toggle.type = "checkbox";
     toggle.checked = enabled;
     toggle.setAttribute("aria-label", `Enable ${item.name}`);
-    /** Change this draft's enabled state without applying network settings yet. */
     toggle.onchange = () => {
       item.enabled = toggle.checked;
       renderInterfaces();
@@ -63,7 +62,6 @@ function renderInterfaces() {
     const edit = document.createElement("button");
     edit.type = "button";
     edit.textContent = "Edit";
-    /** Load this interface draft into the edit fields. */
     edit.onclick = () => {
       if (radio) {
         openRNode(item, index);
@@ -87,7 +85,6 @@ function renderInterfaces() {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
-    /** Remove the selected draft and reset the interface editor. */
     remove.onclick = () => {
       interfaceDrafts.splice(index, 1);
       editingIndex = null;

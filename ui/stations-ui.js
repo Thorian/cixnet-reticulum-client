@@ -1,12 +1,15 @@
 /** Saved public radio advertisements; positions are used locally, never announced. */
 import { $, api, model, escapeHTML, showDialog } from "./core.js";
 import { stationTransfer } from "./station-transfer.js";
+import { renderAutomaticLoRa } from "./automatic-lora.js";
 import { stationLocation } from "./station-location.js";
 
 export function initStations({ onProfile } = {}) {
   const dialog = document.createElement("dialog");
   dialog.id = "stations-dialog";
   dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">×</button></div>
+    <div class="station-position"><button type="button" id="lora-automatic">Automatic LoRa mode</button><button type="button" id="lora-automatic-stop" hidden>Stop automatic mode</button></div>
+    <p id="lora-automatic-status" role="status"></p>
     <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
     <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
@@ -21,7 +24,7 @@ export function initStations({ onProfile } = {}) {
     <button type="button" id="stations-cancel" hidden>Cancel update</button>
     <progress id="stations-progress" max="1" hidden aria-label="Station directory download"></progress>
     <p id="stations-transfer-status" role="status"></p>
-    <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. No automatic refresh or tuning.</p>
+    <p class="muted">Updates use bandwidth. Reticulum files may be up to 4 MiB; allow time on slow links. Automatic LoRa uses the saved list; refresh it when travelling.</p>
     </details><p id="stations-status" role="status"></p><div id="stations-results"></div>`;
   document.body.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
@@ -69,7 +72,7 @@ export function initStations({ onProfile } = {}) {
               const nav = located
                 ? `geo:${lat},${lon}?q=${lat},${lon}(${encodeURIComponent(s.name)})`
                 : "";
-              return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "—" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1000}</td><td>SF${s.sf} · 4/${s.cr}</td><td>${escapeHTML(new Date(s.last_seen * 1000).toLocaleDateString())}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "—"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
+              return `<tr><td><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.sources.join(" + "))}</small></td><td>${s.distance_km == null ? "—" : escapeHTML(s.distance_km) + " km"}</td><td>${s.frequency / 1e6} / ${s.bandwidth / 1000}</td><td>SF${s.sf} · 4/${s.cr}</td><td>${s.last_seen ? escapeHTML(new Date(s.last_seen * 1000).toLocaleDateString()) : "Not heard"}</td><td>${located ? `<a href="${maps}" target="_blank" rel="noopener noreferrer">Map</a> <a href="${nav}" target="_blank" rel="noopener noreferrer">Navigate</a>` : "—"}</td><td><button type="button" data-radio-profile="${index}">Use</button></td></tr>`;
             })
             .join("")}</tbody></table></div>`
         : "No stations saved yet.";
@@ -93,6 +96,42 @@ export function initStations({ onProfile } = {}) {
   $("stations-open").onclick = () => {
     showDialog("stations-dialog");
     render();
+    renderAutomaticLoRa(model.network.autoLora);
+  };
+  $("lora-automatic").onclick = async () => {
+    const button = $("lora-automatic");
+    button.disabled = true;
+    $("lora-automatic-status").textContent = "Getting location…";
+    try {
+      const lat = $("stations-lat").value.trim();
+      const lon = $("stations-lon").value.trim();
+      let position;
+      if (lat && lon)
+        position = { latitude: Number(lat), longitude: Number(lon) };
+      else {
+        locationRequest = stationLocation(navigator.geolocation);
+        position = await locationRequest.promise;
+        if (!dialog.open) return;
+        $("stations-lat").value = position.latitude;
+        $("stations-lon").value = position.longitude;
+      }
+      model.network.autoLora = await api("radio/automatic/start", position);
+      renderAutomaticLoRa(model.network.autoLora);
+      await render();
+    } catch (error) {
+      $("lora-automatic-status").textContent = error.message;
+    } finally {
+      locationRequest = null;
+      button.disabled = false;
+    }
+  };
+  $("lora-automatic-stop").onclick = async () => {
+    try {
+      model.network.autoLora = await api("radio/automatic/stop", {});
+      renderAutomaticLoRa(model.network.autoLora);
+    } catch (error) {
+      $("lora-automatic-status").textContent = error.message;
+    }
   };
   $("stations-sort").onclick = render;
   $("stations-locate").onclick = async () => {

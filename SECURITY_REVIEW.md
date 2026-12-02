@@ -2,6 +2,17 @@
 
 Reviewed first-party Python, frontend JavaScript, Android receiver/WebView integration, native build inputs, and repository contents. Vendor code and generated bundles were checked at their integration boundaries.
 
+## 1 December follow-up
+
+Reviewed the current updater, group UI/status handling, archive validation, local API checks and pairing permissions. Python lint and formatting and the frontend formatting checks pass across first-party sources.
+
+- Moved update-state writes inside the existing error-handling path. A failed disk write now leaves a recoverable error instead of a permanent checking state.
+- Bound group-send completion to the original identity, hub, room and input. An offline browser fixture confirmed that switching rooms preserves the draft after a delayed acknowledgement.
+- Separated persistent group control setup from status rendering, expanded the HTML template and removed comments that merely repeated individual DOM operations.
+- Corrected outdated Windows backup instructions. Profile archives include LXMF history; group history remains outside those archives.
+
+SQL values in the reviewed paths are parameterized; the interpolated archive table names come from fixed internal tuples. Local API origin/token checks and pairing owner permissions remain in place. No new injection issue was identified in those paths.
+
 ## Fixed
 
 - A completed send could erase a new draft after leaving and reopening the same conversation. Send completion now checks the original composer as well as identity and recipient.

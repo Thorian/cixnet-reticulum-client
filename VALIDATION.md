@@ -1,5 +1,27 @@
 # Validation — 1 December 2026
 
+## Drum Head station directory — 2 December 2026
+
+- Refreshed upstream candidates and merged the planned Drum Head profile: 149 total entries, 32,695 bytes, SHA256 `038022614a6411cb482d3461cd7e2e8f2ebda43521db20f453898ba2dce27a40`.
+- Gateway HTTPS, native NomadNet and NomadPL downloads matched the published file byte-for-byte. The local client imported all 149 entries.
+- Five station tests and nine related frontend tests passed, including local-overlay deduplication and validation. The planned profile has zero sighting timestamps; no reception is claimed.
+
+## Automatic LoRa — 2 December 2026
+
+- All 155 backend tests and 71 frontend tests passed. Python lint and formatting, and formatting of the changed frontend modules, passed.
+
+- A CP210x USB RNode on COM3 confirmed both 915 MHz / 500 kHz / SF10 / CR 4/5 and 914.875 MHz / 125 kHz / SF8 / CR 4/5. Tests used public station coordinates as fixtures, not the user's GPS position. The original disabled, receive-only configuration was restored afterward.
+- Eight controller tests cover profile selection, band filtering, restoration, repeated starts, busy links, stale/TCP announce rejection, tuning failures and restart persistence. Two frontend tests distinguish suggested profiles, validated reception and an offline radio.
+- The five process integration tests passed outside the restricted execution environment after an initial NomadNet fixture timeout. No over-the-air reception from a second radio has been verified.
+
+## Unreleased cleanup
+
+- A follow-up check covered locked download cleanup. All 10 updater tests passed, including the simulated cleanup failure.
+
+- All 146 backend tests and 66 frontend tests passed. Python lint, Python formatting and frontend formatting checks passed.
+- An isolated browser check confirmed that a normal group send clears its draft and that a delayed send does not clear a draft after changing rooms. No public hubs were contacted.
+- The updater regression test simulates a failed state-file write and confirms that a later check can succeed.
+
 ## 0.1.10
 
 - All 145 backend tests and 66 frontend tests passed. Python lint passed. The packaged Windows receiver started with a fresh profile and reported version 0.1.10.

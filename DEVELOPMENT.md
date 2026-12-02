@@ -13,6 +13,7 @@ The client shares its Python receiver and web interface across the browser previ
 | `nomad_browser.py` | Bounded native requests, link lifecycle, isolated bookmarks/downloads |
 | `ui/browser-ui.js` | Browser navigation, request polling, node discovery and forms |
 | `ui/micron.js` | Micron parsing and safe DOM rendering |
+| `auto_lora.py` | Nearby USB radio profiles, main-thread tuning, reception checks and restoration |
 | `network.py` | Reticulum lifecycle, interface statistics, bounded announces |
 | `messaging.py` | LXMF routers, callbacks, per-identity SQLite history |
 | `appearance.py` | Validate and encode the LXMF icon-name/RGB wire format |
