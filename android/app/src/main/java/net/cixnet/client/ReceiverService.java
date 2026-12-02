@@ -87,9 +87,7 @@ public final class ReceiverService extends Service {
       try {
         Files.write(
             new File(getFilesDir(), "receiver-error.txt").toPath(),
-            ("Receiver could not start.\n\n"
-                    + error.toString())
-                .getBytes(StandardCharsets.UTF_8));
+            ("Receiver could not start.\n\n" + error.toString()).getBytes(StandardCharsets.UTF_8));
       } catch (IOException ignored) {
         /* The notification still reports failure. */
       }
@@ -104,7 +102,13 @@ public final class ReceiverService extends Service {
     File temporary = new File(getFilesDir(), "receiver-ready.tmp");
     Files.write(
         temporary.toPath(),
-        ("{\"port\":" + port + ",\"accessKey\":\"" + accessKey + "\"}")
+        ("{\"port\":"
+                + port
+                + ",\"accessKey\":\""
+                + accessKey
+                + "\",\"versionCode\":"
+                + BuildConfig.VERSION_CODE
+                + "}")
             .getBytes(StandardCharsets.UTF_8));
     Files.move(
         temporary.toPath(),

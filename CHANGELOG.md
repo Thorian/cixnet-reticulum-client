@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12 — 2 December 2026
+
+- Wait for the current Android receiver and its authenticated HTTP API before opening the interface after an update.
+- Return to the waiting screen and retry if the local server becomes unavailable while the interface opens.
+
 ## 0.1.11 — 2 December 2026
 
 - Fix NomadNet deep links and cross-node NomadPL search forms.

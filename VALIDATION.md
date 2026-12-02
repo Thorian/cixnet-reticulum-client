@@ -179,3 +179,10 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - All 60 frontend tests pass.
 - An independent rrcd hub returned its directory over a temporary session without a saved hub or room membership; the normal join/message/part exchange still passed afterward.
 - The running client displayed cached rooms after restart before hub reconnection. The fetch warning, progress and cancellation were checked in the browser.
+
+
+## 0.1.12 — Android startup
+
+- The readiness probe was tested against a real loopback server: bound but not serving, authenticated success, a stale key, redirects and a stopped listener.
+- Ready files include the Android version code, so a previous installation's file cannot open the new interface prematurely. API probes run off the UI thread and retry with a bounded timeout.
+- A main-frame connection failure returns to the waiting screen; image and remote-frame errors do not restart the client.
