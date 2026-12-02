@@ -21,6 +21,7 @@ const LINK_NAMES = {
 /** Render editable network drafts alongside their currently applied interface state. */
 function renderInterfaces() {
   $("interface-list").replaceChildren();
+  $("radio-interface-list").replaceChildren();
   interfaceDrafts.forEach((item, index) => {
     /** Build controls and status text for one editable interface draft. */
 
@@ -67,6 +68,7 @@ function renderInterfaces() {
         openRNode(item, index);
         return;
       }
+      $("interface-type").closest("details").open = true;
       editingIndex = index;
       $("interface-type").value = item.type;
       $("interface-options").value = JSON.stringify(
@@ -92,8 +94,14 @@ function renderInterfaces() {
       renderInterfaces();
     };
     row.append(remove);
-    $("interface-list").append(row);
+    $(radio ? "radio-interface-list" : "interface-list").append(row);
   });
+  if (!$("radio-interface-list").childElementCount) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No radio added yet. You can use ciXnet without one.";
+    $("radio-interface-list").append(empty);
+  }
 }
 
 /** Populate the settings dialog from the current saved configuration. */
@@ -195,6 +203,55 @@ async function saveSettings(event) {
 
 /** Bind network, relay, identity and announce controls in the settings dialog. */
 export function initSettings({ onManageIdentity }) {
+  const tabs = [...document.querySelectorAll("[data-settings-tab]")];
+  const sectionScroll = new Map();
+  function selectTab(tab, focus = false) {
+    const content = $("settings-form").querySelector(".settings-content");
+    const previous = tabs.find(
+      (item) => item.getAttribute("aria-selected") === "true",
+    );
+    if (previous) sectionScroll.set(previous.id, content.scrollTop);
+    for (const item of tabs) {
+      const selected = item === tab;
+      item.setAttribute("aria-selected", String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      $(item.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (focus) tab.focus();
+    content.scrollTop = sectionScroll.get(tab.id) || 0;
+  }
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => selectTab(tab);
+    tab.onkeydown = (event) => {
+      let next;
+      if (event.key === "ArrowDown") next = (index + 1) % tabs.length;
+      if (event.key === "ArrowUp")
+        next = (index + tabs.length - 1) % tabs.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = tabs.length - 1;
+      if (next !== undefined) {
+        event.preventDefault();
+        selectTab(tabs[next], true);
+      }
+    };
+  });
+  // Reveal a field before the browser focuses a validation error in another tab.
+  $("settings-form").addEventListener(
+    "invalid",
+    (event) => {
+      const panel = event.target.closest('[role="tabpanel"]');
+      if (panel) selectTab($(panel.getAttribute("aria-labelledby")));
+      for (
+        let parent = event.target.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (parent.tagName === "DETAILS") parent.open = true;
+      }
+    },
+    true,
+  );
+
   openRNode = initRNode({
     onSave: (item, index) => {
       if (index === null) interfaceDrafts.push(item);

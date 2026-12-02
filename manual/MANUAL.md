@@ -549,3 +549,13 @@ Completed room lists are stored on this device and survive restarts. Open **List
 Fetching identifies you to the contacted hubs but does not join rooms or add automatic connections. Existing hub links stay open; temporary fetch links close afterward. Cancellation keeps completed results. The cache holds the 256 most recently checked hubs per identity; private rooms are not listed.
 
 To stop using a hub, select it through **List channels**, open **Hub settings** and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.
+
+## Settings
+
+- **General:** appearance, identity management, phone pairing, graphics and updates.
+- **Connections:** local discovery, automatic gateway and saved network connections. Expand Advanced network settings for manual links, transport forwarding and Reticulum fields.
+- **LoRa:** USB and Bluetooth RNodes, nearby stations and automatic local radio settings.
+- **Messages:** delivery preferences and announce timing. Expand Manage relay mailboxes to add or change relay addresses.
+- **Privacy:** identity locking and device authentication.
+
+Choose a section in the left sidebar. The settings window stays the same size; only the right pane scrolls, and each section remembers its place. Switching sections keeps your edits. Save settings applies changes from every tab; closing asks before discarding unsaved changes. Appearance changes apply immediately.

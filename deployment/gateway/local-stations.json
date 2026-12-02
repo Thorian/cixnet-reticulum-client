@@ -1,8 +1,8 @@
 {
   "stations": [
     {
-      "identity": "2157d586435be3366bdb97aff04f958f",
-      "name": "ciXnet Drum Head (planned)",
+      "identity": "2d489ffa2690c58c8089d9be7e26141c",
+      "name": "ciXnet Drum Head",
       "latitude": 45.15,
       "longitude": -61.603,
       "frequency": 915000000,
