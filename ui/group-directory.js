@@ -47,7 +47,7 @@ export function joinedRooms(hubs, query = "") {
   }
   return entries.sort(
     (a, b) =>
-      Number(b.unread > 0) - Number(a.unread > 0) ||
+      (b.hub.activity?.[b.room] || 0) - (a.hub.activity?.[a.room] || 0) ||
       a.room.localeCompare(b.room) ||
       a.hub.name.localeCompare(b.hub.name),
   );

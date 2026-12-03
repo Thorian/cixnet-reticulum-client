@@ -6,6 +6,7 @@ import { announceTime } from "./announce-time.js";
 import { connectionStatus, connectionCounts } from "./connection-status.js";
 
 let selectedAnnounce = null;
+let lastDiscoveryRefresh = 0;
 let actions;
 let announcePage = 0;
 let announceQuery = "";
@@ -18,7 +19,12 @@ export function initAnnounces(callbacks) {
 
 /** Fetch the latest receiver snapshot and update the connection summary. */
 export async function refreshNetwork() {
-  model.network = await api("network");
+  // Connection counters change quickly; the full discovery list can be megabytes.
+  const interval = ["browse", "announces"].includes(model.tab) ? 10000 : 30000;
+  const refreshDiscovery = Date.now() - lastDiscoveryRefresh >= interval;
+  const snapshot = await api(refreshDiscovery ? "network" : "network/status");
+  model.network = { ...model.network, ...snapshot };
+  if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
   renderNetworkStatus();
   renderAutomaticLoRa(model.network.autoLora);
 }

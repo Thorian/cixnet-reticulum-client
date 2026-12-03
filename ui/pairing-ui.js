@@ -114,18 +114,25 @@ async function open() {
     }
   selectMode(/Android/i.test(navigator.userAgent));
   showDialog("pairing-dialog");
-  await refresh();
+  syncPairingTimer();
+}
+
+function syncPairingTimer() {
   clearInterval(timer);
-  timer = setInterval(
-    () =>
-      refresh().catch((error) => {
-        $("pairing-status").textContent = error.message;
-      }),
-    2000,
-  );
+  if (document.hidden || !$("pairing-dialog").open) return;
+  const update = () =>
+    refresh().catch((error) => {
+      $("pairing-status").textContent = error.message;
+    });
+  update();
+  timer = setInterval(update, 2000);
 }
 
 export function initPairing() {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopScan();
+    syncPairingTimer();
+  });
   $("pairing-computer-tab").onclick = () => selectMode(false);
   $("pairing-phone-tab").onclick = () => selectMode(true);
   for (const id of ["pairing-computer-tab", "pairing-phone-tab"]) {

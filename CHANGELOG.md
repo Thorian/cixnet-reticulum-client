@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 3 December 2026
+
+- Disable or remove a Bluetooth RNode even when the radio is disconnected. Removed radios no longer reconnect after a pending retry delay.
+- Use lightweight connection updates and refresh full discovery data less often. Load message history only where it is visible.
+- Stop hidden UI timers and slow unused interface statistics. Schedule update checks without waking every minute.
+- Sort joined group rooms by latest chat activity; reading a room clears its badge without moving it down the list.
+- Split API routing, page transfers, archive validation and pairing handshakes into focused functions.
+- Update radio, migration, Android and contributor documentation.
+
 ## 0.1.14 — 2 December 2026
 
 - Redesign Settings with a left sidebar, clear sections and a dedicated LoRa page.

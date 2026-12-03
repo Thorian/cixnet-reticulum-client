@@ -29,6 +29,66 @@ def _table(db, name):
         raise ValueError(f"Missing database table: {name}")
 
 
+def _sideband_attachments(message):
+    """Convert file and image fields to the history archive format."""
+    fields = message.fields or {}
+    files = []
+    for field, image in (
+        (LXMF.FIELD_FILE_ATTACHMENTS, False),
+        (LXMF.FIELD_IMAGE, True),
+    ):
+        value = fields.get(field)
+        if value is None:
+            continue
+        entries = [value] if image else value
+        if not isinstance(entries, list):
+            raise ValueError("Invalid Sideband attachments")
+        for entry in entries:
+            if (
+                not isinstance(entry, (list, tuple))
+                or len(entry) != 2
+                or not isinstance(entry[0], str)
+                or not isinstance(entry[1], bytes)
+            ):
+                raise ValueError("Invalid Sideband attachment")
+            name = (
+                "image."
+                + (
+                    entry[0]
+                    if entry[0] in ("png", "jpg", "jpeg", "webp", "gif")
+                    else "bin"
+                )
+                if image
+                else entry[0]
+            )
+            files.append(
+                dict(
+                    name=name,
+                    data=base64.b64encode(entry[1]).decode("ascii"),
+                    image=image,
+                )
+            )
+    return files
+
+
+def _sideband_names(db):
+    """Read optional conversation names from the source database."""
+    names = {}
+    if db.execute("SELECT type FROM sqlite_master WHERE name='conv'").fetchone() == (
+        "table",
+    ):
+        for peer, name in db.execute(
+            "SELECT dest_context,name FROM conv LIMIT ?", (MAX_MESSAGES + 1,)
+        ):
+            if name:
+                names[peer.hex()] = (
+                    name.decode("utf-8") if isinstance(name, bytes) else name
+                )
+        if len(names) > MAX_MESSAGES:
+            raise ValueError("Too many Sideband contacts")
+    return names
+
+
 def _sideband(db, owner):
     _table(db, "lxm")
     local = RNS.Destination.hash_from_name_and_identity(
@@ -83,43 +143,7 @@ def _sideband(db, owner):
             or message.destination_hash != destination
         ):
             raise ValueError("Sideband message does not match its database record")
-        fields = message.fields or {}
-        files = []
-        for field, image in (
-            (LXMF.FIELD_FILE_ATTACHMENTS, False),
-            (LXMF.FIELD_IMAGE, True),
-        ):
-            value = fields.get(field)
-            if value is None:
-                continue
-            entries = [value] if image else value
-            if not isinstance(entries, list):
-                raise ValueError("Invalid Sideband attachments")
-            for entry in entries:
-                if (
-                    not isinstance(entry, (list, tuple))
-                    or len(entry) != 2
-                    or not isinstance(entry[0], str)
-                    or not isinstance(entry[1], bytes)
-                ):
-                    raise ValueError("Invalid Sideband attachment")
-                name = (
-                    "image."
-                    + (
-                        entry[0]
-                        if entry[0] in ("png", "jpg", "jpeg", "webp", "gif")
-                        else "bin"
-                    )
-                    if image
-                    else entry[0]
-                )
-                files.append(
-                    dict(
-                        name=name,
-                        data=base64.b64encode(entry[1]).decode("ascii"),
-                        image=image,
-                    )
-                )
+        files = _sideband_attachments(message)
         metadata = {
             "source_format": "sideband/sqlite-lxm",
             "packed_record": base64.b64encode(data).decode("ascii"),
@@ -129,7 +153,7 @@ def _sideband(db, owner):
             if not isinstance(extra, bytes):
                 raise ValueError("Invalid Sideband message extras")
             metadata["extras"] = base64.b64encode(extra).decode("ascii")
-        audio = fields.get(LXMF.FIELD_AUDIO)
+        audio = (message.fields or {}).get(LXMF.FIELD_AUDIO)
         if audio is not None:
             if (
                 not isinstance(audio, (list, tuple))
@@ -157,19 +181,7 @@ def _sideband(db, owner):
                 metadata=metadata,
             )
         )
-    names = {}
-    if db.execute("SELECT type FROM sqlite_master WHERE name='conv'").fetchone() == (
-        "table",
-    ):
-        for peer, name in db.execute(
-            "SELECT dest_context,name FROM conv LIMIT ?", (MAX_MESSAGES + 1,)
-        ):
-            if name:
-                names[peer.hex()] = (
-                    name.decode("utf-8") if isinstance(name, bytes) else name
-                )
-        if len(names) > MAX_MESSAGES:
-            raise ValueError("Too many Sideband contacts")
+    names = _sideband_names(db)
     return dict(
         format="cixnet-history",
         version=1,

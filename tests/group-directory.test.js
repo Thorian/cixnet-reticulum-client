@@ -53,16 +53,24 @@ test("search includes public room names and topics, not only saved membership", 
   assert.equal(roomMatches(hub.availableRooms[0], "ANTENNA"), true);
 });
 
-test("joined inbox keeps same-named rooms on different hubs and prioritizes unread", async () => {
+test("joined inbox keeps same-named rooms on different hubs and sorts by activity without moving read rooms", async () => {
   const { joinedRooms } = await import("../ui/group-directory.js");
   const rooms = joinedRooms([
     { address: "a", name: "Alpha", rooms: ["lobby", "lobby"], unread: {} },
-    { address: "b", name: "Beta", rooms: ["lobby"], unread: { lobby: 2 } },
+    {
+      address: "b",
+      name: "Beta",
+      rooms: ["lobby"],
+      unread: { lobby: 2 },
+      activity: { lobby: 100 },
+    },
     { address: "c", name: "Cached", saved: false, rooms: ["ignored"] },
   ]);
   assert.equal(rooms.length, 2);
   assert.equal(rooms[0].hub.address, "b");
   assert.equal(rooms[0].unread, 2);
+  rooms[0].hub.unread = {};
+  assert.equal(joinedRooms(rooms.map(({ hub }) => hub))[0].hub.address, "b");
   assert.equal(
     joinedRooms(
       rooms.map(({ hub }) => hub),

@@ -62,6 +62,10 @@ def main():
             python.update(RADIO)
         if path.startswith("tests/test_") and path.endswith(".py"):
             python.add(Path(path).stem)
+        if path == "ui/app.js":
+            javascript.add("tests/poll-visibility.test.js")
+        if path == "ui/network-ui.js":
+            javascript.add("tests/network-poll.test.js")
         if path.startswith("ui/"):
             javascript.add("tests/frontend.test.js")
             if path.endswith(".js"):

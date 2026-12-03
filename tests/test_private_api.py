@@ -9,12 +9,30 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent))
+from unittest.mock import Mock, patch
+
 import test_web_services  # noqa: F401 - companion dependency paths
 
-from http_api import Handler
+from http_api import Application, Handler
 
 
 class PrivateApiTests(unittest.TestCase):
+    def test_history_reuses_saved_peer_names_between_discovery_refreshes(self):
+        app = Application.__new__(Application)
+        app.profiles = Mock()
+        app.profiles.get.return_value = {"id": "owner"}
+        app.protection = Mock()
+        app.network = Mock()
+        app.network.status.return_value = {"announces": []}
+        app.messaging = Mock()
+        app.messaging.routers = {"owner": (Mock(), Mock())}
+        app.peer_names_refreshed = 0
+        with patch("http_api.time.monotonic", side_effect=[100, 102, 131]):
+            for _ in range(3):
+                app.post("/api/messaging/history", {"owner": "owner"})
+        self.assertEqual(app.network.status.call_count, 2)
+        self.assertEqual(app.messaging.history.call_count, 3)
+
     def test_private_reads_and_writes_reject_other_local_apps(self):
         server = HTTPServer(("127.0.0.1", 0), Handler)
         host = "127.0.0.1:" + str(server.server_port)

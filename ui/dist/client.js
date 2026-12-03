@@ -11837,6 +11837,7 @@
   var indicator;
   var clock;
   function paint() {
+    if (document.hidden) return;
     if (!indicator) {
       indicator = document.createElement("div");
       indicator.className = "activity-indicator";
@@ -11863,8 +11864,7 @@
   function beginActivity(label) {
     const id = Symbol();
     activities.set(id, { label, started: Date.now() });
-    paint();
-    if (!clock) clock = setInterval(paint, 1e3);
+    syncClock();
     return () => {
       activities.delete(id);
       paint();
@@ -11873,6 +11873,17 @@
         clock = null;
       }
     };
+  }
+  function syncClock() {
+    clearInterval(clock);
+    clock = null;
+    if (!document.hidden) {
+      paint();
+      if (activities.size) clock = setInterval(paint, 1e3);
+    }
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", syncClock);
   }
 
   // ui/core.js
@@ -12142,7 +12153,7 @@
       }
     }
     return entries.sort(
-      (a, b) => Number(b.unread > 0) - Number(a.unread > 0) || a.room.localeCompare(b.room) || a.hub.name.localeCompare(b.hub.name)
+      (a, b) => (b.hub.activity?.[b.room] || 0) - (a.hub.activity?.[a.room] || 0) || a.room.localeCompare(b.room) || a.hub.name.localeCompare(b.hub.name)
     );
   }
 
@@ -12824,16 +12835,22 @@
       }
     selectMode(/Android/i.test(navigator.userAgent));
     showDialog("pairing-dialog");
-    await refresh();
+    syncPairingTimer();
+  }
+  function syncPairingTimer() {
     clearInterval(timer);
-    timer = setInterval(
-      () => refresh().catch((error) => {
-        $("pairing-status").textContent = error.message;
-      }),
-      2e3
-    );
+    if (document.hidden || !$("pairing-dialog").open) return;
+    const update = () => refresh().catch((error) => {
+      $("pairing-status").textContent = error.message;
+    });
+    update();
+    timer = setInterval(update, 2e3);
   }
   function initPairing() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopScan();
+      syncPairingTimer();
+    });
     $("pairing-computer-tab").onclick = () => selectMode(false);
     $("pairing-phone-tab").onclick = () => selectMode(true);
     for (const id of ["pairing-computer-tab", "pairing-phone-tab"]) {
@@ -15975,6 +15992,7 @@
 
   // ui/network-ui.js
   var selectedAnnounce = null;
+  var lastDiscoveryRefresh = 0;
   var actions;
   var announcePage = 0;
   var announceQuery = "";
@@ -15983,7 +16001,11 @@
     actions = callbacks;
   }
   async function refreshNetwork() {
-    model.network = await api("network");
+    const interval = ["browse", "announces"].includes(model.tab) ? 1e4 : 3e4;
+    const refreshDiscovery = Date.now() - lastDiscoveryRefresh >= interval;
+    const snapshot = await api(refreshDiscovery ? "network" : "network/status");
+    model.network = { ...model.network, ...snapshot };
+    if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
     renderNetworkStatus();
     renderAutomaticLoRa(model.network.autoLora);
   }
@@ -17036,9 +17058,20 @@
 
   // ui/app.js
   var lastPollError = "";
+  var pollTimer;
+  var pollRunning = false;
+  var announceClock;
+  function syncAnnounceClock() {
+    clearInterval(announceClock);
+    if (!document.hidden && model.tab === "announces") {
+      updateAnnounceTimes();
+      announceClock = setInterval(updateAnnounceTimes, 1e3);
+    }
+  }
   function showTab(tab) {
     if (model.tab === "groups" && tab !== "groups") leaveGroups();
     model.tab = tab;
+    syncAnnounceClock();
     $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
     $("browse-detail").classList.toggle("hidden", tab !== "browse");
     $("groups-detail").classList.toggle("hidden", tab !== "groups");
@@ -17109,7 +17142,11 @@
     }
   }
   async function poll() {
+    if (pollRunning || document.hidden) return;
+    pollRunning = true;
+    clearTimeout(pollTimer);
     try {
+      if (document.hidden) return;
       await refreshNetwork();
       renderUpdate(model.network.updates);
       if (model.active) {
@@ -17120,7 +17157,9 @@
           await $("identity-switch").onclick();
           return;
         }
-        await refreshHistory();
+        const settingsOpen = $("settings-dialog").open;
+        const historyVisible = model.tab === "contacts" && !settingsOpen || settingsOpen && !$("settings-panel-messages").hidden;
+        if (historyVisible) await refreshHistory();
         if (model.tab !== "groups") await refreshGroupUnread();
         if (model.tab === "contacts") {
           renderConversations();
@@ -17138,7 +17177,8 @@
         showToast(error.message);
       lastPollError = error.message;
     } finally {
-      setTimeout(poll, 2e3);
+      pollRunning = false;
+      if (!document.hidden) pollTimer = setTimeout(poll, 2e3);
     }
   }
   async function start() {
@@ -17189,7 +17229,11 @@
         event.detail.startsWith("nomadpl://") ? event.detail : `${event.detail}:/page/index.mu`
       );
     });
-    setInterval(updateAnnounceTimes, 1e3);
+    document.addEventListener("visibilitychange", () => {
+      clearTimeout(pollTimer);
+      syncAnnounceClock();
+      if (!document.hidden) poll();
+    });
     initSettings({ onManageIdentity: openIdentityManager });
     document.addEventListener("click", (event) => {
       const close = event.target.closest("[data-close]");

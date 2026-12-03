@@ -15,6 +15,13 @@ from network import Network
 
 
 class InterfaceTests(unittest.TestCase):
+    def test_lightweight_status_does_not_copy_the_discovery_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            network = Network(directory)
+            network.announces["a" * 32] = {"received": 1, "kind": "node"}
+            self.assertNotIn("announces", network.status(include_announces=False))
+            self.assertEqual(len(network.status()["announces"]), 1)
+
     def test_config_quotes_values_and_keeps_lan_and_tcp_separate(self):
         """Generate safe interface configuration with distinct LAN and TCP entries."""
         item = {
@@ -154,8 +161,8 @@ class InterfaceTests(unittest.TestCase):
                     {"type": "AutoInterface", "status": True, "peers": 2},
                 ]
             }
-            with patch(
-                "network.time.sleep", side_effect=RuntimeError("end observation")
+            with patch.object(
+                network.stats_wake, "wait", side_effect=RuntimeError("end observation")
             ):
                 network._observe()
             self.assertEqual(network.snapshot["peers"], 3)

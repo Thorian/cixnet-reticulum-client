@@ -49,6 +49,8 @@ class Network:
         """Initialize managed interfaces and bounded network-discovery state."""
         self.data = Path(data)
         self._stations = None
+        self.stats_requested = 0
+        self.stats_wake = threading.Event()
         self.core = None
         self.phase = "not_started"
         self.error = None
@@ -240,7 +242,10 @@ class Network:
                         "rx": stats.get("rxb", 0),
                         "tx": stats.get("txb", 0),
                     }
-                time.sleep(2)
+                self.stats_wake.wait(
+                    2 if time.monotonic() - self.stats_requested < 15 else 30
+                )
+                self.stats_wake.clear()
         except Exception as error:
             with self.lock:
                 self.error = str(error)
@@ -379,9 +384,13 @@ class Network:
             for address in expired:
                 del self.announces[address]
 
-    def status(self):
+    def status(self, include_announces=True):
         """Build the client-visible snapshot of connectivity, peers and announces."""
         self._expire_other_announces()
+        now = time.monotonic()
+        if now - self.stats_requested > 10:
+            self.stats_wake.set()
+        self.stats_requested = now
         with self.lock:
             return {
                 "phase": self.phase,
@@ -392,7 +401,15 @@ class Network:
                 if hasattr(self, "fallback")
                 else None,
                 **self.snapshot,
-                "announces": sorted(
-                    self.announces.values(), key=lambda a: a["received"], reverse=True
+                **(
+                    {
+                        "announces": sorted(
+                            self.announces.values(),
+                            key=lambda a: a["received"],
+                            reverse=True,
+                        )
+                    }
+                    if include_announces
+                    else {}
                 ),
             }

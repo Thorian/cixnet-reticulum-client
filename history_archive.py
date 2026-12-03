@@ -93,6 +93,69 @@ def export_history(messaging, owner):
     return data
 
 
+def _prepare_message(row):
+    """Validate one message without changing the database."""
+    if not isinstance(row, dict):
+        raise ValueError("Invalid archived message")
+    ident = row.get("id")
+    if not isinstance(ident, str) or len(ident) != 64:
+        raise ValueError("Invalid message hash")
+    try:
+        if len(bytes.fromhex(ident)) != 32:
+            raise ValueError()
+    except ValueError:
+        raise ValueError("Invalid message hash") from None
+    peer = address(row.get("peer"))
+    direction, content, timestamp = (
+        row.get("direction"),
+        row.get("content"),
+        row.get("timestamp"),
+    )
+    if direction not in ("in", "out") or not isinstance(content, str):
+        raise ValueError("Invalid message content or direction")
+    if (
+        type(timestamp) not in (int, float)
+        or not 0 <= timestamp <= 253402300799
+        or not math.isfinite(timestamp)
+        or timestamp < 0
+    ):
+        raise ValueError("Invalid message timestamp")
+    files = row.get("attachments", [])
+    if not isinstance(files, list) or len(files) > 100:
+        raise ValueError("Invalid attachment list")
+    decoded = []
+    for item in files:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid attachment")
+        name, encoded, image = item.get("name"), item.get("data"), item.get("image")
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name) <= 255
+            or any(ord(c) < 32 for c in name)
+        ):
+            raise ValueError("Invalid attachment name")
+        if not isinstance(encoded, str) or not isinstance(image, bool):
+            raise ValueError("Invalid attachment data")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            raise ValueError("Invalid attachment encoding") from None
+        audio = item.get("audio")
+        if audio is not None and (
+            type(audio) is not int or not 0 <= audio <= 255 or image
+        ):
+            raise ValueError("Invalid archived audio mode")
+        decoded.append((name, data, int(image), audio))
+    metadata = row.get("metadata", {})
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid message metadata")
+    try:
+        metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid message metadata") from None
+    return (ident.lower(), peer, direction, content, timestamp, decoded, metadata_json)
+
+
 def import_history(messaging, owner, text):
     """Validate the entire archive before merging it in one database transaction."""
     owner = address(owner)
@@ -114,69 +177,7 @@ def import_history(messaging, owner, text):
     rows = archive.get("messages")
     if not isinstance(rows, list) or len(rows) > MAX_MESSAGES:
         raise ValueError("Invalid archive message list")
-    prepared = []
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ValueError("Invalid archived message")
-        ident = row.get("id")
-        if not isinstance(ident, str) or len(ident) != 64:
-            raise ValueError("Invalid message hash")
-        try:
-            if len(bytes.fromhex(ident)) != 32:
-                raise ValueError()
-        except ValueError:
-            raise ValueError("Invalid message hash") from None
-        peer = address(row.get("peer"))
-        direction, content, timestamp = (
-            row.get("direction"),
-            row.get("content"),
-            row.get("timestamp"),
-        )
-        if direction not in ("in", "out") or not isinstance(content, str):
-            raise ValueError("Invalid message content or direction")
-        if (
-            type(timestamp) not in (int, float)
-            or not 0 <= timestamp <= 253402300799
-            or not math.isfinite(timestamp)
-            or timestamp < 0
-        ):
-            raise ValueError("Invalid message timestamp")
-        files = row.get("attachments", [])
-        if not isinstance(files, list) or len(files) > 100:
-            raise ValueError("Invalid attachment list")
-        decoded = []
-        for item in files:
-            if not isinstance(item, dict):
-                raise ValueError("Invalid attachment")
-            name, encoded, image = item.get("name"), item.get("data"), item.get("image")
-            if (
-                not isinstance(name, str)
-                or not 1 <= len(name) <= 255
-                or any(ord(c) < 32 for c in name)
-            ):
-                raise ValueError("Invalid attachment name")
-            if not isinstance(encoded, str) or not isinstance(image, bool):
-                raise ValueError("Invalid attachment data")
-            try:
-                data = base64.b64decode(encoded, validate=True)
-            except ValueError:
-                raise ValueError("Invalid attachment encoding") from None
-            audio = item.get("audio")
-            if audio is not None and (
-                type(audio) is not int or not 0 <= audio <= 255 or image
-            ):
-                raise ValueError("Invalid archived audio mode")
-            decoded.append((name, data, int(image), audio))
-        metadata = row.get("metadata", {})
-        if not isinstance(metadata, dict):
-            raise ValueError("Invalid message metadata")
-        try:
-            metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
-        except (ValueError, TypeError):
-            raise ValueError("Invalid message metadata") from None
-        prepared.append(
-            (ident.lower(), peer, direction, content, timestamp, decoded, metadata_json)
-        )
+    prepared = [_prepare_message(row) for row in rows]
     names, blocked = archive.get("names", {}), archive.get("blocked", [])
     if (
         not isinstance(names, dict)

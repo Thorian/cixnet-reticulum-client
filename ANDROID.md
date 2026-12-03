@@ -41,8 +41,8 @@ The receiver uses wake and multicast locks; this costs battery. Manufacturer
 battery restrictions and Doze can delay networking. Force-stop stops reception
 until the app is opened again. This version does not automatically start at boot.
 Android fingerprint unlocking is not implemented yet. Identity/message storage
-is not encrypted by ciXnet. File export/download behavior and the camera still
-need real-phone verification; emulator transport tests do not establish these.
+is not encrypted by ciXnet. Downloads, photos and notifications should be checked
+on each supported phone; see VALIDATION.md for recorded device tests.
 
 ## Building and testing
 

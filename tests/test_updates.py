@@ -112,6 +112,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_disabling_checks_prevents_background_request(self):
         self.settings["checkUpdates"] = False
+        self.updates.schedule_changed = Mock()
         self.updates.stop = Mock()
         self.updates.stop.is_set.side_effect = [False, True]
         with (
@@ -121,6 +122,7 @@ class UpdateTests(unittest.TestCase):
             self.updates.start()
             thread.call_args.kwargs["target"]()
         check.assert_not_called()
+        self.updates.schedule_changed.wait.assert_called_once_with(DAY)
 
     def test_version_comparison_and_rejection_of_prereleases(self):
         self.assertGreater(version_number("v0.1.10"), version_number("0.1.9"))
