@@ -72,7 +72,7 @@ NomadNet source was consulted for existing attachment field layouts, with no app
 
 Restart recovery: the page renews its per-process request token after an explicitly rejected request and retries that request once. It never replays accepted requests or retries arbitrary network failures. Binary attachment downloads and identity exports use the same recovery helper. Known public contact names persist in SQLite. Identity selection shows saved message counts; histories remain separate for each cryptographic identity.
 
-Interface definitions and validation live in interface_config.py. Network.apply_interfaces reconciles managed LAN/TCP entries through the upstream public attach/detach API. Unchanged interfaces and built-in test links are retained; failed application attempts restore the previous config. RNode/UDP prototype drafts remain inactive and are labeled unsupported.
+Interface definitions and validation live in interface_config.py. Network.apply_interfaces reconciles managed interfaces through the upstream attach/detach API. Unchanged interfaces are retained; failed changes restore the previous configuration. USB RNodes work on Windows/Linux; Android uses Bluetooth LE or Classic.
 
 The native browser integration fixture uses the supplied server PageSite class and its actual main/community page files. It additionally tests relative requests, identified forms, native binary downloads, cancellation, bookmark restart persistence, and owner isolation.
 
@@ -97,3 +97,13 @@ The receiver checks the latest stable GitHub release once every 24 hours. The la
 After the user chooses Download update, ciXnet verifies the asset size and GitHub SHA-256 digest. Android opens the system installer and checks the app ID and signing certificate. The user may need to allow ciXnet to install updates. Portable Windows builds stage the new bundle, close the client, replace the application folder, and restart using the same data folder. The previous bundle is retained beside it as .previous; a failed folder replacement restores it. Source installations use the release page and are updated manually.
 
 Version information comes from package.json, which both native build paths include. Keep its version aligned with Android versionName and increase Android versionCode for each release.
+
+## API and transfer flow
+
+`Application.post` checks pairing and identity access before dispatching to feature handlers. Keep these checks ahead of handlers when adding a route.
+
+The native browser worker resolves names, connects to a node, then requests a page or file. Response validation runs separately and completes the same transfer job. Cancellation, response-size limits and owner-scoped links apply throughout.
+
+History imports validate every message and attachment before starting the database transaction. Invalid archives leave existing history unchanged. Sideband conversion separates attachment decoding from database traversal.
+
+The UI polls compact connection status every two seconds while visible. Discovery refreshes every ten seconds in Browse/Announces and every thirty seconds elsewhere. Hidden UI polling stops until visibility returns; the native receiver keeps running. Announce ages, activity feedback and pairing refreshes also stop while hidden. Interface statistics sample every thirty seconds without recent status requests, and return to two-second sampling when used. Update scheduling sleeps until the next daily check and wakes when Settings changes. History refreshes only in Contacts or message settings.

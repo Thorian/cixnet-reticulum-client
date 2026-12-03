@@ -335,88 +335,152 @@ class NomadBrowser:
                 raise ValueError(error)
         return not job["stop"].is_set()
 
+    def _receive_response(self, job, path, limit, receipt):
+        """Validate a completed response and store its page or download data."""
+        response = receipt.response
+        if hasattr(response, "read"):
+            try:
+                response = response.read(limit + 1)
+            finally:
+                receipt.response.close()
+        if path.startswith("/media/"):
+            if not isinstance(response, bytes) or len(response) > limit:
+                raise ValueError("The node did not return valid image data")
+            self._update(
+                job,
+                phase="done",
+                progress=1,
+                download={
+                    "name": safe_name(path.rsplit("/", 1)[-1]),
+                    "size": len(response),
+                },
+                file_data=response,
+            )
+            return
+        if path.startswith("/file/"):
+            if (
+                not isinstance(response, (list, tuple))
+                or len(response) != 2
+                or not isinstance(response[0], str)
+                or not isinstance(response[1], bytes)
+                or len(response[1]) > limit
+            ):
+                raise ValueError(
+                    "The node did not return a valid file within the 8 MiB limit"
+                )
+            self._update(
+                job,
+                phase="done",
+                progress=1,
+                download={
+                    "name": safe_name(response[0]),
+                    "size": len(response[1]),
+                },
+                file_data=response[1],
+            )
+            return
+        if not isinstance(response, bytes) or len(response) > PAGE_LIMIT:
+            raise ValueError(
+                "The node did not return a Micron page within the 1 MiB limit"
+            )
+        source = response.decode("utf-8-sig")
+        self._update(job, phase="done", progress=1, source=source)
+
+    def _open_web_page(self, job, identify):
+        """Resolve names and hand NomadPL pages to their browser bridge."""
+        if self.web:
+            canonical = self.web.canonical(job["owner"], job["url"])
+            if job["stop"].is_set():
+                return True
+            if canonical.startswith("nomadpl://"):
+                if job["view_source"]:
+                    source = self.web.source(job["owner"], canonical, identify)
+                    self._update(
+                        job, phase="done", progress=1, url=canonical, source=source
+                    )
+                    return True
+                frame = self.web.gateway(job["owner"], canonical, identify)
+                self._update(
+                    job,
+                    phase="done",
+                    progress=1,
+                    frame=frame,
+                    url=canonical,
+                    source="",
+                )
+                return True
+            self._update(job, url=canonical)
+        return False
+
+    def _connect_node(self, job, node, identify):
+        """Request a route and reuse an owner-scoped native page link."""
+        address = bytes.fromhex(node)
+        if not RNS.Transport.has_path(address):
+            RNS.Transport.request_path(address)
+        if not self._wait(
+            job,
+            lambda: RNS.Transport.has_path(address),
+            30,
+            "No route to this node. Check the connection or wait for its announce.",
+        ):
+            return
+        identity = RNS.Identity.recall(address)
+        if identity is None:
+            raise ValueError("Node identity is not known yet")
+        destination = RNS.Destination(
+            identity,
+            RNS.Destination.OUT,
+            RNS.Destination.SINGLE,
+            "nomadnetwork",
+            "node",
+        )
+        if destination.hash != address:
+            raise ValueError("This address is not a NomadNet page node")
+        key = (job["owner"], node, identify)
+        with self.lock:
+            link = self.links.get(key)
+            if link is None or link.status != RNS.Link.ACTIVE:
+                link = RNS.Link(destination)
+                self.links[key] = link
+            self.links.move_to_end(key)
+            while len(self.links) > 8:
+                _, old = self.links.popitem(last=False)
+                old.teardown()
+            job["link"] = link
+        self._update(job, phase="connecting")
+        if not self._wait(
+            job,
+            lambda: link.status in (RNS.Link.ACTIVE, RNS.Link.CLOSED),
+            45,
+            "The node did not establish a link",
+        ):
+            return
+        if link.status != RNS.Link.ACTIVE:
+            raise ValueError("The node closed the connection")
+        if identify:
+            selected = RNS.Identity.from_file(
+                str(self.profiles.directory / f"{job['owner']}.identity")
+            )
+            link.identify(selected)
+        return link
+
     def _fetch(self, job, data, identify):
         """
         Resolve the destination and carry out a bounded native page or file request.
         """
         link = None
         try:
-            if self.web:
-                canonical = self.web.canonical(job["owner"], job["url"])
-                if job["stop"].is_set():
-                    return
-                if canonical.startswith("nomadpl://"):
-                    if job["view_source"]:
-                        source = self.web.source(job["owner"], canonical, identify)
-                        self._update(
-                            job, phase="done", progress=1, url=canonical, source=source
-                        )
-                        return
-                    frame = self.web.gateway(job["owner"], canonical, identify)
-                    self._update(
-                        job,
-                        phase="done",
-                        progress=1,
-                        frame=frame,
-                        url=canonical,
-                        source="",
-                    )
-                    return
-                self._update(job, url=canonical)
+            if self._open_web_page(job, identify):
+                return
             node, path = job["url"].split(":", 1)
             limit = (
                 8 * PAGE_LIMIT if path.startswith(("/file/", "/media/")) else PAGE_LIMIT
             )
             if job.get("max_bytes") is not None:
                 limit = min(limit, job["max_bytes"])
-            address = bytes.fromhex(node)
-            if not RNS.Transport.has_path(address):
-                RNS.Transport.request_path(address)
-            if not self._wait(
-                job,
-                lambda: RNS.Transport.has_path(address),
-                30,
-                "No route to this node. Check the connection or wait for its announce.",
-            ):
+            link = self._connect_node(job, node, identify)
+            if link is None:
                 return
-            identity = RNS.Identity.recall(address)
-            if identity is None:
-                raise ValueError("Node identity is not known yet")
-            destination = RNS.Destination(
-                identity,
-                RNS.Destination.OUT,
-                RNS.Destination.SINGLE,
-                "nomadnetwork",
-                "node",
-            )
-            if destination.hash != address:
-                raise ValueError("This address is not a NomadNet page node")
-            key = (job["owner"], node, identify)
-            with self.lock:
-                link = self.links.get(key)
-                if link is None or link.status != RNS.Link.ACTIVE:
-                    link = RNS.Link(destination)
-                    self.links[key] = link
-                self.links.move_to_end(key)
-                while len(self.links) > 8:
-                    _, old = self.links.popitem(last=False)
-                    old.teardown()
-                job["link"] = link
-            self._update(job, phase="connecting")
-            if not self._wait(
-                job,
-                lambda: link.status in (RNS.Link.ACTIVE, RNS.Link.CLOSED),
-                45,
-                "The node did not establish a link",
-            ):
-                return
-            if link.status != RNS.Link.ACTIVE:
-                raise ValueError("The node closed the connection")
-            if identify:
-                selected = RNS.Identity.from_file(
-                    str(self.profiles.directory / f"{job['owner']}.identity")
-                )
-                link.identify(selected)
             complete = threading.Event()
 
             def failed(receipt):
@@ -433,54 +497,7 @@ class NomadBrowser:
                 Capture the native response so the worker can validate and expose it.
                 """
                 try:
-                    response = receipt.response
-                    if hasattr(response, "read"):
-                        try:
-                            response = response.read(limit + 1)
-                        finally:
-                            receipt.response.close()
-                    if path.startswith("/media/"):
-                        if not isinstance(response, bytes) or len(response) > limit:
-                            raise ValueError("The node did not return valid image data")
-                        self._update(
-                            job,
-                            phase="done",
-                            progress=1,
-                            download={
-                                "name": safe_name(path.rsplit("/", 1)[-1]),
-                                "size": len(response),
-                            },
-                            file_data=response,
-                        )
-                        return
-                    if path.startswith("/file/"):
-                        if (
-                            not isinstance(response, (list, tuple))
-                            or len(response) != 2
-                            or not isinstance(response[0], str)
-                            or not isinstance(response[1], bytes)
-                            or len(response[1]) > limit
-                        ):
-                            raise ValueError(
-                                "The node did not return a valid file within the 8 MiB limit"
-                            )
-                        self._update(
-                            job,
-                            phase="done",
-                            progress=1,
-                            download={
-                                "name": safe_name(response[0]),
-                                "size": len(response[1]),
-                            },
-                            file_data=response[1],
-                        )
-                        return
-                    if not isinstance(response, bytes) or len(response) > PAGE_LIMIT:
-                        raise ValueError(
-                            "The node did not return a Micron page within the 1 MiB limit"
-                        )
-                    source = response.decode("utf-8-sig")
-                    self._update(job, phase="done", progress=1, source=source)
+                    self._receive_response(job, path, limit, receipt)
                 except (ValueError, UnicodeError) as error:
                     self._update(job, phase="error", error=str(error))
                 finally:
@@ -506,5 +523,6 @@ class NomadBrowser:
                 return
         except Exception as error:
             self._update(job, phase="error", error=str(error))
+            link = link or job.get("link")
             if link:
                 link.teardown()

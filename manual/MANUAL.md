@@ -401,7 +401,7 @@ Message notifications omit message bodies and attachment names. Android’s noti
 
 Manufacturer battery restrictions and Android idle behaviour can delay networking. The preview uses wake and multicast locks, which cost power. We still need longer battery tests on real phones.
 
-**Force-stop prevents reception until the app is reopened. Automatic start after reboot is not implemented.** Do not rely on an untested phone installation as your only urgent communication path.
+Force-stop stops reception until you reopen the app. The receiver does not start automatically after a phone reboot.
 
 ## Troubleshooting
 

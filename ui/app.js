@@ -54,11 +54,23 @@ import {
 } from "./shell.js";
 
 let lastPollError = "";
+let pollTimer;
+let pollRunning = false;
+let announceClock;
+
+function syncAnnounceClock() {
+  clearInterval(announceClock);
+  if (!document.hidden && model.tab === "announces") {
+    updateAnnounceTimes();
+    announceClock = setInterval(updateAnnounceTimes, 1000);
+  }
+}
 
 /** Switch views without removing the browser's live document from the DOM. */
 function showTab(tab) {
   if (model.tab === "groups" && tab !== "groups") leaveGroups();
   model.tab = tab;
+  syncAnnounceClock();
   $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
   $("browse-detail").classList.toggle("hidden", tab !== "browse");
   $("groups-detail").classList.toggle("hidden", tab !== "groups");
@@ -142,7 +154,12 @@ async function selectIdentity(profile) {
  * overlapping requests or duplicate timers after identity switches.
  */
 async function poll() {
+  if (pollRunning || document.hidden) return;
+  pollRunning = true;
+  clearTimeout(pollTimer);
   try {
+    // Android's native receiver keeps working while its WebView is hidden.
+    if (document.hidden) return;
     await refreshNetwork();
     renderUpdate(model.network.updates);
     if (model.active) {
@@ -153,7 +170,11 @@ async function poll() {
         await $("identity-switch").onclick();
         return;
       }
-      await refreshHistory();
+      const settingsOpen = $("settings-dialog").open;
+      const historyVisible =
+        (model.tab === "contacts" && !settingsOpen) ||
+        (settingsOpen && !$("settings-panel-messages").hidden);
+      if (historyVisible) await refreshHistory();
       if (model.tab !== "groups") await refreshGroupUnread();
       if (model.tab === "contacts") {
         renderConversations();
@@ -172,7 +193,8 @@ async function poll() {
       showToast(error.message);
     lastPollError = error.message;
   } finally {
-    setTimeout(poll, 2000);
+    pollRunning = false;
+    if (!document.hidden) pollTimer = setTimeout(poll, 2000);
   }
 }
 
@@ -232,7 +254,11 @@ async function start() {
         : `${event.detail}:/page/index.mu`,
     );
   });
-  setInterval(updateAnnounceTimes, 1000);
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(pollTimer);
+    syncAnnounceClock();
+    if (!document.hidden) poll();
+  });
   initSettings({ onManageIdentity: openIdentityManager });
   document.addEventListener("click", (event) => {
     /** Close the containing dialog when one of its close controls is clicked. */

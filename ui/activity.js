@@ -4,6 +4,7 @@ let indicator;
 let clock;
 
 function paint() {
+  if (document.hidden) return;
   if (!indicator) {
     indicator = document.createElement("div");
     indicator.className = "activity-indicator";
@@ -35,8 +36,7 @@ function paint() {
 export function beginActivity(label) {
   const id = Symbol();
   activities.set(id, { label, started: Date.now() });
-  paint();
-  if (!clock) clock = setInterval(paint, 1000);
+  syncClock();
   return () => {
     activities.delete(id);
     paint();
@@ -45,4 +45,17 @@ export function beginActivity(label) {
       clock = null;
     }
   };
+}
+
+function syncClock() {
+  clearInterval(clock);
+  clock = null;
+  if (!document.hidden) {
+    paint();
+    if (activities.size) clock = setInterval(paint, 1000);
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", syncClock);
 }

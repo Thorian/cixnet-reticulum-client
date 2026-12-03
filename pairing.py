@@ -419,6 +419,54 @@ class Pairing:
             self.busy = False
             self.reconnect_at = time.monotonic() + 20
 
+    def _accept_phone(self, data, link_id, remote_identity, device):
+        """Check an invitation or resume request while the pairing lock is held."""
+        valid = (
+            self.invite
+            and time.time() < self.invite["expires"]
+            and isinstance(data.get("secret"), str)
+            and secrets.compare_digest(data["secret"], self.invite["secret"])
+        )
+        if not valid and not (
+            not self.paused
+            and data.get("resume") is True
+            and device
+            and device[4] == "phone"
+        ):
+            raise ValueError("Invitation expired, already used, or revoked")
+        if (
+            self.remote
+            and self.remote["id"] != remote_identity.hash.hex()
+            and self.link
+            and self.link.status == RNS.Link.ACTIVE
+            and not valid
+        ):
+            raise ValueError("Desktop is currently using another phone")
+        link = self.links.get(link_id)
+        if not link or link.status != RNS.Link.ACTIVE:
+            raise ValueError("Pairing link unavailable")
+        if valid:
+            endpoint = {k: self.invite[k] for k in ("host", "port")}
+            self.invite = None
+            self.db.execute(
+                "INSERT OR REPLACE INTO devices VALUES (?,?,?,?,?,?)",
+                (
+                    remote_identity.hash.hex(),
+                    remote_identity.get_public_key().hex(),
+                    str(data.get("name", "Phone"))[:64],
+                    "[]",
+                    "phone",
+                    json.dumps(endpoint),
+                ),
+            )
+            self.db.commit()
+        self.link = link
+        self.remote = {
+            "id": remote_identity.hash.hex(),
+            "name": str(data.get("name", "Phone"))[:64],
+        }
+        return {"ok": True}
+
     def _receive(self, path, data, request_id, link_id, remote_identity, requested_at):
         """Unauthenticated callers never enter the application dispatch queue."""
         try:
@@ -431,53 +479,7 @@ class Pairing:
             with self.lock:
                 device = self._device(remote_identity)
                 if path == "/hello":
-                    valid = (
-                        self.invite
-                        and time.time() < self.invite["expires"]
-                        and isinstance(data.get("secret"), str)
-                        and secrets.compare_digest(
-                            data["secret"], self.invite["secret"]
-                        )
-                    )
-                    if not valid and not (
-                        not self.paused
-                        and data.get("resume") is True
-                        and device
-                        and device[4] == "phone"
-                    ):
-                        raise ValueError("Invitation expired, already used, or revoked")
-                    if (
-                        self.remote
-                        and self.remote["id"] != remote_identity.hash.hex()
-                        and self.link
-                        and self.link.status == RNS.Link.ACTIVE
-                        and not valid
-                    ):
-                        raise ValueError("Desktop is currently using another phone")
-                    link = self.links.get(link_id)
-                    if not link or link.status != RNS.Link.ACTIVE:
-                        raise ValueError("Pairing link unavailable")
-                    if valid:
-                        endpoint = {k: self.invite[k] for k in ("host", "port")}
-                        self.invite = None
-                        self.db.execute(
-                            "INSERT OR REPLACE INTO devices VALUES (?,?,?,?,?,?)",
-                            (
-                                remote_identity.hash.hex(),
-                                remote_identity.get_public_key().hex(),
-                                str(data.get("name", "Phone"))[:64],
-                                "[]",
-                                "phone",
-                                json.dumps(endpoint),
-                            ),
-                        )
-                        self.db.commit()
-                    self.link = link
-                    self.remote = {
-                        "id": remote_identity.hash.hex(),
-                        "name": str(data.get("name", "Phone"))[:64],
-                    }
-                    return {"ok": True}
+                    return self._accept_phone(data, link_id, remote_identity, device)
                 if not device or device[4] != "desktop":
                     raise ValueError("This device is not authorized")
                 device_hash = remote_identity.hash.hex()

@@ -54,6 +54,7 @@ class Updates:
         self.path = self.directory / "state.json"
         self.lock = threading.RLock()
         self.stop = threading.Event()
+        self.schedule_changed = threading.Event()
         self.current = installed_version()
         self.android_installer = install_android
         self.platform = (
@@ -136,12 +137,16 @@ class Updates:
             while not self.stop.is_set():
                 if self.enabled():
                     self.check()
-                self.stop.wait(60)
+                with self.lock:
+                    delay = max(1, self.state["checked"] + DAY - time.time())
+                self.schedule_changed.wait(delay if self.enabled() else DAY)
+                self.schedule_changed.clear()
 
         threading.Thread(target=watch, daemon=True, name="release-check").start()
 
     def close(self):
         self.stop.set()
+        self.schedule_changed.set()
 
     def check(self, manual=False):
         with self.lock:

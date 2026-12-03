@@ -199,3 +199,29 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - Android native Bluetooth code compiles. Focused tests cover USB/Bluetooth profile validation, permission handoff, binary byte conversion, idle read pacing, the staged upstream driver hook, and automatic tuning/restoration on Android.
 - BLE uses the RNode Nordic UART service; Classic uses the SPP service. RX buffers and scan duration are bounded. GATT writes are serialized and acknowledged before advancing.
 - No Xperia was connected over USB during development. Real-phone pairing, radio reception and reconnect behavior remain to be checked on the supplied RNode.
+
+## Offline radio and status polling — 3 December 2026
+
+- Xperia before the fix: network status was 2,056,822 bytes for 8,193 announces, fetched every two seconds; the diagnostic request took 578 ms.
+- After the fix: lightweight status was 1,237 bytes, fetched in 15 ms. The full retained discovery list remains available with slower refreshes.
+- Disabled the real offline Bluetooth RNode through Settings API in 16 ms, without reconnecting it. The profile stayed disabled, the live interface disappeared and the receiver stayed running. The radio was left disabled as requested.
+- Targeted checks passed: Bluetooth staging/cleanup (3), interface state (7), private API authorization (1), and discovery polling timing/preservation (1). These measurements do not establish long-term battery life or prove every source of UI latency is resolved.
+
+
+## 3 December source cleanup
+
+Split API routing into feature handlers without moving the central pairing and identity-lock checks. Cleaned obsolete About-page notes.
+
+Passed: Python lint; formatting of the edited Python and HTML; private API (2), identity protection (4), profile backup (3), HTTP boundary/assets (1), and real identity/message exchange (1). The broader network integration run was stopped in favour of these affected checks; it is not counted as a pass. No Android rebuild was made for this review.
+
+
+## 3 December transfer and import refactor
+
+Passed: browser unit checks (8), history archives (5), database migration (4), profile backup (3), pairing (7), and native NomadNet page/form/file integration (1). A regression check verifies link teardown after connection setup fails. Python lint and formatting pass for edited modules. No APK or desktop package was rebuilt.
+
+
+## 3 December idle timers
+
+Paused UI polling, announce-age updates, activity drawing and pairing refreshes while hidden. Statistics use a 30-second idle interval with a status-request wake event. The daily update watcher uses an interruptible deadline and wakes after settings changes. Message retrieval, delivery and native Android locks were not changed.
+
+Passed: frontend checks (30), polling checks (2), update checks (10), interface checks (7), private API checks (2), and Python lint. Built the frontend bundle; no APK rebuild.

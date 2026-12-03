@@ -2,7 +2,7 @@
 
 The automated suite covers message persistence, identity edits, attachments, delivery receipts, propagation mailboxes, page browsing, name resolution, pairing, API boundaries and saved stations. Frontend tests cover rendering, navigation, camera cleanup, QR codes and one-shot location cleanup.
 
-Run these from a fresh Python 3.12 environment:
+For the full suite, use a fresh Python 3.12 environment:
 
 ```text
 python -m pip install -r requirements-dev.txt

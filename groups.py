@@ -144,12 +144,14 @@ class Groups:
                 ).rowcount
                 if changed:
                     self.db.commit()
-            unread = {}
-            for address, channel, count in self.db.execute(
-                "SELECT e.hub,e.room,COUNT(*) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND e.sender<>? AND e.kind IN (20,22) AND e.rowid>COALESCE(r.last_event,0) GROUP BY e.hub,e.room",
+            unread, activity = {}, {}
+            for address, channel, count, latest in self.db.execute(
+                "SELECT e.hub,e.room,SUM(CASE WHEN e.sender<>? AND e.rowid>COALESCE(r.last_event,0) THEN 1 ELSE 0 END),MAX(e.received) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND e.kind IN (20,22) GROUP BY e.hub,e.room",
                 (owner, owner),
             ):
-                unread.setdefault(address, {})[channel] = count
+                activity.setdefault(address, {})[channel] = latest
+                if count:
+                    unread.setdefault(address, {})[channel] = count
             hubs = []
             for address, name, rooms, autoconnect in self.db.execute(
                 "SELECT address,name,rooms,autoconnect FROM hubs WHERE owner=? ORDER BY name",
@@ -168,6 +170,7 @@ class Groups:
                         "joined": sorted(session.joined) if session else [],
                         "autoconnect": bool(autoconnect),
                         "unread": unread.get(address, {}),
+                        "activity": activity.get(address, {}),
                         "availableRooms": session.available_rooms
                         if directory and session and session.room_list_loaded
                         else cached.get(address, {}).get("availableRooms", []),

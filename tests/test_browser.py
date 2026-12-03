@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_core  # noqa: F401 - dependency source configuration
@@ -30,6 +31,24 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(job["phase"], "cancelled")
         for field in ("source", "frame", "file_data", "link"):
             self.assertIsNone(job[field])
+
+    def test_failed_connection_closes_the_allocated_link(self):
+        browser = NomadBrowser.__new__(NomadBrowser)
+        browser._open_web_page = Mock(return_value=False)
+        browser._update = Mock()
+        link = Mock()
+        job = {"url": NODE + ":/page/index.mu"}
+
+        def fail_after_allocation(*args):
+            job["link"] = link
+            raise ValueError("The node closed the connection")
+
+        browser._connect_node = Mock(side_effect=fail_after_allocation)
+        browser._fetch(job, None, False)
+        link.teardown.assert_called_once()
+        browser._update.assert_called_once_with(
+            job, phase="error", error="The node closed the connection"
+        )
 
     def test_native_addresses_and_relative_paths(self):
         """Resolve native page and file links while rejecting unsupported URL shapes."""

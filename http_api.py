@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import secrets
+import time
 import webbrowser
 from dataclasses import dataclass
 from http.server import SimpleHTTPRequestHandler
@@ -43,6 +44,7 @@ class Application:
         self.no_local = no_local
         self.open_browser = webbrowser.open
         self.access_key = None
+        self.peer_names_refreshed = 0
         self.protection = IdentityProtection(profiles.directory)
         self.web = WebServices(profiles, parent_origin=self.origin, ui_root=ui_root)
         self.browser = NomadBrowser(profiles, self.web)
@@ -89,9 +91,13 @@ class Application:
                 "transport": self.network.status()["phase"],
                 "messaging": "available",
             }
-        if path == "/api/network":
+        if path in ("/api/network", "/api/network/status"):
             return {
-                **self.network.status(),
+                **(
+                    self.network.status()
+                    if path == "/api/network"
+                    else self.network.status(include_announces=False)
+                ),
                 "updates": self.updates.status(),
                 "autoLora": self.auto_lora.status(),
             }
@@ -113,26 +119,7 @@ class Application:
         if path == "/api/updates/install":
             return self.updates.install()
         if path.startswith("/api/pairing/"):
-            if path == "/api/pairing/invite":
-                if type(body.get("allowFirewall", False)) is not bool:
-                    raise ValueError("Firewall choice must be true or false")
-                result = self.pairing.invitation(body.get("host"), body.get("name"))
-                if body.get("allowFirewall"):
-                    from pairing_firewall import allow_listener
-
-                    result["firewall"] = allow_listener(body["host"], result["port"])
-                    (self.profiles.directory / "pairing-firewall-enabled").touch()
-                return result
-            if path == "/api/pairing/connect":
-                return self.pairing.connect(
-                    body.get("code"), body.get("owners"), body.get("name")
-                )
-            if path == "/api/pairing/revoke":
-                return self.pairing.revoke(body.get("id"))
-            if path == "/api/pairing/disconnect":
-                self.pairing.disconnect()
-                return {"ok": True}
-            raise KeyError(path)
+            return self._post_pairing(path, body)
         if getattr(self, "pairing", None) and self.pairing.remote is not None:
             return self.pairing.proxy(path, body)
         if path.startswith("/api/identity/protection/"):
@@ -151,18 +138,70 @@ class Application:
         owner = body.get("owner")
         if isinstance(owner, str):
             self.protection.require_unlocked(owner)
-        if path == "/api/radio/automatic/start":
-            return self.auto_lora.start(body.get("latitude"), body.get("longitude"))
-        if path == "/api/radio/automatic/stop":
-            return self.auto_lora.stop()
-        if path == "/api/radio/bluetooth":
-            from rnode_config import bluetooth_devices
+        if path.startswith("/api/radio/"):
+            return self._post_radio(path, body)
+        if path.startswith("/api/groups/"):
+            return self._post_groups(path, body)
+        if path.startswith("/api/stations/"):
+            return self._post_stations(path, body)
+        if path in (
+            "/api/identity/export",
+            "/api/identity/update",
+            "/api/identity/rename",
+        ):
+            self.protection.require_unlocked(body.get("id"))
+        if path == "/api/messaging/sync":
+            profile = self.profiles.get(body.get("owner"))
+            self.messaging.activate(profile)
+            return self.messaging.outbox.request_sync(profile["id"])
+        if path == "/api/messaging/cancel":
+            profile = self.profiles.get(body.get("owner"))
+            return self.messaging.outbox.cancel(profile["id"], body.get("id"))
+        if path.startswith(("/api/dns/", "/api/browser/")):
+            return self._post_browser(path, body)
+        if path.startswith(("/api/backup/", "/api/history/")):
+            return self._post_archives(path, body)
+        if path.startswith("/api/identity/"):
+            return self._post_identity(path, body)
+        if path == "/api/settings":
+            return self._post_settings(path, body)
+        if path == "/api/identities/announce":
+            for profile in self.profiles.read()["profiles"]:
+                self.messaging.activate(profile)
+                self.messaging.announce(profile["id"])
+            return {"ok": True}
+        if path == "/api/messaging/attachment":
+            profile = self.profiles.get(body.get("owner"))
+            name, data, image = self.messaging.attachment(
+                profile["id"], body.get("message"), body.get("position")
+            )
+            kind = image_type(data) if image else None
+            return IdentityDownload(
+                name,
+                data,
+                kind[1]
+                if kind
+                else "audio/ogg"
+                if data.startswith(b"OggS") and b"OpusHead" in data[:256]
+                else "application/octet-stream",
+            )
+        if path == "/api/network/start":
+            settings = self.profiles.read()["settings"]
+            if self.network.phase != "running":
+                self.network.transport_enabled = settings.get("transportEnabled", False)
+            self.network.start(
+                settings["localDiscovery"] and not self.no_local,
+                settings["interfaces"],
+                settings.get("localOptions", {}),
+            )
+            return self.network.status()
+        if path.startswith("/api/messaging/"):
+            return self._post_messages(path, body)
+        raise KeyError(path)
 
-            return bluetooth_devices(scan=body.get("scan") is True)
-        if path == "/api/radio/ports":
-            from rnode_config import ports
-
-            return ports()
+    def _post_groups(self, path, body):
+        """Handle group membership, messages and room discovery."""
+        owner = body.get("owner")
         if path.startswith("/api/groups/"):
             self.profiles.get(owner)
             self.protection.require_unlocked(owner)
@@ -188,35 +227,10 @@ class Application:
                     body.get("room"),
                     body.get("text"),
                 )
-            raise KeyError(path)
-        if path == "/api/stations/list":
-            return self.network.stations.list(
-                body.get("latitude"), body.get("longitude")
-            )
-        if path == "/api/stations/refresh":
-            return self.network.stations.refresh()
-        if path == "/api/stations/import":
-            text = body.get("document")
-            if not isinstance(text, str):
-                raise ValueError("Choose a station JSON file")
-            return self.network.stations.import_list(text.encode("utf-8"))
-        if path == "/api/stations/from-download":
-            # Native /file/ transfer uses existing bounded, owner-scoped jobs.
-            name, data = self.browser.download(body.get("owner"), body.get("id"))
-            return self.network.stations.import_list(data)
-        if path in (
-            "/api/identity/export",
-            "/api/identity/update",
-            "/api/identity/rename",
-        ):
-            self.protection.require_unlocked(body.get("id"))
-        if path == "/api/messaging/sync":
-            profile = self.profiles.get(body.get("owner"))
-            self.messaging.activate(profile)
-            return self.messaging.outbox.request_sync(profile["id"])
-        if path == "/api/messaging/cancel":
-            profile = self.profiles.get(body.get("owner"))
-            return self.messaging.outbox.cancel(profile["id"], body.get("id"))
+        raise KeyError(path)
+
+    def _post_browser(self, path, body):
+        """Handle DNS, page navigation, source and bookmarks."""
         if path == "/api/dns/list":
             return self.web.servers(body.get("owner"))
         if path == "/api/dns/save":
@@ -280,6 +294,10 @@ class Application:
                     body.get("remove", False),
                 )
             }
+        raise KeyError(path)
+
+    def _post_archives(self, path, body):
+        """Import and export identity backups and message history."""
         if path == "/api/backup/export":
             profile = self.profiles.get(body.get("owner"))
             self.protection.require_unlocked(profile["id"])
@@ -300,6 +318,10 @@ class Application:
                     export_history(self.messaging, profile["id"]),
                 )
             return import_history(self.messaging, profile["id"], body.get("archive"))
+        raise KeyError(path)
+
+    def _post_identity(self, path, body):
+        """Create, import, export and edit identities."""
         if path == "/api/identity/create":
             profile = self.profiles.create(body.get("nickname"))
             self.messaging.activate(profile)
@@ -327,6 +349,10 @@ class Application:
             return profile
         if path == "/api/identity/rename":
             return self.profiles.rename(body.get("id"), body.get("nickname"))
+        raise KeyError(path)
+
+    def _post_settings(self, path, body):
+        """Apply settings and restore saved values if interface changes fail."""
         if path == "/api/settings":
             if self.auto_lora.mode:
                 self.auto_lora.stop()
@@ -341,6 +367,7 @@ class Application:
             except Exception:
                 self.profiles.save_settings(previous)
                 raise
+            self.updates.schedule_changed.set()
             self.fallback.configure(self.profiles.read()["settings"])
             self.messaging.outbox.configure(self.profiles.read()["settings"])
             self.messaging.announce_minutes = self.profiles.read()["settings"][
@@ -351,36 +378,10 @@ class Application:
                 "restartRequired": body.get("transportEnabled", False)
                 != self.network.transport_enabled,
             }
-        if path == "/api/identities/announce":
-            for profile in self.profiles.read()["profiles"]:
-                self.messaging.activate(profile)
-                self.messaging.announce(profile["id"])
-            return {"ok": True}
-        if path == "/api/messaging/attachment":
-            profile = self.profiles.get(body.get("owner"))
-            name, data, image = self.messaging.attachment(
-                profile["id"], body.get("message"), body.get("position")
-            )
-            kind = image_type(data) if image else None
-            return IdentityDownload(
-                name,
-                data,
-                kind[1]
-                if kind
-                else "audio/ogg"
-                if data.startswith(b"OggS") and b"OpusHead" in data[:256]
-                else "application/octet-stream",
-            )
-        if path == "/api/network/start":
-            settings = self.profiles.read()["settings"]
-            if self.network.phase != "running":
-                self.network.transport_enabled = settings.get("transportEnabled", False)
-            self.network.start(
-                settings["localDiscovery"] and not self.no_local,
-                settings["interfaces"],
-                settings.get("localOptions", {}),
-            )
-            return self.network.status()
+        raise KeyError(path)
+
+    def _post_messages(self, path, body):
+        """Handle contact blocking, search, history and message submission."""
         if path == "/api/messaging/block":
             profile = self.profiles.get(body.get("owner"))
             return self.messaging.set_blocked(
@@ -403,7 +404,13 @@ class Application:
                     self.messaging.announce(profile["id"])
                 return identity
             if path.endswith("/history"):
-                self.messaging.remember_peer_names(self.network.status()["announces"])
+                # Saved names need periodic updates, not a full discovery sort on every poll.
+                now = time.monotonic()
+                if now - self.peer_names_refreshed >= 30:
+                    self.messaging.remember_peer_names(
+                        self.network.status()["announces"]
+                    )
+                    self.peer_names_refreshed = now
                 return {
                     "messages": self.messaging.history(
                         profile["id"], around=body.get("around")
@@ -426,6 +433,65 @@ class Application:
                 body.get("content", ""),
                 from_upload(body.get("attachments", [])),
             )
+        raise KeyError(path)
+
+    def _post_pairing(self, path, body):
+        """Create, connect and revoke paired clients."""
+        if path.startswith("/api/pairing/"):
+            if path == "/api/pairing/invite":
+                if type(body.get("allowFirewall", False)) is not bool:
+                    raise ValueError("Firewall choice must be true or false")
+                result = self.pairing.invitation(body.get("host"), body.get("name"))
+                if body.get("allowFirewall"):
+                    from pairing_firewall import allow_listener
+
+                    result["firewall"] = allow_listener(body["host"], result["port"])
+                    (self.profiles.directory / "pairing-firewall-enabled").touch()
+                return result
+            if path == "/api/pairing/connect":
+                return self.pairing.connect(
+                    body.get("code"), body.get("owners"), body.get("name")
+                )
+            if path == "/api/pairing/revoke":
+                return self.pairing.revoke(body.get("id"))
+            if path == "/api/pairing/disconnect":
+                self.pairing.disconnect()
+                return {"ok": True}
+            raise KeyError(path)
+
+    def _post_radio(self, path, body):
+        """List radios and control automatic LoRa mode."""
+        if path == "/api/radio/automatic/start":
+            return self.auto_lora.start(body.get("latitude"), body.get("longitude"))
+        if path == "/api/radio/automatic/stop":
+            return self.auto_lora.stop()
+        if path == "/api/radio/bluetooth":
+            from rnode_config import bluetooth_devices
+
+            return bluetooth_devices(scan=body.get("scan") is True)
+        if path == "/api/radio/ports":
+            from rnode_config import ports
+
+            return ports()
+        raise KeyError(path)
+
+    def _post_stations(self, path, body):
+        """Read and update the local station directory."""
+        if path == "/api/stations/list":
+            return self.network.stations.list(
+                body.get("latitude"), body.get("longitude")
+            )
+        if path == "/api/stations/refresh":
+            return self.network.stations.refresh()
+        if path == "/api/stations/import":
+            text = body.get("document")
+            if not isinstance(text, str):
+                raise ValueError("Choose a station JSON file")
+            return self.network.stations.import_list(text.encode("utf-8"))
+        if path == "/api/stations/from-download":
+            # Native /file/ transfer uses existing bounded, owner-scoped jobs.
+            name, data = self.browser.download(body.get("owner"), body.get("id"))
+            return self.network.stations.import_list(data)
         raise KeyError(path)
 
 

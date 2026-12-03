@@ -2,6 +2,13 @@
 
 Reviewed first-party Python, frontend JavaScript, Android receiver/WebView integration, native build inputs, and repository contents. Vendor code and generated bundles were checked at their integration boundaries.
 
+## 3 December readability review
+
+- Split the 334-line API mutation method into feature handlers. The entry point is now 95 lines; the feature handlers are 15–66 lines. Pairing forwarding and identity-lock checks retain their original order.
+- Removed obsolete packaging commentary from About. Dependency credits, license links and the agreed development acknowledgement remain.
+- Reviewed the longer Python functions and the frontend modules for accumulated workarounds and repetitive prose. Page transfers, archive imports and connection setup still contain longer routines; these need separate focused refactors rather than a mechanical line-count limit.
+- Python lint passes. Private API, identity protection and profile-backup checks pass. Network integration results are recorded in VALIDATION.md.
+
 ## 1 December follow-up
 
 Reviewed the current updater, group UI/status handling, archive validation, local API checks and pairing permissions. Python lint and formatting and the frontend formatting checks pass across first-party sources.
@@ -39,3 +46,9 @@ Messages, images, files and appearance data use the existing LXMF fields. ciXnet
 - Android fingerprint unlocking is unfinished. Windows Hello protects the interface; neither platform encrypts the stored keys or messages itself.
 - Physical-device battery endurance, long idle reception and third-party client behaviour need field testing.
 - Linux packaging needs native verification. Dependency advisory results and platform test notes belong in VALIDATION.md.
+
+## 3 December transfer and import cleanup
+
+Page requests now use separate name-resolution, connection and response-validation methods. Link cleanup still runs when connection setup fails. History import validates messages before the merge transaction; Sideband attachment and contact conversion have separate helpers. Pairing invitation checks remain under the existing lock.
+
+Updated Android, station, migration and contributor documentation. Removed stale prototype notes, outdated audio limitations and repeated testing caveats. Required licenses and the agreed development credit remain.

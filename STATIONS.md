@@ -1,6 +1,6 @@
 # Saved radio stations
 
-Open Settings → Saved stations and radio profiles. The directory is client-wide,
+Open Settings → LoRa radio → Saved stations. The directory is client-wide,
 persists in stations.sqlite, and remains usable without Internet access. Supply
 latitude/longitude to sort by distance; leaving both blank sorts by last heard.
 The position is not saved, uploaded to a directory operator or announced.
@@ -37,14 +37,13 @@ Use my location requests one device location fix on demand. Android asks for for
   `1bedd262220cb020d1f44ebaeb06524c:/file/stations-v1.json`. The address remains editable.
   Request a transfer with “Update over Reticulum”. Existing owner-scoped browser jobs carry the file and the
   validated JSON is imported after completion. Closing the dialog cancels a
-  pending transfer. Review the chosen source: imports are not independently
-  signed station truth. Their advertised metadata may be incorrect.
+  pending transfer. Station lists are unsigned; check the source before importing.
 
 The station file is published under the existing ciXnet website at
 `nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`.
 The native NomadNet handler is active on the same website identity; a client download and import passed.
 The gateway HTTPS copy is published. The HTTPS endpoint
-requires TLS even if the separate information page stays plain HTTP. A failure
+requires TLS. The gateway information page also supports HTTPS. A failure
 is visible in the dialog; there is no fallback to scraping RMAP. No automatic
 client update loop or bundled third-party snapshot is enabled in this preview.
 
@@ -105,7 +104,7 @@ Automatic mode and its public station candidates survive a restart. The position
 used to select them is not saved. **Stop automatic mode** restores the previous
 radio configuration; saving manual interface settings also stops automatic mode.
 A tuning error is shown in the dialog and restores the previous settings. Fix
-the USB connection and press the button again to retry.
+the radio connection and press the button again to retry.
 
 ## Local profiles
 
@@ -114,10 +113,10 @@ compiler commands merge these after filtering the upstream RMAP snapshot. Local
 entries are deliberate operator additions and do not need a month of RMAP history.
 Do not invent sightings: zero first/last-heard timestamps mean no observation.
 
-The planned Drum Head profile uses 915 MHz, 500 kHz bandwidth, SF10, CR 4/5,
-and approximate village coordinates (45.150, -61.603). Its temporary catalog ID
-is not a Reticulum transport identity. Replace it with the PiWorker transport ID
-and remove “planned” when the radio is installed and tested.
+The Drum Head station uses 915 MHz, 500 kHz bandwidth, SF10, CR 4/5,
+and approximate village coordinates (45.150, -61.603). Its transport identity is
+`2d489ffa2690c58c8089d9be7e26141c`. The PiWorker radio has an Ethernet uplink
+to the gateway; the phone reaches it through LoRa. Device test results are recorded in VALIDATION.md.
 
 The published list is available at `https://gw.cixnet.org/stations-v1.json`,
 through the existing website's NomadNet `/file/stations-v1.json`, and its NomadPL

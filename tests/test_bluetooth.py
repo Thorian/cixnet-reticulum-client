@@ -92,6 +92,19 @@ class BluetoothTests(unittest.TestCase):
         self.assertEqual(radio.timeout, 1500)
         adapter.BluetoothSerial.assert_called_once_with("AA:BB:CC:DD:EE:FF", "ble")
         configure.assert_called_once()
+        # A missing radio never opened a stream, but disabling it must still work.
+        radio.serial = None
+        radio.online = False
+        radio.detach()
+        self.assertTrue(radio.detached)
+        self.assertFalse(radio.online)
+        radio.serial = Mock(is_open=False)
+        radio.detach()
+        radio.serial.close.assert_called_once()
+        with patch.object(module.time, "sleep"):
+            with patch.object(radio, "open_port") as reopen:
+                radio.reconnect_port()
+        reopen.assert_not_called()
         with self.assertRaises(ValueError):
             native_bluetooth_driver(
                 source.replace("def open_port(self):", "def upstream_changed(self):")
