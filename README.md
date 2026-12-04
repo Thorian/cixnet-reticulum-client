@@ -10,29 +10,71 @@ A free Reticulum client for Windows and Android, with messaging, network browsin
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
-![A ciXnet conversation on Android](manual/images/02-conversation.png)
+## A look inside
 
-The screenshot uses demonstration messages. Read the [user guide](manual/MANUAL.md) for setup and everyday use.
+<table>
+<tr>
+<td align="center"><img src="manual/images/02-conversation.png" width="260" alt="Android conversation with received messages and delivery marks"></td>
+<td align="center"><img src="manual/images/03-phone-pairing.png" width="260" alt="Android phone pairing controls for approving desktop access"></td>
+</tr>
+<tr>
+<td><strong>Messages, saved on your device.</strong><br>Send text, photos, files and voice notes. Search previous conversations and keep your history when you change connections.</td>
+<td><strong>Your phone, from your computer.</strong><br>Pair a desktop with your phone to use its existing conversations over an encrypted connection.</td>
+</tr>
+</table>
 
-## What it does
+Android screenshots use demonstration identities and messages. Layout may differ between versions.
 
-- Direct LXMF messaging, saved conversations and message search.
-- RRC group rooms with saved hubs, automatic reconnection, searchable public room lists and local history.
-- Ogg/Opus voice notes with recording and playback.
-- Day, night and device-following appearance.
-- Files, images and photos, with optional image reduction before sending.
-- Multiple identities, editable names and symbols, key import/export and contact blocking.
-- Full profile backup and restore with identity keys, history, bookmarks and preferences.
-- Conversation archive export/import with attachments and duplicate-safe restore; MeshChatX v2 message import.
-- Read-only source tools for converting Sideband and original MeshChat history databases.
-- Several propagation mailboxes, persistent retries and recipient receipts.
-- Standard NomadNet pages and separate NomadPL HTML browsing.
-- DNS authorities with locally assigned suffixes, persistent bookmarks and an external-browser bridge for NomadNet and NomadPL pages.
-- Encrypted phone pairing so the desktop can use the phone's existing history.
-- A saved radio-station directory that learns discovery announces and sorts candidates by location.
-- USB RNodes on Windows/Linux and Bluetooth LE or Classic RNodes on Android, with nearby-profile tuning and receive-only mode.
+### Use a radio when you need one
 
-Messaging uses standard Reticulum and LXMF protocols. ciXnet's additional services use their own application namespaces.
+![LoRa settings in the desktop client, with a saved USB RNode and nearby-station controls](manual/images/05-lora-settings.png)
+
+LoRa has its own Settings section. Add a USB RNode on Windows/Linux or a Bluetooth RNode on Android, then use nearby station profiles as a starting point. Automatic LoRa mode can try the candidate settings; a nearby listing alone does not confirm a working radio link.
+
+### Browse the network
+
+Read standard NomadNet pages or NomadPL HTML sites. Save bookmarks, assign a suffix to a DNS authority, and open either kind of page in your regular browser through the local bridge. ciXnet carries the requests over Reticulum while it is running.
+
+[Browsing and downloads →](manual/MANUAL.md#view-source-and-open-externally)
+
+## How messages travel
+
+```mermaid
+flowchart LR
+    A[Your ciXnet client] -->|Recipient reachable| B[Recipient's LXMF client]
+    A -->|Recipient unavailable| C[Propagation mailbox]
+    C -->|Recipient collects later| B
+    classDef client fill:#e6f2eb,stroke:#26704b,color:#173b2b
+    classDef mailbox fill:#f3f5f3,stroke:#64756b,color:#263d30
+    class A,B client
+    class C mailbox
+```
+
+Reticulum can carry these connections over local Wi-Fi, the Internet, LoRa or other supported links. Both clients need a reachable path for a direct exchange; a mailbox holds a copy for later pickup. Delivery marks distinguish mailbox storage from receipt by the recipient's client.
+
+You can configure several mailboxes for disconnected networks. Other people can use a different LXMF client—ordinary messages do not require ciXnet at both ends.
+
+## What you can do
+
+| Everyday use | Connections and continuity |
+| --- | --- |
+| Direct messages, message search, files, photos and Opus voice notes | Multiple propagation mailboxes and persistent sending retries |
+| RRC group rooms with saved hubs, room lists and local history | USB and Android Bluetooth RNodes, nearby station profiles and automatic tuning |
+| NomadNet and NomadPL browsing, bookmarks and DNS suffixes | Encrypted desktop-to-phone pairing |
+| Multiple identities, editable names and symbols, contact blocking | Profile backups, identity export and conversation archives |
+| Day, night and device-following appearance | History migration tools for MeshChatX, Sideband and original MeshChat |
+
+Messaging uses standard Reticulum and LXMF protocols. NomadPL and retdns are separate services.
+
+## Try it and tell us what happened
+
+1. Install the client and create or import an identity. Fresh installs include a gateway connection; you can change or remove it.
+2. Exchange a message, browse a page, or connect your RNode.
+3. [Report a problem](https://github.com/Thorian/cixnet-reticulum-client/issues) with your app version, device and the steps that caused it. Remove private messages and keys from attachments.
+
+Cross-client exchanges and reports from different Android devices are especially useful. You do not need a radio to try the app.
+
+[User guide](manual/MANUAL.md) · [Identity and history migration](MIGRATION.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Platforms
 
@@ -100,9 +142,9 @@ Tests create temporary identities and loopback connections. They do not need you
 
 ## Current limits
 
-The client is a development preview. Android fingerprint unlocking, automatic radio scanning/tuning and automatic start after reboot are not implemented. Long idle periods and battery use still need more phone testing.
+The client is a development preview. Android fingerprint unlocking, Android USB RNodes and automatic start after reboot are not implemented. Long idle periods and battery use still need more phone testing.
 
-The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The station-list HTTPS and Reticulum endpoints also need deployment. The client does not scrape RMAP; our server-side compiler is prepared for a weekly update, pending data redistribution agreement.
+The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The compiled station list is available through HTTPS and the existing ciXnet NomadNet site. The client does not scrape RMAP; our server-side compiler is prepared for a weekly update, pending data redistribution agreement.
 
 Custom DNS authorities must support retdns 0.3 signed-announce replies. The default `.cix` authority already supports them.
 
