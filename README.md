@@ -144,7 +144,7 @@ Tests create temporary identities and loopback connections. They do not need you
 
 The client is a development preview. Android fingerprint unlocking, Android USB RNodes and automatic start after reboot are not implemented. Long idle periods and battery use still need more phone testing.
 
-The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The compiled station list is available through HTTPS and the existing ciXnet NomadNet site. The client does not scrape RMAP; our server-side compiler is prepared for a weekly update, pending data redistribution agreement.
+The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The compiled station list is available through HTTPS and the existing ciXnet NomadNet site.
 
 Custom DNS authorities must support retdns 0.3 signed-announce replies. The default `.cix` authority already supports them.
 
