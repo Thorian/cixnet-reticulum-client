@@ -1,3 +1,9 @@
+import { jumpMicronAnchor } from "./micron-anchors.js";
+import {
+  MicronPartials,
+  requestPartial,
+  queueNativeAsset,
+} from "./micron-partials.js";
 import { freshness, applyFreshness } from "./announce-freshness.js";
 import { lxmfAddress } from "./lxmf-links.js";
 import { nomadnetLink } from "./nomadnet-links.js";
@@ -39,6 +45,7 @@ function browseSelection() {
 }
 let frameContext = null;
 let mountedOwner = null;
+let pagePartials = null;
 
 /** Locking or changing identity must discard its live browser document. */
 export function resetBrowser() {
@@ -116,6 +123,8 @@ export function initBrowser(callbacks) {
 
 /** Cancel active page work and invalidate callbacks from the previous navigation. */
 export function leaveBrowser() {
+  pagePartials?.close();
+  pagePartials = null;
   finishLoading();
   frameContext?.finishActivity?.();
   pendingNavigation = null;
@@ -147,7 +156,7 @@ export function renderBrowse() {
   $("browser-dns").onclick = () => renderDNS();
   $("browser-external").onclick = async () => {
     const page = state.history[state.index];
-    if (!page?.frame) return;
+    if (!page) return;
     try {
       const named = page.url.startsWith("nomadpl://")
         ? page.url
@@ -286,8 +295,7 @@ function updateButtons() {
       frameContext.unsynced,
   );
   $("browser-source").disabled = state.index < 0 || unsynced;
-  $("browser-external").disabled =
-    !state.history[state.index]?.frame || unsynced;
+  $("browser-external").disabled = state.index < 0 || unsynced;
   $("browser-back").disabled = state.index <= 0;
   $("browser-forward").disabled = state.index >= state.history.length - 1;
   $("browser-reload").disabled = state.index < 0;
@@ -498,6 +506,8 @@ export function renderBrowseNodes() {
 
 /** Display a stored page using the appropriate native renderer or isolated frame. */
 function paint(page) {
+  pagePartials?.close();
+  pagePartials = null;
   $("browser-address").value = page.url;
   $("browser-identify").setAttribute(
     "aria-pressed",
@@ -564,17 +574,47 @@ function paint(page) {
     return;
   }
   try {
+    const root = $("browser-document");
+    const owner = model.active.id;
+    const trimImages = () => {
+      const older = [...sessions.values()]
+        .flatMap((state) => state.history)
+        .filter((item) => item !== page);
+      trimImageCaches([...older, page]);
+    };
+    const renderFragment = (element, source, base, depth) =>
+      renderMicron(
+        element,
+        source,
+        (target, fields, origin) => navigateLink(target, fields, base, origin),
+        (target, image) => {
+          const absolute = target.startsWith(":/")
+            ? base.split(":")[0] + target
+            : target.startsWith("/")
+              ? base.split(":")[0] + ":" + target
+              : target;
+          loadMicronImage(page, absolute, image, trimImages);
+        },
+        (block, node) => pagePartials.add(block, node, base, depth),
+      );
+    pagePartials = new MicronPartials({
+      request: (url, base, data, signal) =>
+        queueNativeAsset(() =>
+          requestPartial(api, owner, page.identify, url, base, data, signal),
+        ),
+      render: renderFragment,
+      visible: () =>
+        !document.hidden &&
+        model.tab === "browse" &&
+        model.active?.id === owner,
+      fields: (selectors) => collectMicronFields(root, selectors),
+    });
     renderMicron(
-      $("browser-document"),
+      root,
       page.source,
-      (target, fields) => navigateLink(target, fields),
-      (target, image) =>
-        loadMicronImage(page, target, image, () => {
-          const older = [...sessions.values()]
-            .flatMap((state) => state.history)
-            .filter((item) => item !== page);
-          trimImageCaches([...older, page]);
-        }),
+      (target, fields, origin) => navigateLink(target, fields, null, origin),
+      (target, image) => loadMicronImage(page, target, image, trimImages),
+      (block, node) => pagePartials.add(block, node, page.resolved || page.url),
     );
   } catch (error) {
     $("browser-document").textContent = error.message;
@@ -614,27 +654,18 @@ function showHistory(index) {
 }
 
 /** Scroll to a native page anchor while treating malformed escapes literally. */
-function jump(anchor) {
-  try {
-    anchor = decodeURIComponent(anchor);
-  } catch {
-    /* Invalid percent escapes are literal anchors. */
-  }
-  const root = $("browser-document");
-  const target = [...root.querySelectorAll("[data-micron-anchor]")].find(
-    (item) => item.dataset.micronAnchor === anchor,
-  );
-  if (!anchor) root.scrollTop = 0;
-  else if (target) {
-    target.closest("details")?.setAttribute("open", "");
-    target.scrollIntoView({ block: "start" });
-  }
+function jump(anchor, origin = null) {
+  jumpMicronAnchor($("browser-document"), anchor, origin);
 }
 
 /** Handle in-page anchors and messaging links before opening a normal page. */
-function navigateLink(target, fields = []) {
+function navigateLink(target, fields = [], base = null, origin = null) {
+  if (target.startsWith("p:")) {
+    pagePartials?.refresh(target.slice(2).split(/[,|]/));
+    return;
+  }
   if (target.startsWith("#")) {
-    jump(target.slice(1));
+    jump(target.slice(1), origin);
     return;
   }
   const message = lxmfAddress(target);
@@ -645,7 +676,7 @@ function navigateLink(target, fields = []) {
   const data = fields.length
     ? collectMicronFields($("browser-document"), fields)
     : null;
-  openBrowserURL(target, data);
+  openBrowserURL(target, data, false, false, base);
 }
 
 /** Start navigation and ignore results that belong to a superseded request. */
@@ -654,6 +685,7 @@ export async function openBrowserURL(
   data = null,
   replace = false,
   sourceView = false,
+  requestBase = null,
 ) {
   if (model.tab !== "browse" || !$("browser-document")) return;
   try {
@@ -686,8 +718,12 @@ export async function openBrowserURL(
   const owner = model.active.id;
   const state = session();
   const base =
-    state.history[state.index]?.resolved || state.history[state.index]?.url;
-  const anchor = url.includes("#") ? url.slice(url.indexOf("#") + 1) : null;
+    requestBase ||
+    state.history[state.index]?.resolved ||
+    state.history[state.index]?.url;
+  const anchor = url.includes("#")
+    ? url.slice(url.indexOf("#") + 1)
+    : (data?.var_anchor ?? null);
   document.querySelector(".app-body").classList.add("mobile-content");
   $("browser-stop").hidden = false;
   $("browser-status").textContent = "Finding node…";

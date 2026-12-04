@@ -334,7 +334,7 @@ NomadPL pages run separately from the client interface. Images, scripts and othe
 
 **View source** uses the captured response for the current page. It does not fetch the page again. Saved source is temporary. If it is no longer available, the client tells you without fetching it again.
 
-The external-browser action opens supported pages in an ordinary browser through ciXnet’s local bridge. Addresses can use destination-based or name-based `.localhost` hostnames. Keep ciXnet running: those addresses depend on its local gateway and are not public websites.
+The external-browser action opens NomadNet Micron and NomadPL HTML pages in an ordinary browser through ciXnet’s local bridge. Addresses can use destination-based or name-based `.localhost` hostnames. NomadNet pages use the same renderer and styles as the client, including forms, images and embedded pages. Keep ciXnet running: those addresses depend on its local gateway and are not public websites.
 
 ## Names, DNS and bookmarks
 

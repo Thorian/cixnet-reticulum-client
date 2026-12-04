@@ -3033,3 +3033,37 @@ body.using-phone .identity-screen {
     line-height: 1.4;
   }
 }
+
+/* ASCII descenders must clear the background painted by the following row. */
+.micron-ascii-grid {
+  line-height: 1.25;
+}
+
+.micron-ascii-grid > div > span {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.micron-character-rule {
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.micron-custom-fold > summary {
+  list-style: none;
+}
+.micron-custom-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.micron-custom-fold > summary::before {
+  content: var(--fold-closed) " ";
+}
+.micron-custom-fold[open] > summary::before {
+  content: var(--fold-open) " ";
+}
+.micron-table td,
+.micron-table th {
+  overflow-wrap: anywhere;
+}

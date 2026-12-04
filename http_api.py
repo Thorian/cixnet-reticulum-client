@@ -48,6 +48,7 @@ class Application:
         self.protection = IdentityProtection(profiles.directory)
         self.web = WebServices(profiles, parent_origin=self.origin, ui_root=ui_root)
         self.browser = NomadBrowser(profiles, self.web)
+        self.web.native = self.browser
         from groups import Groups
 
         self.groups = Groups(profiles, network)

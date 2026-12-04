@@ -1,5 +1,17 @@
 # Validation — 1 December 2026
 
+## 0.2.1 browser bridge — 3 December 2026
+
+- Opened the live Search NomadPL site at its standalone hash.localhost bridge origin, followed About Search and returned home, then submitted a search and received results.
+- All three external-browser regression tests passed: hostname/origin boundaries, per-identity ports, revocation, saved port reuse, invalid host rejection and a 17 MB binary download. Those automated tests use a mocked remote service; the browser walkthrough used the real Search service.
+- Extended the bridge to native Micron pages and visually checked the live character-art page in a standalone browser tab. Four backend bridge tests and 46 affected frontend checks passed. Android browser launch was not retested.
+
+## Micron compatibility — 3 December 2026
+
+- All 84 frontend tests passed after the initial renderer changes. After fixing refreshes requested during an active partial transfer, all 45 affected renderer, browser-link and frontend checks passed, including ten new compatibility tests.
+- Rebuilt the browser bundle. Tests cover partial cancellation and serialization, form fields, targeted refreshes, nested anchors, grayscale colours, table delimiters, image properties, heading styles and divider semantics.
+- Android packaging and phone layout checks have not been run for these changes.
+
 ## 0.1.14 — 2 December 2026
 
 - Settings uses a fixed frame and vertical navigation. Browser measurements confirmed identical bounds before and after switching General/LoRa. Frontend checks and UI formatting passed.

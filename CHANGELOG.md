@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 3 December 2026
+
+- Open NomadNet pages in an external browser using the same Micron renderer as the client.
+- Support Micron partial pages and targeted refresh, table layout, grayscale colours, custom fold indicators and image sizing.
+- Fix heading style leakage, nested anchors, next-heading links and divider colours.
+- Preserve character-art spacing and coloured ASCII backgrounds.
+
 ## 0.2.0 — 3 December 2026
 
 - Disable or remove a Bluetooth RNode even when the radio is disconnected. Removed radios no longer reconnect after a pending retry delay.

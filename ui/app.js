@@ -70,6 +70,7 @@ function syncAnnounceClock() {
 function showTab(tab) {
   if (model.tab === "groups" && tab !== "groups") leaveGroups();
   model.tab = tab;
+  document.dispatchEvent(new Event("cixnet-tab-change"));
   syncAnnounceClock();
   $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
   $("browse-detail").classList.toggle("hidden", tab !== "browse");

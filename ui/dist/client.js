@@ -14438,6 +14438,157 @@
     clearAttachmentPreviews();
   }
 
+  // ui/micron-anchors.js
+  function jumpMicronAnchor(root, anchor, origin = null) {
+    try {
+      anchor = decodeURIComponent(anchor);
+    } catch {
+    }
+    let target = [...root.querySelectorAll("[data-micron-anchor]")].find(
+      (item) => item.dataset.micronAnchor === anchor
+    );
+    if (!anchor)
+      target = [...root.querySelectorAll("h1,h2,h3,h4,h5,h6,summary")].find(
+        (heading) => origin ? !!(origin.compareDocumentPosition(heading) & 4) : heading.getBoundingClientRect().top > root.getBoundingClientRect().top
+      );
+    if (target) {
+      let fold = target.closest("details");
+      while (fold) {
+        fold.open = true;
+        fold = fold.parentElement?.closest("details");
+      }
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+
+  // ui/micron-partials.js
+  var assetQueue = Promise.resolve();
+  function queueNativeAsset(operation) {
+    const result = assetQueue.catch(() => {
+    }).then(operation);
+    assetQueue = result;
+    return result;
+  }
+  var MicronPartials = class {
+    constructor({ request, render, visible, fields, changed = () => {
+    } }) {
+      Object.assign(this, { request, render, visible, fields, changed });
+      this.entries = [];
+      this.closed = false;
+      this.running = false;
+      this.resume = () => this.sync();
+      document.addEventListener("visibilitychange", this.resume);
+      document.addEventListener("cixnet-tab-change", this.resume);
+    }
+    add(block, element, base, depth = 0) {
+      this.entries = this.entries.filter((entry) => entry.element.isConnected);
+      if (depth >= 4 || this.entries.length >= 32) {
+        element.textContent = "Embedded page limit reached";
+        return;
+      }
+      const id = block.fields.find((field) => field.startsWith("pid="))?.slice(4);
+      this.entries.push({ block, element, base, depth, id, due: Date.now() });
+      this.sync();
+    }
+    refresh(ids) {
+      for (const entry of this.entries) {
+        if (ids.includes(entry.id)) {
+          entry.due = Date.now();
+          entry.revision = (entry.revision || 0) + 1;
+        }
+      }
+      this.sync();
+    }
+    sync() {
+      clearTimeout(this.timer);
+      if (this.closed || !this.visible()) {
+        this.abort?.abort();
+        return;
+      }
+      if (!this.running) this.pump();
+    }
+    async pump() {
+      if (this.closed || this.running || !this.visible()) return;
+      this.entries = this.entries.filter((entry2) => entry2.element.isConnected);
+      const entry = this.entries.filter((item) => Number.isFinite(item.due)).sort((a, b) => a.due - b.due)[0];
+      if (!entry) return;
+      if (entry.due > Date.now()) {
+        this.timer = setTimeout(() => this.pump(), entry.due - Date.now());
+        return;
+      }
+      this.running = true;
+      const revision = entry.revision;
+      const abort = new AbortController();
+      this.abort = abort;
+      try {
+        const result = await this.request(
+          entry.block.target,
+          entry.base,
+          this.fields(entry.block.fields),
+          abort.signal
+        );
+        if (abort.signal.aborted || this.closed || !entry.element.isConnected)
+          return;
+        this.render(entry.element, result.source, result.url, entry.depth + 1);
+        this.changed();
+        if (entry.revision === revision)
+          entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
+      } catch (error) {
+        if (!abort.signal.aborted && entry.element.isConnected) {
+          entry.element.textContent = "Embedded page: " + error.message;
+          if (entry.revision === revision)
+            entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
+        }
+      } finally {
+        this.running = false;
+        this.abort = null;
+        this.sync();
+      }
+    }
+    close() {
+      this.closed = true;
+      clearTimeout(this.timer);
+      this.abort?.abort();
+      this.entries = [];
+      document.removeEventListener("visibilitychange", this.resume);
+      document.removeEventListener("cixnet-tab-change", this.resume);
+    }
+  };
+  async function requestPartial(api2, owner, identify, url, base, data, signal) {
+    if (signal.aborted) throw new Error("Cancelled");
+    const job = await api2("browser/open", { owner, identify, url, base, data });
+    const cancel = () => api2("browser/cancel", { owner, id: job.id }).catch(() => {
+    });
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const deadline = Date.now() + 13e4;
+      while (!signal.aborted && Date.now() < deadline) {
+        const result = await api2("browser/status", { owner, id: job.id });
+        if (result.phase === "done") {
+          if (result.frame || result.download || typeof result.source !== "string")
+            throw new Error("Expected a Micron page");
+          return result;
+        }
+        if (["error", "cancelled"].includes(result.phase))
+          throw new Error(result.error || "Cancelled");
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer3);
+            signal.removeEventListener("abort", done);
+            resolve();
+          };
+          const timer3 = setTimeout(done, 700);
+          signal.addEventListener("abort", done, { once: true });
+          if (signal.aborted) done();
+        });
+      }
+      throw new Error(signal.aborted ? "Cancelled" : "Embedded page timed out");
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      await cancel();
+    }
+  }
+
   // ui/announce-freshness.js
   function freshness(received, now = Date.now() / 1e3) {
     const age = Math.max(0, now - Number(received));
@@ -14538,7 +14689,6 @@
     return null;
   }
   var AUTO_IMAGE_BYTES = 64 * 1024;
-  var imageQueue = Promise.resolve();
   function trimImageCaches(pages, limit = 16 * 1024 * 1024) {
     let retained = 0;
     for (const page of [...pages].reverse()) {
@@ -14632,8 +14782,7 @@
     };
     const enqueue = (automatic) => {
       button.disabled = true;
-      imageQueue = imageQueue.catch(() => {
-      }).then(() => load(automatic));
+      queueNativeAsset(() => load(automatic));
     };
     button.onclick = () => enqueue(false);
     enqueue(!page.images.has(target));
@@ -14641,6 +14790,10 @@
 
   // ui/micron.js
   function micronColor(value) {
+    if (/^g[0-9]{2}$/.test(value || "")) {
+      const shade = Math.round(Number(value.slice(1)) * 255 / 100);
+      return `rgb(${shade}, ${shade}, ${shade})`;
+    }
     return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || "") ? `#${value}` : null;
   }
   function inline(text, state) {
@@ -14763,7 +14916,7 @@
     if (typeof source !== "string" || source.length > 1024 * 1024)
       throw new Error("Micron page exceeds the 1 MiB rendering limit.");
     source = source.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
-    const document2 = { blocks: [], fg: null, bg: null };
+    const document2 = { blocks: [], fg: null, bg: null, foldGlyphs: null };
     const state = { style: {}, align: "left", depth: 0 };
     let literal = null, table = null;
     for (let line of source.split("\n")) {
@@ -14781,23 +14934,35 @@
       }
       if (line.startsWith("#")) {
         const color = line.match(
-          /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)$/
+          /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|g[0-9]{2})$/
         );
         if (color) document2[color[1]] = micronColor(color[2]);
+        const fold = line.match(/^#!fold\s+(\S+)(?:\s+(\S+))?/);
+        if (fold) document2.foldGlyphs = [fold[1], fold[2] || fold[1]];
         continue;
       }
       if (/^`t(?:[lcr])?\d*$/.test(line)) {
         if (table) table = null;
         else {
-          table = { type: "table", rows: [], depth: state.depth };
+          const options = line.match(/^`t([lcr])?(\d*)$/);
+          table = {
+            type: "table",
+            rows: [],
+            depth: state.depth,
+            align: { l: "left", c: "center", r: "right" }[options[1]] || state.align,
+            maxWidth: Math.max(1, Math.min(1e3, Number(options[2]) || 100))
+          };
           document2.blocks.push(table);
         }
         continue;
       }
       if (table) {
         const cells = tableCells(line);
-        if (cells.length && cells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+        if (cells.length && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) {
           table.header = true;
+          table.columns = cells.map(
+            (cell) => cell.endsWith(":") ? cell.startsWith(":") ? "center" : "right" : "left"
+          );
           continue;
         }
         table.rows.push(cells.map((cell) => inline(cell, state)));
@@ -14816,14 +14981,22 @@
         state.depth = 0;
         line = line.slice(1);
       }
-      const heading = !escaped && line.match(/^(>+)(.*)$/);
+      const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
+      if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
+        line = line.replace(/^>+/, "");
       if (heading) {
         state.depth = Math.min(20, heading[1].length);
         line = heading[2];
       }
       if (heading && !line) continue;
       if (!escaped && line.startsWith("-")) {
-        document2.blocks.push({ type: "rule", depth: state.depth });
+        const divider = Array.from(line.trimEnd());
+        document2.blocks.push({
+          type: "rule",
+          depth: state.depth,
+          marker: divider.length === 2 ? divider[1] : null,
+          style: { ...state.style }
+        });
         continue;
       }
       if (!escaped && line.startsWith("`(")) {
@@ -14838,25 +15011,35 @@
             target: parts.at(-1).trim(),
             width: properties.w,
             height: properties.h,
-            align: { c: "center", l: "left", r: "right" }[properties.a] || state.align,
+            align: {
+              c: "center",
+              l: "left",
+              r: "right",
+              center: "center",
+              left: "left",
+              right: "right"
+            }[properties.a] || state.align,
             depth: state.depth
           });
         }
         continue;
       }
       if (!escaped && line.startsWith("`{")) {
-        const target = line.slice(2).split(/[`}]/)[0];
+        const parts = line.slice(2, line.lastIndexOf("}")).split("`");
+        const interval = Number(parts[1]);
         document2.blocks.push({
-          type: "line",
+          type: "partial",
+          target: parts[0],
+          interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
+          fields: (parts[2] || "").split("|").filter(Boolean),
           depth: state.depth,
-          align: state.align,
-          inlines: [
-            { type: "link", label: "Open embedded page", target, fields: [] }
-          ]
+          align: state.align
         });
         continue;
       }
+      const previousStyle = heading ? { ...state.style } : null;
       const tokens = inline(line, state);
+      if (heading) state.style = previousStyle;
       const block = {
         type: heading ? "heading" : "line",
         depth: state.depth,
@@ -14895,7 +15078,7 @@
         } else {
           node = document.createElement("button");
           node.type = "button";
-          node.onclick = () => onLink(token.target, token.fields);
+          node.onclick = () => onLink(token.target, token.fields, node);
         }
         node.textContent = token.label;
         node.className = "micron-link";
@@ -14933,11 +15116,20 @@
       const text = block.inlines?.every((token) => token.type === "text") ? block.inlines.map((token) => token.text).join("") : "";
       const ink = text.replace(/\s/g, "");
       const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
-      if (block.type === "line" && pixels >= 8 && pixels >= ink.length / 2) {
+      const boxRow = pixels >= 2 && pixels >= ink.length / 2;
+      const asciiRow = text.length >= 16 && ink.length >= 6 && /^[_/\\|()[\]`'^~+\-= .,]+$/.test(text);
+      const paintedSpace = !ink && block.inlines?.some((token) => token.style?.bg) && result.at(-1)?.type === "art";
+      if (block.type === "line" && (boxRow || asciiRow || paintedSpace)) {
         const previous = result.at(-1);
         if (previous?.type === "art" && previous.depth === block.depth && previous.align === block.align)
           previous.lines.push(block.inlines);
-        else result.push({ ...block, type: "art", lines: [block.inlines] });
+        else
+          result.push({
+            ...block,
+            type: "art",
+            ascii: asciiRow,
+            lines: [block.inlines]
+          });
       } else result.push(block);
     }
     return result;
@@ -14969,7 +15161,7 @@
       artLayouts.set(root, observer);
     }
   }
-  function renderMicron(root, source, onLink, onImage = null) {
+  function renderMicron(root, source, onLink, onImage = null, onPartial = null) {
     const page = parseMicron(source);
     artLayouts.get(root)?.disconnect();
     artLayouts.delete(root);
@@ -14987,6 +15179,7 @@
         element = document.createElement("div");
         const grid = document.createElement("div");
         grid.className = "micron-art-grid";
+        if (block.ascii) grid.classList.add("micron-ascii-grid");
         for (const tokens of block.lines) {
           const row = document.createElement("div");
           appendTokens(row, tokens, onLink);
@@ -14994,6 +15187,12 @@
         }
         element.append(grid);
         parent.append(element);
+      } else if (block.type === "partial") {
+        element = document.createElement("div");
+        element.textContent = "Loading embedded page\u2026";
+        parent.append(element);
+        if (onPartial) onPartial(block, element);
+        else element.textContent = "Embedded page loading is unavailable";
       } else if (block.type === "image") {
         element = document.createElement("div");
         const image = document.createElement("img");
@@ -15002,8 +15201,11 @@
         image.style.objectFit = "contain";
         for (const dimension of ["width", "height"]) {
           const value = block[dimension];
-          if (/^[1-9][0-9]{0,3}$/.test(value || ""))
-            image[dimension] = Number(value);
+          if (value === "n") image.style[dimension] = "auto";
+          else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
+            image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
+          else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
+            image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
         }
         element.append(image);
         parent.append(element);
@@ -15011,19 +15213,43 @@
       } else if (block.type === "heading" && block.folded !== null) {
         const details = document.createElement("details");
         details.open = !block.folded;
+        if (page.foldGlyphs) {
+          details.classList.add("micron-custom-fold");
+          details.style.setProperty(
+            "--fold-open",
+            JSON.stringify(page.foldGlyphs[0])
+          );
+          details.style.setProperty(
+            "--fold-closed",
+            JSON.stringify(page.foldGlyphs[1])
+          );
+        }
         parent.append(details);
         element = document.createElement("summary");
         details.append(element);
         folds.push({ depth: block.depth, node: details });
         appendTokens(element, block.inlines, onLink);
+      } else if (block.type === "rule" && block.marker) {
+        element = document.createElement("div");
+        element.className = "micron-character-rule";
+        element.setAttribute("role", "separator");
+        styleElement(element, block.style);
+        element.textContent = block.marker.repeat(512);
+        parent.append(element);
       } else if (block.type === "table") {
         element = document.createElement("table");
+        element.style.maxWidth = `${block.maxWidth}ch`;
+        element.style.width = "100%";
+        element.style.tableLayout = "fixed";
+        if (block.align === "center") element.style.marginInline = "auto";
+        else if (block.align === "right") element.style.marginLeft = "auto";
         block.rows.forEach((row, index) => {
           const tr = document.createElement("tr");
-          row.forEach((tokens) => {
+          row.forEach((tokens, column) => {
             const td = document.createElement(
               block.header && index === 0 ? "th" : "td"
             );
+            td.style.textAlign = block.columns?.[column] || "left";
             appendTokens(td, tokens, onLink);
             tr.append(td);
           });
@@ -15038,9 +15264,14 @@
         else if (block.text) element.textContent = block.text;
         parent.append(element);
       }
+      if (block.type === "rule") styleElement(element, block.style);
       element.classList.add("micron-" + block.type);
       element.style.textAlign = block.align || "left";
       element.style.marginInline = `${Math.max(0, block.depth - 1) * 2}ch`;
+      if (block.type === "table") {
+        if (block.align === "center") element.style.marginInline = "auto";
+        else if (block.align === "right") element.style.marginLeft = "auto";
+      }
       if (block.anchor) element.dataset.micronAnchor = block.anchor;
     }
     fitMicronArt(root);
@@ -15087,6 +15318,7 @@
   }
   var frameContext = null;
   var mountedOwner = null;
+  var pagePartials = null;
   function resetBrowser() {
     leaveBrowser();
     frameContext = null;
@@ -15147,6 +15379,8 @@
     };
   }
   function leaveBrowser() {
+    pagePartials?.close();
+    pagePartials = null;
     finishLoading();
     frameContext?.finishActivity?.();
     pendingNavigation = null;
@@ -15174,7 +15408,7 @@
     $("browser-dns").onclick = () => renderDNS();
     $("browser-external").onclick = async () => {
       const page = state.history[state.index];
-      if (!page?.frame) return;
+      if (!page) return;
       try {
         const named = page.url.startsWith("nomadpl://") ? page.url : page.resolved;
         const result = await api("browser/external", {
@@ -15289,7 +15523,7 @@
       state.history[state.index]?.frame && frameContext?.frame.isConnected && frameContext.unsynced
     );
     $("browser-source").disabled = state.index < 0 || unsynced;
-    $("browser-external").disabled = !state.history[state.index]?.frame || unsynced;
+    $("browser-external").disabled = state.index < 0 || unsynced;
     $("browser-back").disabled = state.index <= 0;
     $("browser-forward").disabled = state.index >= state.history.length - 1;
     $("browser-reload").disabled = state.index < 0;
@@ -15457,6 +15691,8 @@
     }
   }
   function paint2(page) {
+    pagePartials?.close();
+    pagePartials = null;
     $("browser-address").value = page.url;
     $("browser-identify").setAttribute(
       "aria-pressed",
@@ -15515,14 +15751,36 @@
       return;
     }
     try {
+      const root = $("browser-document");
+      const owner = model.active.id;
+      const trimImages = () => {
+        const older = [...sessions.values()].flatMap((state) => state.history).filter((item) => item !== page);
+        trimImageCaches([...older, page]);
+      };
+      const renderFragment = (element, source, base, depth) => renderMicron(
+        element,
+        source,
+        (target, fields, origin) => navigateLink(target, fields, base, origin),
+        (target, image) => {
+          const absolute = target.startsWith(":/") ? base.split(":")[0] + target : target.startsWith("/") ? base.split(":")[0] + ":" + target : target;
+          loadMicronImage(page, absolute, image, trimImages);
+        },
+        (block, node) => pagePartials.add(block, node, base, depth)
+      );
+      pagePartials = new MicronPartials({
+        request: (url, base, data, signal) => queueNativeAsset(
+          () => requestPartial(api, owner, page.identify, url, base, data, signal)
+        ),
+        render: renderFragment,
+        visible: () => !document.hidden && model.tab === "browse" && model.active?.id === owner,
+        fields: (selectors) => collectMicronFields(root, selectors)
+      });
       renderMicron(
-        $("browser-document"),
+        root,
         page.source,
-        (target, fields) => navigateLink(target, fields),
-        (target, image) => loadMicronImage(page, target, image, () => {
-          const older = [...sessions.values()].flatMap((state) => state.history).filter((item) => item !== page);
-          trimImageCaches([...older, page]);
-        })
+        (target, fields, origin) => navigateLink(target, fields, null, origin),
+        (target, image) => loadMicronImage(page, target, image, trimImages),
+        (block, node) => pagePartials.add(block, node, page.resolved || page.url)
       );
     } catch (error) {
       $("browser-document").textContent = error.message;
@@ -15553,24 +15811,16 @@
     state.index = index;
     paint2(target);
   }
-  function jump(anchor) {
-    try {
-      anchor = decodeURIComponent(anchor);
-    } catch {
-    }
-    const root = $("browser-document");
-    const target = [...root.querySelectorAll("[data-micron-anchor]")].find(
-      (item) => item.dataset.micronAnchor === anchor
-    );
-    if (!anchor) root.scrollTop = 0;
-    else if (target) {
-      target.closest("details")?.setAttribute("open", "");
-      target.scrollIntoView({ block: "start" });
-    }
+  function jump(anchor, origin = null) {
+    jumpMicronAnchor($("browser-document"), anchor, origin);
   }
-  function navigateLink(target, fields = []) {
+  function navigateLink(target, fields = [], base = null, origin = null) {
+    if (target.startsWith("p:")) {
+      pagePartials?.refresh(target.slice(2).split(/[,|]/));
+      return;
+    }
     if (target.startsWith("#")) {
-      jump(target.slice(1));
+      jump(target.slice(1), origin);
       return;
     }
     const message = lxmfAddress(target);
@@ -15579,9 +15829,9 @@
       return;
     }
     const data = fields.length ? collectMicronFields($("browser-document"), fields) : null;
-    openBrowserURL(target, data);
+    openBrowserURL(target, data, false, false, base);
   }
-  async function openBrowserURL(url, data = null, replace = false, sourceView = false) {
+  async function openBrowserURL(url, data = null, replace = false, sourceView = false, requestBase = null) {
     if (model.tab !== "browse" || !$("browser-document")) return;
     try {
       const native = nomadnetLink(url);
@@ -15612,8 +15862,8 @@
     const ticket = generation;
     const owner = model.active.id;
     const state = session();
-    const base = state.history[state.index]?.resolved || state.history[state.index]?.url;
-    const anchor = url.includes("#") ? url.slice(url.indexOf("#") + 1) : null;
+    const base = requestBase || state.history[state.index]?.resolved || state.history[state.index]?.url;
+    const anchor = url.includes("#") ? url.slice(url.indexOf("#") + 1) : data?.var_anchor ?? null;
     document.querySelector(".app-body").classList.add("mobile-content");
     $("browser-stop").hidden = false;
     $("browser-status").textContent = "Finding node\u2026";
@@ -17071,6 +17321,7 @@
   function showTab(tab) {
     if (model.tab === "groups" && tab !== "groups") leaveGroups();
     model.tab = tab;
+    document.dispatchEvent(new Event("cixnet-tab-change"));
     syncAnnounceClock();
     $("detail").classList.toggle("hidden", ["browse", "groups"].includes(tab));
     $("browse-detail").classList.toggle("hidden", tab !== "browse");
