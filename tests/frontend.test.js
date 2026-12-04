@@ -879,3 +879,25 @@ test("Micron character pictures stay in one grid while prose and links stay sepa
     "line",
   );
 });
+
+test("sparse box borders remain part of one character grid", async () => {
+  const { micronArtBlocks } = await import("../ui/micron.js");
+  const rows = [
+    "╔══════════════════╦══════════════════╗",
+    "║                  ║                  ║",
+    "║                  ║                  ║",
+    "╚══════════════════╩══════════════════╝",
+  ];
+  const blocks = micronArtBlocks(parseMicron(rows.join("\n")).blocks);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, "art");
+  assert.equal(blocks[0].lines.length, 4);
+});
+
+test("Micron dividers retain their repeat character", () => {
+  const blocks = parseMicron("-★\n-\n-═").blocks;
+  assert.deepEqual(
+    blocks.map((block) => block.marker),
+    ["★", null, "═"],
+  );
+});

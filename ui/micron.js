@@ -2,6 +2,10 @@
  * Formatting state deliberately carries between lines, as in regular NomadNet.
  */
 export function micronColor(value) {
+  if (/^g[0-9]{2}$/.test(value || "")) {
+    const shade = Math.round((Number(value.slice(1)) * 255) / 100);
+    return `rgb(${shade}, ${shade}, ${shade})`;
+  }
   return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || "")
     ? `#${value}`
     : null;
@@ -147,7 +151,7 @@ export function parseMicron(source) {
   source = source
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
-  const document = { blocks: [], fg: null, bg: null };
+  const document = { blocks: [], fg: null, bg: null, foldGlyphs: null };
   const state = { style: {}, align: "left", depth: 0 };
   let literal = null,
     table = null;
@@ -166,23 +170,40 @@ export function parseMicron(source) {
     }
     if (line.startsWith("#")) {
       const color = line.match(
-        /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)$/,
+        /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|g[0-9]{2})$/,
       );
       if (color) document[color[1]] = micronColor(color[2]);
+      const fold = line.match(/^#!fold\s+(\S+)(?:\s+(\S+))?/);
+      if (fold) document.foldGlyphs = [fold[1], fold[2] || fold[1]];
       continue;
     }
     if (/^`t(?:[lcr])?\d*$/.test(line)) {
       if (table) table = null;
       else {
-        table = { type: "table", rows: [], depth: state.depth };
+        const options = line.match(/^`t([lcr])?(\d*)$/);
+        table = {
+          type: "table",
+          rows: [],
+          depth: state.depth,
+          align:
+            { l: "left", c: "center", r: "right" }[options[1]] || state.align,
+          maxWidth: Math.max(1, Math.min(1000, Number(options[2]) || 100)),
+        };
         document.blocks.push(table);
       }
       continue;
     }
     if (table) {
       const cells = tableCells(line);
-      if (cells.length && cells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+      if (cells.length && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) {
         table.header = true;
+        table.columns = cells.map((cell) =>
+          cell.endsWith(":")
+            ? cell.startsWith(":")
+              ? "center"
+              : "right"
+            : "left",
+        );
         continue;
       }
       table.rows.push(cells.map((cell) => inline(cell, state)));
@@ -202,14 +223,23 @@ export function parseMicron(source) {
       state.depth = 0;
       line = line.slice(1);
     }
-    const heading = !escaped && line.match(/^(>+)(.*)$/);
+    const heading =
+      !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
+    if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
+      line = line.replace(/^>+/, "");
     if (heading) {
       state.depth = Math.min(20, heading[1].length);
       line = heading[2];
     }
     if (heading && !line) continue;
     if (!escaped && line.startsWith("-")) {
-      document.blocks.push({ type: "rule", depth: state.depth });
+      const divider = Array.from(line.trimEnd());
+      document.blocks.push({
+        type: "rule",
+        depth: state.depth,
+        marker: divider.length === 2 ? divider[1] : null,
+        style: { ...state.style },
+      });
       continue;
     }
     if (!escaped && line.startsWith("`(")) {
@@ -225,25 +255,35 @@ export function parseMicron(source) {
           width: properties.w,
           height: properties.h,
           align:
-            { c: "center", l: "left", r: "right" }[properties.a] || state.align,
+            {
+              c: "center",
+              l: "left",
+              r: "right",
+              center: "center",
+              left: "left",
+              right: "right",
+            }[properties.a] || state.align,
           depth: state.depth,
         });
       }
       continue;
     }
     if (!escaped && line.startsWith("`{")) {
-      const target = line.slice(2).split(/[`}]/)[0];
+      const parts = line.slice(2, line.lastIndexOf("}")).split("`");
+      const interval = Number(parts[1]);
       document.blocks.push({
-        type: "line",
+        type: "partial",
+        target: parts[0],
+        interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
+        fields: (parts[2] || "").split("|").filter(Boolean),
         depth: state.depth,
         align: state.align,
-        inlines: [
-          { type: "link", label: "Open embedded page", target, fields: [] },
-        ],
       });
       continue;
     }
+    const previousStyle = heading ? { ...state.style } : null;
     const tokens = inline(line, state);
+    if (heading) state.style = previousStyle;
     const block = {
       type: heading ? "heading" : "line",
       depth: state.depth,
@@ -291,7 +331,7 @@ function appendTokens(element, tokens, onLink) {
       } else {
         node = document.createElement("button");
         node.type = "button";
-        node.onclick = () => onLink(token.target, token.fields);
+        node.onclick = () => onLink(token.target, token.fields, node);
       }
       node.textContent = token.label;
       node.className = "micron-link";
@@ -333,7 +373,16 @@ export function micronArtBlocks(blocks) {
       : "";
     const ink = text.replace(/\s/g, "");
     const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
-    if (block.type === "line" && pixels >= 8 && pixels >= ink.length / 2) {
+    const boxRow = pixels >= 2 && pixels >= ink.length / 2;
+    const asciiRow =
+      text.length >= 16 &&
+      ink.length >= 6 &&
+      /^[_/\\|()[\]`'^~+\-= .,]+$/.test(text);
+    const paintedSpace =
+      !ink &&
+      block.inlines?.some((token) => token.style?.bg) &&
+      result.at(-1)?.type === "art";
+    if (block.type === "line" && (boxRow || asciiRow || paintedSpace)) {
       const previous = result.at(-1);
       if (
         previous?.type === "art" &&
@@ -341,7 +390,13 @@ export function micronArtBlocks(blocks) {
         previous.align === block.align
       )
         previous.lines.push(block.inlines);
-      else result.push({ ...block, type: "art", lines: [block.inlines] });
+      else
+        result.push({
+          ...block,
+          type: "art",
+          ascii: asciiRow,
+          lines: [block.inlines],
+        });
     } else result.push(block);
   }
   return result;
@@ -378,7 +433,13 @@ function fitMicronArt(root) {
 }
 
 /** Render parsed page blocks into the selected document root. */
-export function renderMicron(root, source, onLink, onImage = null) {
+export function renderMicron(
+  root,
+  source,
+  onLink,
+  onImage = null,
+  onPartial = null,
+) {
   const page = parseMicron(source);
   artLayouts.get(root)?.disconnect();
   artLayouts.delete(root);
@@ -396,6 +457,7 @@ export function renderMicron(root, source, onLink, onImage = null) {
       element = document.createElement("div");
       const grid = document.createElement("div");
       grid.className = "micron-art-grid";
+      if (block.ascii) grid.classList.add("micron-ascii-grid");
       for (const tokens of block.lines) {
         const row = document.createElement("div");
         appendTokens(row, tokens, onLink);
@@ -403,6 +465,12 @@ export function renderMicron(root, source, onLink, onImage = null) {
       }
       element.append(grid);
       parent.append(element);
+    } else if (block.type === "partial") {
+      element = document.createElement("div");
+      element.textContent = "Loading embedded page…";
+      parent.append(element);
+      if (onPartial) onPartial(block, element);
+      else element.textContent = "Embedded page loading is unavailable";
     } else if (block.type === "image") {
       element = document.createElement("div");
       const image = document.createElement("img");
@@ -411,8 +479,13 @@ export function renderMicron(root, source, onLink, onImage = null) {
       image.style.objectFit = "contain";
       for (const dimension of ["width", "height"]) {
         const value = block[dimension];
-        if (/^[1-9][0-9]{0,3}$/.test(value || ""))
-          image[dimension] = Number(value);
+        if (value === "n") image.style[dimension] = "auto";
+        else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
+          image.style[dimension] =
+            `${Math.min(100, Number(value.slice(0, -1)))}%`;
+        else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
+          image.style[dimension] =
+            `${value}${dimension === "width" ? "ch" : "em"}`;
       }
       element.append(image);
       parent.append(element);
@@ -420,19 +493,43 @@ export function renderMicron(root, source, onLink, onImage = null) {
     } else if (block.type === "heading" && block.folded !== null) {
       const details = document.createElement("details");
       details.open = !block.folded;
+      if (page.foldGlyphs) {
+        details.classList.add("micron-custom-fold");
+        details.style.setProperty(
+          "--fold-open",
+          JSON.stringify(page.foldGlyphs[0]),
+        );
+        details.style.setProperty(
+          "--fold-closed",
+          JSON.stringify(page.foldGlyphs[1]),
+        );
+      }
       parent.append(details);
       element = document.createElement("summary");
       details.append(element);
       folds.push({ depth: block.depth, node: details });
       appendTokens(element, block.inlines, onLink);
+    } else if (block.type === "rule" && block.marker) {
+      element = document.createElement("div");
+      element.className = "micron-character-rule";
+      element.setAttribute("role", "separator");
+      styleElement(element, block.style);
+      element.textContent = block.marker.repeat(512);
+      parent.append(element);
     } else if (block.type === "table") {
       element = document.createElement("table");
+      element.style.maxWidth = `${block.maxWidth}ch`;
+      element.style.width = "100%";
+      element.style.tableLayout = "fixed";
+      if (block.align === "center") element.style.marginInline = "auto";
+      else if (block.align === "right") element.style.marginLeft = "auto";
       block.rows.forEach((row, index) => {
         const tr = document.createElement("tr");
-        row.forEach((tokens) => {
+        row.forEach((tokens, column) => {
           const td = document.createElement(
             block.header && index === 0 ? "th" : "td",
           );
+          td.style.textAlign = block.columns?.[column] || "left";
           appendTokens(td, tokens, onLink);
           tr.append(td);
         });
@@ -453,9 +550,14 @@ export function renderMicron(root, source, onLink, onImage = null) {
       else if (block.text) element.textContent = block.text;
       parent.append(element);
     }
+    if (block.type === "rule") styleElement(element, block.style);
     element.classList.add("micron-" + block.type);
     element.style.textAlign = block.align || "left";
     element.style.marginInline = `${Math.max(0, block.depth - 1) * 2}ch`;
+    if (block.type === "table") {
+      if (block.align === "center") element.style.marginInline = "auto";
+      else if (block.align === "right") element.style.marginLeft = "auto";
+    }
     if (block.anchor) element.dataset.micronAnchor = block.anchor;
   }
   fitMicronArt(root);

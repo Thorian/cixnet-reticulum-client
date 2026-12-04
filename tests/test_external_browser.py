@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import test_web_services  # noqa: F401 - configure companion package paths
@@ -126,3 +126,89 @@ class ExternalBrowserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeExternalBrowserTests(unittest.TestCase):
+    def test_native_shell_assets_forms_downloads_and_revocation(self):
+        import json
+        from urllib.parse import urlsplit
+
+        from nomad_browser import resolve_url
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("web_services.Discovery.start"),
+        ):
+            profiles = ProfileStore(directory)
+            owner = profiles.create("Native bridge")["id"]
+            web = WebServices(profiles)
+            web.native = Mock()
+            web.native._validate_url.side_effect = resolve_url
+            address = "a" * 32 + ":/page/index.mu"
+            web.native.open.return_value = {"id": "job"}
+            web.native.status.return_value = {
+                "phase": "done",
+                "url": address,
+                "source": ">Hello",
+                "download": None,
+            }
+            result = web.external(owner, address)
+            parts = urlsplit(result["url"])
+            connection = http.client.HTTPConnection("127.0.0.1", parts.port, timeout=5)
+
+            def request(method, path, body=None, extra=None):
+                headers = {"Host": parts.netloc, **(extra or {})}
+                connection.request(method, path, body, headers)
+                response = connection.getresponse()
+                return response.status, response.read(), response
+
+            try:
+                status, body, response = request("GET", "/page/index.mu")
+                self.assertEqual(status, 200)
+                self.assertIn(b"micron-external.js", body)
+                self.assertIn(
+                    "script-src 'self'", response.getheader("Content-Security-Policy")
+                )
+                self.assertEqual(request("GET", "/_cixnet/micron.js")[0], 200)
+                self.assertEqual(request("GET", "/_cixnet/../http_api.py")[0], 404)
+                payload = json.dumps({"url": address, "data": {"field_name": "Ada"}})
+                status, body, _ = request(
+                    "POST",
+                    "/_cixnet/page",
+                    payload,
+                    {"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["source"], ">Hello")
+                web.native.open.assert_called_with(
+                    owner, address, data={"field_name": "Ada"}, identify=False
+                )
+                web.native.cancel.assert_called_with(owner, "job")
+                web.native.status.return_value["download"] = {"name": "test.bin"}
+                web.native.download.return_value = ("test.bin", b"abc")
+                self.assertEqual(
+                    json.loads(
+                        request(
+                            "POST",
+                            "/_cixnet/page",
+                            payload,
+                            {"Content-Type": "application/json"},
+                        )[1]
+                    )["bytes"],
+                    "YWJj",
+                )
+                self.assertEqual(
+                    request(
+                        "GET",
+                        "/page/index.mu",
+                        extra={"Origin": "https://evil.example"},
+                    )[0],
+                    403,
+                )
+                self.assertEqual(request("POST", "/_cixnet/page", payload)[0], 415)
+                web.close_identity(owner)
+                self.assertEqual(request("GET", "/page/index.mu")[0], 502)
+            finally:
+                connection.close()
+                web.close_identity(owner)
+                web.db.close()

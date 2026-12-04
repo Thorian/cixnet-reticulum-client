@@ -107,3 +107,18 @@ The native browser worker resolves names, connects to a node, then requests a pa
 History imports validate every message and attachment before starting the database transaction. Invalid archives leave existing history unchanged. Sideband conversion separates attachment decoding from database traversal.
 
 The UI polls compact connection status every two seconds while visible. Discovery refreshes every ten seconds in Browse/Announces and every thirty seconds elsewhere. Hidden UI polling stops until visibility returns; the native receiver keeps running. Announce ages, activity feedback and pairing refreshes also stop while hidden. Interface statistics sample every thirty seconds without recent status requests, and return to two-second sampling when used. Update scheduling sleeps until the next daily check and wakes when Settings changes. History refreshes only in Contacts or message settings.
+
+## Micron compatibility audit — 3 December 2026
+
+Compared `ui/micron.js` and browser navigation with upstream's [Micron guide](https://github.com/markqvist/NomadNet/blob/master/nomadnet/ui/textui/Guide.py) and [parser](https://github.com/markqvist/NomadNet/blob/master/nomadnet/ui/textui/MicronParser.py). Parser probes are separate from visual device tests.
+
+Implemented the gaps found in this comparison:
+
+- Embedded partial pages, refresh intervals, submitted fields and targeted `p:` updates. Images and partials share a sequential request queue. Partial work pauses when hidden and is cancelled when the page closes.
+- Table width, table alignment, column alignment and two-dash separators.
+- Next-heading links, request-variable anchors and opening nested folds around an anchor.
+- Grayscale colours, custom fold indicators and temporary heading styles.
+- Image dimensions in terminal cells, percentages or native size, with short and full-word alignment values.
+- Custom divider characters and inherited divider colours.
+
+Character-art blocks retain their spacing and scale to fit. These renderer changes are local changes after 0.2.0. Compatibility tests cover parsing, anchors and partial request scheduling; phone layout and real-network partial refresh still need device testing.

@@ -1,3 +1,4 @@
+import { queueNativeAsset } from "./micron-partials.js";
 import { api, apiResponse, model } from "./core.js";
 import { offerPhotoSave } from "./downloads.js";
 
@@ -15,7 +16,6 @@ export function imageMime(bytes) {
 
 export const AUTO_IMAGE_BYTES = 64 * 1024;
 // Serialize image jobs because the native browser permits one request per identity.
-let imageQueue = Promise.resolve();
 
 /** Keep recent image bytes within a shared budget across browser histories. */
 export function trimImageCaches(pages, limit = 16 * 1024 * 1024) {
@@ -114,7 +114,7 @@ export function loadMicronImage(page, target, image, trimCache = () => {}) {
   };
   const enqueue = (automatic) => {
     button.disabled = true;
-    imageQueue = imageQueue.catch(() => {}).then(() => load(automatic));
+    queueNativeAsset(() => load(automatic));
   };
   button.onclick = () => enqueue(false);
   // Each rendered image gets a fresh automatic attempt; successful bytes stay cached.

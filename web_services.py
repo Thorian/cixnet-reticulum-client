@@ -325,8 +325,16 @@ class WebServices:
         self.profiles.get(owner)
         if not isinstance(value, str) or len(value) > 2048:
             raise ValueError("Enter a NomadPL address")
-        if not value.startswith("nomadpl://"):
-            raise ValueError("External browsing currently supports NomadPL HTML sites")
+        if type(identify) is not bool:
+            raise ValueError("Identify must be true or false")
+        native = not value.startswith("nomadpl://")
+        if native:
+            if not getattr(self, "native", None):
+                raise ValueError("Native browser is unavailable")
+            canonical = self.native._validate_url(value)
+            if not re.match(r"^[0-9a-f]{32}:", canonical):
+                canonical = self.native._validate_url(self.canonical(owner, canonical))
+            value = "nomadnet://" + canonical.replace(":/", "/", 1)
         parts = urlsplit(value)
         name = (parts.hostname or "").lower()
         if (
@@ -343,6 +351,10 @@ class WebServices:
             or parts.port
         ):
             raise ValueError("Invalid browser bridge hostname")
+        if native:
+            from micron_gateway import open_micron
+
+            return open_micron(self, owner, canonical, name, identify)
         canonical = self.canonical(owner, value)
         with self.lock:
             host = name + ".localhost"
