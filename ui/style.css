@@ -3067,3 +3067,23 @@ body.using-phone .identity-screen {
 .micron-table th {
   overflow-wrap: anywhere;
 }
+
+.message-work {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+}
+.message-work progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--accent);
+}
+
+.micron-braille-cell {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+  vertical-align: top;
+}

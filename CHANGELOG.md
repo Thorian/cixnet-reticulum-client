@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 — 4 December 2026
+
+- Show stamp generation and transfer progress on outgoing messages.
+- Keep Braille artwork aligned with surrounding character-art borders.
+
 ## 0.2.1 — 3 December 2026
 
 - Open NomadNet pages in an external browser using the same Micron renderer as the client.

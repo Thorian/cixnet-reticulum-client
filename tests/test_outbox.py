@@ -274,3 +274,20 @@ class OutboxTests(unittest.TestCase):
         self.mailbox_router()
         self.app.outbox.path_available("9" * 32)
         self.assertEqual(self.app.outbox.sync_priority, {})
+
+    def test_history_reports_stamp_work_without_replacing_delivery_state(self):
+        from types import SimpleNamespace
+
+        message = SimpleNamespace(cixnet_stamp_work=True, progress=0)
+        self.app.update(self.ident, self.owner, "sending")
+        self.app.pending[self.ident] = {"routes": {"direct": (None, message)}}
+        row = next(m for m in self.app.history(self.owner) if m["id"] == self.ident)
+        self.assertEqual(row["status"], "sending")
+        self.assertEqual(row["send_progress"], {"phase": "stamping"})
+        message.cixnet_stamp_work = False
+        message.progress = 0.5
+        row = next(m for m in self.app.history(self.owner) if m["id"] == self.ident)
+        self.assertEqual(row["send_progress"], {"phase": "sending", "percent": 50})
+        self.app.update(self.ident, self.owner, "delivered")
+        row = next(m for m in self.app.history(self.owner) if m["id"] == self.ident)
+        self.assertIsNone(row["send_progress"])

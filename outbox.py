@@ -14,6 +14,7 @@ import RNS.vendor.umsgpack as msgpack
 
 import attachments
 from appearance import encode
+from delivery_progress import track_stamp_work
 
 RECEIPT_TYPE = "cixnet.delivery-receipt.v1"
 RECEIPT_REQUEST = "cixnet.delivery.v1"
@@ -126,6 +127,7 @@ class Outbox:
             else LXMF.LXMessage.DIRECT,
         )
         message.timestamp = original.timestamp if original else timestamp
+        track_stamp_work(message)
         message.pack()
         if original and message.hash != original.hash:
             raise ValueError(

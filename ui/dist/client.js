@@ -14391,6 +14391,23 @@
       for (const item of message.attachments || [])
         bubble.append(attachmentView(model.active.id, message.id, item));
       bubble.append(meta);
+      if (message.direction === "out" && message.send_progress) {
+        const work = document.createElement("div");
+        work.className = "message-work";
+        const label = document.createElement("span");
+        const bar = document.createElement("progress");
+        bar.max = 100;
+        if (message.send_progress.phase === "stamping") {
+          label.textContent = "Generating stamp\u2026";
+        } else {
+          const percent = message.send_progress.percent;
+          label.textContent = percent > 0 ? `Sending\u2026 ${percent}%` : "Connecting and sending\u2026";
+          if (percent > 0) bar.value = percent;
+        }
+        bar.setAttribute("aria-label", label.textContent);
+        work.append(label, bar);
+        bubble.append(work);
+      }
       box.append(bubble);
     }
     const hit = searchContext?.focusPending && [...box.children].find(
@@ -15183,6 +15200,21 @@
         for (const tokens of block.lines) {
           const row = document.createElement("div");
           appendTokens(row, tokens, onLink);
+          for (const span of row.querySelectorAll("span")) {
+            if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
+              continue;
+            const parts = span.textContent.split(/([\u2800-\u28ff])/);
+            span.replaceChildren();
+            for (const part of parts) {
+              if (!part) continue;
+              if (/^[\u2800-\u28ff]$/.test(part)) {
+                const cell = document.createElement("span");
+                cell.className = "micron-braille-cell";
+                cell.textContent = part;
+                span.append(cell);
+              } else span.append(document.createTextNode(part));
+            }
+          }
           grid.append(row);
         }
         element.append(grid);

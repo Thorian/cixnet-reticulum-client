@@ -15,6 +15,7 @@ import RNS
 
 import attachments
 from appearance import decode
+from delivery_progress import batch_progress
 from outbox import RECEIPT_REQUEST, RECEIPT_TYPE, Outbox
 
 
@@ -432,6 +433,10 @@ class Messaging:
                     "SELECT id,due,last_error FROM outbox WHERE owner=?", (owner,)
                 )
             }
+        with self.lock:
+            progress = {
+                ident: batch_progress(batch) for ident, batch in self.pending.items()
+            }
         metadata = {}
         for message, position, name, size, image, audio in file_rows:
             metadata.setdefault(message, []).append(
@@ -447,6 +452,7 @@ class Messaging:
             dict(
                 zip(("id", "peer", "direction", "content", "timestamp", "status"), row),
                 attachments=metadata.get(row[0], []),
+                send_progress=progress.get(row[0]) if row[5] == "sending" else None,
                 relay_copies=copies.get(row[0], 0),
                 relay_target=len(self.outbox.servers),
                 queued=row[0] in queued,

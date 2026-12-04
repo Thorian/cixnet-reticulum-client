@@ -1,5 +1,10 @@
 # Validation — 1 December 2026
 
+## 0.2.2 — 4 December 2026
+
+- Stamp work is tracked during recipient and propagation stamp generation, including failure cleanup. History reports it separately from the delivery state and clears it after delivery. Twelve backend checks and 43 frontend checks passed.
+- Visually checked mixed Braille and ASCII artwork with fixed-width Braille cells.
+
 ## 0.2.1 browser bridge — 3 December 2026
 
 - Opened the live Search NomadPL site at its standalone hash.localhost bridge origin, followed About Search and returned home, then submitted a search and received results.

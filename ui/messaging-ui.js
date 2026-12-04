@@ -583,6 +583,24 @@ export function renderMessages() {
     for (const item of message.attachments || [])
       bubble.append(attachmentView(model.active.id, message.id, item));
     bubble.append(meta);
+    if (message.direction === "out" && message.send_progress) {
+      const work = document.createElement("div");
+      work.className = "message-work";
+      const label = document.createElement("span");
+      const bar = document.createElement("progress");
+      bar.max = 100;
+      if (message.send_progress.phase === "stamping") {
+        label.textContent = "Generating stamp…";
+      } else {
+        const percent = message.send_progress.percent;
+        label.textContent =
+          percent > 0 ? `Sending… ${percent}%` : "Connecting and sending…";
+        if (percent > 0) bar.value = percent;
+      }
+      bar.setAttribute("aria-label", label.textContent);
+      work.append(label, bar);
+      bubble.append(work);
+    }
     box.append(bubble);
   }
   const hit =
