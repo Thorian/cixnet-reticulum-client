@@ -461,6 +461,22 @@ export function renderMicron(
       for (const tokens of block.lines) {
         const row = document.createElement("div");
         appendTokens(row, tokens, onLink);
+        // Fallback fonts can give Braille glyphs a different advance than ASCII.
+        for (const span of row.querySelectorAll("span")) {
+          if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
+            continue;
+          const parts = span.textContent.split(/([\u2800-\u28ff])/);
+          span.replaceChildren();
+          for (const part of parts) {
+            if (!part) continue;
+            if (/^[\u2800-\u28ff]$/.test(part)) {
+              const cell = document.createElement("span");
+              cell.className = "micron-braille-cell";
+              cell.textContent = part;
+              span.append(cell);
+            } else span.append(document.createTextNode(part));
+          }
+        }
         grid.append(row);
       }
       element.append(grid);
