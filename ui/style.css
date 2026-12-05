@@ -3087,3 +3087,113 @@ body.using-phone .identity-screen {
   text-align: center;
   vertical-align: top;
 }
+
+.group-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.group-heading h2 {
+  margin: 0;
+}
+#group-show-rooms {
+  display: none;
+}
+@media (max-width: 760px) {
+  #group-show-rooms {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+.reply-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-left: 3px solid #49a577;
+}
+.reply-preview[hidden] {
+  display: none;
+}
+.reply-preview span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-quote {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border-left: 3px solid #49a577;
+  font-size: 0.9em;
+  opacity: 0.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow: auto;
+}
+.message-reply {
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 1rem;
+}
+
+.reaction-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reaction-choices button {
+  font-size: 1.2rem;
+}
+.message-reactions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.message-reactions span {
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: 1px 6px;
+  font-size: 0.95rem;
+}
+.message-reactions .reaction-own {
+  color: #49a577;
+}
+
+.message-actions {
+  position: relative;
+  display: inline-block;
+}
+.message-actions summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0 6px;
+  font-size: 1.1rem;
+}
+.message-actions summary::-webkit-details-marker {
+  display: none;
+}
+.message-actions > div {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 100px;
+  padding: 4px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: var(--panel, #152019);
+}
+.message-actions button {
+  text-align: left;
+  padding: 6px 10px;
+}

@@ -49,6 +49,11 @@ class Application:
         self.web = WebServices(profiles, parent_origin=self.origin, ui_root=ui_root)
         self.browser = NomadBrowser(profiles, self.web)
         self.web.native = self.browser
+        self.web.require_unlocked = self.protection.require_unlocked
+        try:
+            self.web.restore_external()
+        except OSError:
+            logging.exception("Could not restore the external browser bridge")
         from groups import Groups
 
         self.groups = Groups(profiles, network)
@@ -383,6 +388,24 @@ class Application:
 
     def _post_messages(self, path, body):
         """Handle contact blocking, search, history and message submission."""
+        if path in (
+            "/api/messaging/pin",
+            "/api/messaging/forward",
+            "/api/messaging/react",
+        ):
+            profile = self.profiles.get(body.get("owner"))
+            if path.endswith("/pin"):
+                return self.messaging.conversations.pin(
+                    profile["id"], body.get("peer"), body.get("pinned")
+                )
+            self.messaging.activate(profile)
+            if path.endswith("/react"):
+                return self.messaging.conversations.react(
+                    profile["id"], body.get("peer"), body.get("id"), body.get("content")
+                )
+            return self.messaging.conversations.forward(
+                profile["id"], body.get("id"), body.get("peer")
+            )
         if path == "/api/messaging/block":
             profile = self.profiles.get(body.get("owner"))
             return self.messaging.set_blocked(
@@ -416,6 +439,7 @@ class Application:
                     "messages": self.messaging.history(
                         profile["id"], around=body.get("around")
                     ),
+                    "pinned": self.messaging.conversations.pins(profile["id"]),
                     "blocked": self.messaging.blocked_contacts(profile["id"]),
                     "appearances": self.messaging.appearances(profile["id"]),
                     "propagation": {
@@ -433,6 +457,7 @@ class Application:
                 body.get("peer"),
                 body.get("content", ""),
                 from_upload(body.get("attachments", [])),
+                reply_to=body.get("reply_to"),
             )
         raise KeyError(path)
 

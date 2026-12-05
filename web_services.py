@@ -165,7 +165,7 @@ class WebServices:
         self.ui_root = Path(ui_root) if ui_root else Path(__file__).parent / "ui"
         self.profiles = profiles
         self.lock = threading.RLock()
-        self.external_hosts = {}
+        self.external_bridge = None
         self.db = sqlite3.connect(
             str(profiles.directory / "dns.sqlite"), check_same_thread=False
         )
@@ -208,10 +208,6 @@ class WebServices:
                 ("cix", DEFAULT_DNS_SERVER),
             )
             self.db.execute("INSERT INTO dns_migrations VALUES (2)")
-        self.db.commit()
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS external_ports (owner TEXT, destination TEXT, identify INTEGER, host TEXT, port INTEGER, PRIMARY KEY(owner,destination,identify,host))"
-        )
         self.db.commit()
         self.cache = Cache(profiles.directory / "dns-cache.sqlite")
         self.discovery = Discovery().start()
@@ -315,6 +311,8 @@ class WebServices:
             entries = [
                 self.gateways.pop(key) for key in list(self.gateways) if key[0] == owner
             ]
+        if self.external_bridge:
+            self.external_bridge.revoke(owner)
         for gateway, _ in entries:
             gateway.client.close()
             gateway.shutdown()
@@ -332,11 +330,12 @@ class WebServices:
             if not getattr(self, "native", None):
                 raise ValueError("Native browser is unavailable")
             canonical = self.native._validate_url(value)
+            native_name = canonical.split(":", 1)[0]
             if not re.match(r"^[0-9a-f]{32}:", canonical):
                 canonical = self.native._validate_url(self.canonical(owner, canonical))
             value = "nomadnet://" + canonical.replace(":/", "/", 1)
         parts = urlsplit(value)
-        name = (parts.hostname or "").lower()
+        name = native_name.lower() if native else (parts.hostname or "").lower()
         if (
             not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,241}[a-z0-9])?", name)
             or any(
@@ -352,27 +351,47 @@ class WebServices:
         ):
             raise ValueError("Invalid browser bridge hostname")
         if native:
-            from micron_gateway import open_micron
+            destination, target = canonical.split(":", 1)
+            protocol = "nomadnet"
+        else:
+            resolved = URL.parse(self.canonical(owner, value))
+            destination = resolved.destination
+            target = resolved.target + (
+                "#" + resolved.fragment if resolved.fragment else ""
+            )
+            protocol = "nomadpl"
+        return self.start_external().register(
+            owner, protocol, destination, name, identify, target
+        )
 
-            return open_micron(self, owner, canonical, name, identify)
-        canonical = self.canonical(owner, value)
+    def start_external(self, port=None):
+        """Restore one fixed bridge listener; site clients open only when requested."""
+        from external_bridge import ExternalBridge
+
         with self.lock:
-            host = name + ".localhost"
-            if identify:
-                # A session capability isolates identified sites from other local apps.
-                host = self.external_hosts.setdefault(
-                    (owner, name), name + "." + secrets.token_hex(16) + ".localhost"
-                )
-            return {"url": self.gateway(owner, canonical, identify, external_host=host)}
+            if self.external_bridge is None:
+                self.external_bridge = ExternalBridge(self, port)
+            return self.external_bridge
 
-    def gateway(self, owner, value, identify=False, *, external_host=None):
+    def restore_external(self):
+        """Start saved browser origins even when no client window has been opened."""
+        with self.lock:
+            exists = self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='external_routes'"
+            ).fetchone()
+            saved = (
+                exists
+                and self.db.execute("SELECT 1 FROM external_routes LIMIT 1").fetchone()
+            )
+        if saved:
+            return self.start_external()
+
+    def gateway(self, owner, value, identify=False):
         """Create or reuse the selected identity's isolated destination gateway."""
         if type(identify) is not bool:
             raise ValueError("Identify must be true or false")
         url = URL.parse(value)
         key = (owner, url.destination, identify)
-        if external_host:
-            key += (external_host,)
         with self.lock:
             if key not in self.gateways:
                 if len(self.gateways) >= 16:
@@ -381,8 +400,7 @@ class WebServices:
                     )
                 # Separate host per identity AND destination isolates cookies/storage.
                 host = (
-                    external_host
-                    or url.destination
+                    url.destination
                     + "."
                     + owner
                     + "."
@@ -398,15 +416,6 @@ class WebServices:
                     if identify
                     else None
                 )
-                saved = (
-                    self.db.execute(
-                        "SELECT port FROM external_ports WHERE owner=? AND destination=? AND identify=? AND host=?",
-                        (owner, url.destination, int(identify), host),
-                    ).fetchone()
-                    if external_host
-                    else None
-                )
-                port = saved[0] if saved else 0
                 client = SourceRecordingClient(
                     Client(
                         url.destination,
@@ -414,36 +423,13 @@ class WebServices:
                         limits=Limits(response_body=64 * 1024 * 1024, timeout=600),
                     )
                 )
-                try:
-                    gateway = Gateway(
-                        ("127.0.0.1", port),
-                        client,
-                        canonical_host=host,
-                        limits=Limits(response_body=64 * 1024 * 1024, timeout=600),
-                    )
-                except OSError as error:
-                    import errno
-
-                    if (
-                        not port
-                        or error.errno != errno.EADDRINUSE
-                        and getattr(error, "winerror", None) != 10048
-                    ):
-                        raise
-                    gateway = Gateway(("127.0.0.1", 0), client, canonical_host=host)
-                if external_host:
-                    self.db.execute(
-                        "INSERT OR REPLACE INTO external_ports VALUES (?,?,?,?,?)",
-                        (
-                            owner,
-                            url.destination,
-                            int(identify),
-                            host,
-                            gateway.server_address[1],
-                        ),
-                    )
-                    self.db.commit()
-                if self.parent_origin and not external_host:
+                gateway = Gateway(
+                    ("127.0.0.1", 0),
+                    client,
+                    canonical_host=host,
+                    limits=Limits(response_body=64 * 1024 * 1024, timeout=600),
+                )
+                if self.parent_origin:
                     from navigation_bridge import NavigationHandler
 
                     gateway.RequestHandlerClass = NavigationHandler

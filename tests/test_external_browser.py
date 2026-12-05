@@ -55,6 +55,8 @@ class ExternalBrowserTests(unittest.TestCase):
                 web.db.close()
 
     def test_named_gateway_boundaries_and_saved_port(self):
+        from urllib.parse import urlsplit
+
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("web_services.Discovery.start"),
@@ -67,41 +69,120 @@ class ExternalBrowserTests(unittest.TestCase):
             owner = profiles.create("First")["id"]
             other = profiles.create("Second")["id"]
             web = WebServices(profiles)
+            web.start_external(port=0)
+            locked = set()
+
+            def require_unlocked(identity):
+                if identity in locked:
+                    raise ValueError("Locked")
+
+            web.require_unlocked = require_unlocked
             canonical = "nomadpl://" + "a" * 32 + "/guide/"
             with patch.object(web, "canonical", return_value=canonical):
-                url = web.external(owner, "nomadpl://home.cix/guide/")["url"]
-                second = web.external(other, "nomadpl://home.cix/guide/")["url"]
-            from urllib.parse import urlsplit
-
+                url = web.external(owner, "nomadpl://home.cix/guide/", True)["url"]
+                second = web.external(other, "nomadpl://home.cix/guide/", True)["url"]
             parts = urlsplit(url)
-            self.assertEqual(parts.hostname, "home.cix.localhost")
-            self.assertNotEqual(parts.port, urlsplit(second).port)
+            self.assertEqual(parts.hostname, f"home.cix.{owner}.localhost")
+            self.assertEqual(parts.port, urlsplit(second).port)
+            self.assertNotEqual(parts.hostname, urlsplit(second).hostname)
             connection = http.client.HTTPConnection("127.0.0.1", parts.port, timeout=5)
 
             def request(headers):
                 connection.request(
                     "GET", "/guide/", headers={"Host": parts.netloc, **headers}
                 )
-                result = connection.getresponse()
-                return result.status, result.read()
+                response = connection.getresponse()
+                return response.status, response.read()
 
-            self.assertEqual(request({}), (200, b"<h1>Local bridge</h1>"))
-            self.assertEqual(request({"Origin": "https://unrelated.example"})[0], 403)
-            self.assertEqual(
-                request({"Host": "wrong.localhost:" + str(parts.port)})[0], 421
-            )
-            self.assertEqual(request({})[0], 200)
-            web.close_identity(owner)
-            self.assertEqual(request({})[0], 502)
-            connection.close()
+            try:
+                self.assertEqual(request({}), (200, b"<h1>Local bridge</h1>"))
+                self.assertEqual(
+                    request({"Origin": "https://unrelated.example"})[0], 403
+                )
+                self.assertEqual(
+                    request({"Host": "wrong.localhost:" + str(parts.port)})[0], 421
+                )
+                locked.add(owner)
+                web.close_identity(owner)
+                self.assertEqual(request({})[0], 423)
+                locked.clear()
+                self.assertEqual(request({})[0], 200)
+            finally:
+                connection.close()
+                web.external_bridge.close()
+                web.db.close()
             restored = WebServices(profiles)
-            with patch.object(restored, "canonical", return_value=canonical):
-                reopened = restored.external(owner, "nomadpl://home.cix/guide/")["url"]
-            self.assertEqual(urlsplit(reopened).port, parts.port)
-            restored.close_identity(owner)
-            web.close_identity(other)
-            restored.db.close()
-            web.db.close()
+            restored.require_unlocked = require_unlocked
+            try:
+                restored.restore_external()
+                self.assertEqual(restored.external_bridge.port, parts.port)
+                # A stored browser bookmark works without calling external() again.
+                connection = http.client.HTTPConnection(
+                    "127.0.0.1", parts.port, timeout=5
+                )
+                self.assertEqual(request({}), (200, b"<h1>Local bridge</h1>"))
+            finally:
+                connection.close()
+                restored.external_bridge.close()
+                restored.db.close()
+
+    def test_one_listener_keeps_many_bookmarks_without_opening_links(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("web_services.Discovery.start"),
+            patch("web_services.Client") as factory,
+        ):
+            profiles = ProfileStore(directory)
+            owner = profiles.create("Bookmarks")["id"]
+            web = WebServices(profiles)
+            bridge = web.start_external(port=0)
+            try:
+                for number in range(40):
+                    result = web.external(owner, f"nomadpl://{number:032x}/guide/")
+                    self.assertIn(f":{bridge.port}/guide/", result["url"])
+                self.assertEqual(
+                    web.db.execute("SELECT count(*) FROM external_routes").fetchone()[
+                        0
+                    ],
+                    40,
+                )
+                self.assertEqual(len(bridge.clients), 0)
+                factory.assert_not_called()
+                factory.return_value.request.return_value = Response.text(200, "Ready")
+                connection = http.client.HTTPConnection(
+                    "127.0.0.1", bridge.port, timeout=5
+                )
+                try:
+                    for number in range(40):
+                        connection.request(
+                            "GET",
+                            "/guide/",
+                            headers={"Host": f"{number:032x}.localhost:{bridge.port}"},
+                        )
+                        response = connection.getresponse()
+                        self.assertEqual(response.getheader("Connection"), "close")
+                        self.assertEqual(
+                            (response.status, response.read()), (200, b"Ready")
+                        )
+                    self.assertEqual(len(bridge.clients), 16)
+                    self.assertGreaterEqual(factory.return_value.close.call_count, 24)
+                finally:
+                    connection.close()
+                blocked = WebServices(profiles)
+                try:
+                    with self.assertRaises(OSError):
+                        blocked.restore_external()
+                    self.assertEqual(
+                        blocked.db.execute(
+                            "SELECT port FROM external_bridge_settings WHERE id=1"
+                        ).fetchone()[0],
+                        bridge.port,
+                    )
+                finally:
+                    blocked.db.close()
+            finally:
+                bridge.close()
+                web.db.close()
 
     def test_bridge_rejects_non_network_and_invalid_hostnames(self):
         with (
@@ -129,6 +210,47 @@ if __name__ == "__main__":
 
 
 class NativeExternalBrowserTests(unittest.TestCase):
+    def test_native_bookmark_reopens_after_restart_without_app_navigation(self):
+        from urllib.parse import urlsplit
+
+        from nomad_browser import resolve_url
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("web_services.Discovery.start"),
+        ):
+            profiles = ProfileStore(directory)
+            owner = profiles.create("Native bookmarks")["id"]
+            web = WebServices(profiles)
+            web.native = Mock()
+            web.native._validate_url.side_effect = resolve_url
+            web.start_external(port=0)
+            value = "a" * 32 + ":/page/index.mu"
+            url = web.external(owner, value, True)["url"]
+            parts = urlsplit(url)
+            self.assertEqual(parts.hostname, "a" * 32 + f".{owner}.localhost")
+            web.external_bridge.close()
+            web.db.close()
+            restored = WebServices(profiles)
+            restored.native = Mock()
+            try:
+                restored.restore_external()
+                connection = http.client.HTTPConnection(
+                    "127.0.0.1", parts.port, timeout=5
+                )
+                connection.request(
+                    "GET", "/page/index.mu", headers={"Host": parts.netloc}
+                )
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertIn(b"micron-external.js", response.read())
+                restored.native.open.assert_not_called()
+                self.assertEqual(restored.external_bridge.port, parts.port)
+            finally:
+                connection.close()
+                restored.external_bridge.close()
+                restored.db.close()
+
     def test_native_shell_assets_forms_downloads_and_revocation(self):
         import json
         from urllib.parse import urlsplit
@@ -152,7 +274,15 @@ class NativeExternalBrowserTests(unittest.TestCase):
                 "source": ">Hello",
                 "download": None,
             }
-            result = web.external(owner, address)
+            web.start_external(port=0)
+            locked = set()
+
+            def require_unlocked(identity):
+                if identity in locked:
+                    raise ValueError("Locked")
+
+            web.require_unlocked = require_unlocked
+            result = web.external(owner, address, True)
             parts = urlsplit(result["url"])
             connection = http.client.HTTPConnection("127.0.0.1", parts.port, timeout=5)
 
@@ -181,7 +311,11 @@ class NativeExternalBrowserTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body)["source"], ">Hello")
                 web.native.open.assert_called_with(
-                    owner, address, data={"field_name": "Ada"}, identify=False
+                    owner,
+                    address,
+                    data={"field_name": "Ada"},
+                    identify=True,
+                    session=unittest.mock.ANY,
                 )
                 web.native.cancel.assert_called_with(owner, "job")
                 web.native.status.return_value["download"] = {"name": "test.bin"}
@@ -206,9 +340,11 @@ class NativeExternalBrowserTests(unittest.TestCase):
                     403,
                 )
                 self.assertEqual(request("POST", "/_cixnet/page", payload)[0], 415)
+                locked.add(owner)
                 web.close_identity(owner)
-                self.assertEqual(request("GET", "/page/index.mu")[0], 502)
+                self.assertEqual(request("GET", "/page/index.mu")[0], 423)
             finally:
                 connection.close()
                 web.close_identity(owner)
+                web.external_bridge.close()
                 web.db.close()

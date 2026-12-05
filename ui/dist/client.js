@@ -11900,6 +11900,7 @@
     draftPeer: null,
     ownAddress: null,
     messages: [],
+    pinnedContacts: [],
     appearances: {},
     peerNames: {},
     network: { phase: "not_started", interfaces: [], announces: [], peers: 0 }
@@ -11958,6 +11959,9 @@
   var actionLabels = {
     settings: "Saving settings",
     "messaging/send": "Submitting message",
+    "messaging/forward": "Forwarding message",
+    "messaging/react": "Sending reaction",
+    "messaging/pin": "Saving conversation pin",
     "messaging/sync": "Checking mailboxes",
     "messaging/activate": "Opening identity",
     "messaging/block": "Updating contact",
@@ -12226,7 +12230,7 @@
       hub: selectedHub,
       room: selectedRoom,
       directory: directoryVisible,
-      read: !!selectedRoom && document.visibilityState === "visible"
+      read: !!selectedRoom && document.visibilityState === "visible" && !!$("group-messages")?.getClientRects().length
     });
     if (model.active?.id !== owner || model.tab !== "groups" || epoch !== renderEpoch)
       return;
@@ -12269,6 +12273,7 @@
     directoryButton.setAttribute("aria-expanded", String(directoryVisible));
     directoryButton.onclick = () => {
       directoryVisible = !directoryVisible;
+      if (directoryVisible) showGroupContent();
       if ($("group-manage") && !selectedHub)
         $("group-manage").open = directoryVisible;
       signature = "";
@@ -12288,6 +12293,7 @@
       entry.classList.toggle("has-unread", unread > 0);
       entry.innerHTML = `<span class="group-room-label"><strong>#${escapeHTML(room.replace(/^#\s*/, ""))}</strong><small>${escapeHTML(hub2.name)}</small></span>${unread ? `<span class="group-unread" aria-label="${unread} unread messages">${unread > 99 ? "99+" : unread}</span>` : ""}`;
       entry.onclick = () => {
+        showGroupContent();
         selectedHub = hub2.address;
         selectedRoom = room;
         directoryVisible = false;
@@ -12333,6 +12339,7 @@
         button.classList.toggle("entry-selected", hub2.address === selectedHub);
         button.innerHTML = `<strong>${escapeHTML(hub2.name)}</strong><small>${escapeHTML(hub2.phase.replaceAll("_", " "))}</small>`;
         button.onclick = () => {
+          showGroupContent();
           selectedHub = hub2.address;
           selectedRoom = null;
           signature = "";
@@ -12412,7 +12419,10 @@
     if (pane.querySelector("#group-connect")) return;
     pane.innerHTML = `
     <div class="groups-panel">
-      <h2 id="group-title">Groups</h2>
+      <div class="group-heading">
+        <button type="button" id="group-show-rooms" aria-label="Show rooms" title="Show rooms">\u2630</button>
+        <h2 id="group-title">Groups</h2>
+      </div>
       <details id="group-manage">
         <summary>Hub settings</summary>
         <form id="group-connect" class="group-controls">
@@ -12443,6 +12453,10 @@
         <button>Send</button>
       </form>
     </div>`;
+    $("group-show-rooms").onclick = () => {
+      const body = document.querySelector(".app-body");
+      body.classList.remove("mobile-content", "sidebar-collapsed");
+    };
     $("group-connect").onsubmit = (e) => {
       e.preventDefault();
       selectedHub = $("group-hub").value.trim();
@@ -12509,6 +12523,9 @@
       document.body.append(dialog2);
       dialog2.showModal();
     });
+  }
+  function showGroupContent() {
+    document.querySelector(".app-body").classList.add("mobile-content");
   }
 
   // ui/downloads.js
@@ -13331,6 +13348,154 @@
     }
   }
 
+  // ui/conversation-actions.js
+  function sortPinned(messages, pins = []) {
+    const pinned = new Set(pins);
+    return [...messages].sort(
+      (a, b) => Number(pinned.has(b.peer)) - Number(pinned.has(a.peer))
+    );
+  }
+  function forwardMessage(message, refreshed, openConversation2) {
+    const owner = model.active.id;
+    const modal = $("compose-dialog");
+    const peers = [...new Set(model.messages.map((item) => item.peer))];
+    modal.innerHTML = `<div class="dialog-top"><h2>Forward message</h2><button data-close aria-label="Close">\xD7</button></div>
+    <blockquote class="message-quote"></blockquote><form id="forward-form">
+    <label>Send to<input id="forward-peer" list="forward-contacts" required maxlength="32" placeholder="LXMF address" autocomplete="off"></label>
+    <datalist id="forward-contacts">${peers.map((peer) => `<option value="${escapeHTML(peer)}">${escapeHTML(peerName(peer))}</option>`).join("")}</datalist>
+    <p class="muted" id="forward-files"></p><p class="error" id="forward-error" role="alert"></p>
+    <button class="primary" type="submit">Forward</button></form>`;
+    modal.querySelector("blockquote").textContent = message.content || "Attachment";
+    $("forward-files").textContent = (message.attachments || []).map((file) => file.name).join(", ");
+    $("forward-form").onsubmit = async (event) => {
+      event.preventDefault();
+      if (model.active?.id !== owner) return modal.close();
+      const peer = $("forward-peer").value.trim().toLowerCase();
+      const button = event.submitter;
+      button.disabled = true;
+      try {
+        await api("messaging/forward", { owner, peer, id: message.id });
+        if (model.active?.id !== owner) return;
+        modal.close();
+        await refreshed();
+        if (model.active?.id === owner) openConversation2(peer);
+      } catch (error) {
+        if (modal.open) $("forward-error").textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    showDialog("compose-dialog");
+  }
+  function pinButton(peer, refreshed) {
+    const owner = model.active.id;
+    const button = document.createElement("button");
+    const update = () => {
+      const pinned = (model.pinnedContacts || []).includes(peer);
+      button.textContent = pinned ? "\u2605" : "\u2606";
+      button.title = pinned ? "Unpin conversation" : "Pin conversation";
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", String(pinned));
+    };
+    update();
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const result = await api("messaging/pin", {
+          owner,
+          peer,
+          pinned: !(model.pinnedContacts || []).includes(peer)
+        });
+        if (model.active?.id !== owner) return;
+        model.pinnedContacts = result.pinned;
+        update();
+        refreshed();
+      } catch (error) {
+        showToast(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return button;
+  }
+  function reactToMessage(message, refreshed) {
+    const owner = model.active.id;
+    const modal = $("compose-dialog");
+    modal.innerHTML = `<div class="dialog-top"><h2>React to message</h2><button data-close aria-label="Close">\xD7</button></div>
+    <div class="reaction-choices"></div><p class="error" role="alert"></p>`;
+    const choices = modal.querySelector(".reaction-choices");
+    for (const emoji of ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F64F}", ""]) {
+      const button = document.createElement("button");
+      button.textContent = emoji || "Remove reaction";
+      button.setAttribute(
+        "aria-label",
+        emoji ? `React ${emoji}` : "Remove reaction"
+      );
+      button.onclick = async () => {
+        if (model.active?.id !== owner) return modal.close();
+        const controls = [...choices.querySelectorAll("button")];
+        controls.forEach((control) => control.disabled = true);
+        try {
+          await api("messaging/react", {
+            owner,
+            peer: message.peer,
+            id: message.id,
+            content: emoji
+          });
+          if (model.active?.id !== owner) return;
+          modal.close();
+          await refreshed();
+        } catch (error) {
+          if (modal.open)
+            modal.querySelector(".error").textContent = error.message;
+        } finally {
+          controls.forEach((control) => control.disabled = false);
+        }
+      };
+      choices.append(button);
+    }
+    showDialog("compose-dialog");
+  }
+  function reactionChips(message) {
+    const box = document.createElement("div");
+    box.className = "message-reactions";
+    for (const reaction of message.reactions || []) {
+      const chip = document.createElement("span");
+      chip.className = reaction.author === "self" ? "reaction-own" : "";
+      chip.textContent = reaction.content;
+      chip.title = reaction.author === "self" ? "You" : peerName(message.peer);
+      box.append(chip);
+    }
+    return box;
+  }
+  function messageActions(message, actions2) {
+    const menu = document.createElement("details");
+    menu.className = "message-actions";
+    const toggle = document.createElement("summary");
+    toggle.textContent = "\u22EF";
+    toggle.setAttribute("aria-label", "Message actions");
+    const choices = document.createElement("div");
+    for (const [label, action] of Object.entries(actions2)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = label === "Reply" && !/^[a-f0-9]{64}$/i.test(message.id);
+      button.onclick = () => {
+        menu.open = false;
+        action();
+      };
+      choices.append(button);
+    }
+    menu.addEventListener("toggle", () => {
+      if (!menu.open) return;
+      for (const other of document.querySelectorAll(".message-actions[open]")) {
+        if (other !== menu) other.open = false;
+      }
+    });
+    menu.append(toggle, choices);
+    return menu;
+  }
+
   // ui/conversation-search.js
   function conversationMatches(messages, query, nameOf, draftPeer = null, savedMatches = []) {
     const term = query.trim().toLocaleLowerCase();
@@ -13935,6 +14100,7 @@
   var onBack;
   var listSignature = "";
   var selectedFiles = [];
+  var replyTo = null;
   var searchTimer;
   var searchVersion = 0;
   var searchState = { key: "", matches: [] };
@@ -13989,6 +14155,8 @@
     $("compose").onclick = showCompose;
     document.addEventListener("click", (event) => {
       if (!event.target.closest(".attachment-controls")) closeAttachmentMenu();
+      if (!event.target.closest(".message-actions"))
+        document.querySelectorAll(".message-actions[open]").forEach((menu) => menu.open = false);
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && $("attachment-menu") && !$("attachment-menu").hidden) {
@@ -14025,6 +14193,7 @@
       const label = sync.state === 0 ? "Idle" : sync.state === 7 ? "Mailbox check complete" : sync.state >= 240 ? "Relay unavailable or access denied; will retry" : "Checking relay mailbox";
       $("propagation-status").textContent = label + (sync.state > 0 && sync.state < 7 ? ` \xB7 ${Math.round(sync.progress * 100)}%` : "");
     }
+    model.pinnedContacts = result.pinned || [];
     model.blockedContacts = result.blocked || [];
     model.appearances = result.appearances || {};
     model.peerNames = result.names || {};
@@ -14045,6 +14214,7 @@
       model.ownAddress,
       model.appearances,
       model.peerNames,
+      model.pinnedContacts,
       searchState.matches,
       model.network.announces,
       query
@@ -14059,6 +14229,10 @@
       model.draftPeer,
       searchState.matches
     );
+    for (const peer of model.pinnedContacts || []) {
+      if (!latestMessages.some((message) => message.peer === peer) && (!query || peerName(peer).toLocaleLowerCase().includes(query)))
+        latestMessages.push({ peer, content: "", timestamp: 0 });
+    }
     $("list-content").replaceChildren();
     if (!latestMessages.length) {
       $("list-content").innerHTML = `<div class="list-empty">
@@ -14067,13 +14241,13 @@
       ${model.ownAddress ? `<p>Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}
     </div>`;
     }
-    for (const message of latestMessages) {
+    for (const message of sortPinned(latestMessages, model.pinnedContacts)) {
       const button = document.createElement("button");
       button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
       button.innerHTML = `<span class="avatar">${peerAvatar(message.peer)}</span>
-      <span class="conversation-label"><strong>${escapeHTML(peerName(message.peer))}</strong>
-      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span><time>${shortTime(message.timestamp)}</time>`;
-      button.onclick = () => query && message.id ? openSearchResult(message) : openConversation(message.peer);
+      <span class="conversation-label"><strong>${(model.pinnedContacts || []).includes(message.peer) ? "\u2605 " : ""}${escapeHTML(peerName(message.peer))}</strong>
+      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span><time>${message.timestamp ? shortTime(message.timestamp) : ""}</time>`;
+      button.onclick = () => message.id && (query || (model.pinnedContacts || []).includes(message.peer)) ? openSearchResult(message) : openConversation(message.peer);
       $("list-content").append(button);
     }
     if ($("list-content").firstElementChild)
@@ -14094,6 +14268,7 @@
       );
     }
     selectedFiles = [];
+    replyTo = null;
     stopVoiceCapture();
     clearAttachmentPreviews();
     model.conversation = peer;
@@ -14106,7 +14281,7 @@
     <small>${escapeHTML(peer)} \xB7 Encrypted LXMF \xB7 direct delivery</small></div>
     </button>
     </header><div id="chat-messages" class="chat-messages"></div>
-    <form id="send-form" class="send-form"><div id="selected-files"></div><div class="composer-input"><textarea id="message-body" rows="1"
+    <form id="send-form" class="send-form"><div id="selected-files"></div><div id="reply-preview" class="reply-preview" hidden></div><div class="composer-input"><textarea id="message-body" rows="1"
       placeholder="Message" aria-label="Message"></textarea>
       <div class="composer-actions"><div class="attachment-controls">
       <button type="button" id="attach-open" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu" title="Attach">
@@ -14121,6 +14296,7 @@
       new CustomEvent("cixnet-open-contact", { detail: peer })
     );
     $("chat-back").onclick = onBack;
+    document.querySelector(".chat-header").append(pinButton(peer, renderConversations));
     $("send-form").onsubmit = sendMessage;
     $("message-body").oninput = () => {
       const field = $("message-body");
@@ -14275,6 +14451,7 @@
     const composer = $("send-form");
     const content = $("message-body").value;
     const files = [...selectedFiles];
+    const reply = replyTo;
     if (files.some((item) => item.processing)) {
       $("send-error").textContent = "Wait for image reduction to finish.";
       return;
@@ -14302,11 +14479,19 @@
       const attachments = await Promise.all(
         files.map((item) => encodeFile(item.file, item.image, item.audio))
       );
-      await api("messaging/send", { owner, peer, content, attachments });
+      await api("messaging/send", {
+        owner,
+        peer,
+        content,
+        attachments,
+        reply_to: reply?.id
+      });
       if (stillHere()) {
         $("message-body").value = "";
         $("message-body").style.height = "52px";
         selectedFiles = [];
+        replyTo = null;
+        renderReplyPreview();
         renderSelectedFiles();
         await refreshHistory();
         if (stillHere()) {
@@ -14325,6 +14510,24 @@
         control.disabled = false;
       });
     }
+  }
+  function renderReplyPreview() {
+    const box = $("reply-preview");
+    if (!box) return;
+    box.replaceChildren();
+    box.hidden = !replyTo;
+    if (!replyTo) return;
+    const quote = document.createElement("span");
+    quote.textContent = `Replying to: ${replyTo.content || "Attachment"}`;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "\xD7";
+    cancel.setAttribute("aria-label", "Cancel reply");
+    cancel.onclick = () => {
+      replyTo = null;
+      renderReplyPreview();
+    };
+    box.append(quote, cancel);
   }
   function renderMessages() {
     const box = $("chat-messages");
@@ -14387,10 +14590,31 @@
         };
         meta.append(cancel);
       }
+      if (message.reply) {
+        const quote = document.createElement("blockquote");
+        quote.className = "message-quote";
+        quote.textContent = message.reply.quote || "Attachment";
+        bubble.append(quote);
+      }
+      meta.append(
+        messageActions(message, {
+          Reply: () => {
+            replyTo = message;
+            renderReplyPreview();
+            $("message-body")?.focus();
+          },
+          Forward: () => forwardMessage(message, refreshHistory, openConversation),
+          React: () => reactToMessage(message, async () => {
+            await refreshHistory();
+            renderMessages();
+          })
+        })
+      );
       bubble.append(content);
       for (const item of message.attachments || [])
         bubble.append(attachmentView(model.active.id, message.id, item));
       bubble.append(meta);
+      if (message.reactions?.length) bubble.append(reactionChips(message));
       if (message.direction === "out" && message.send_progress) {
         const work = document.createElement("div");
         work.className = "message-work";

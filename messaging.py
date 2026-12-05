@@ -14,7 +14,10 @@ import LXMF
 import RNS
 
 import attachments
+import reaction_fields
+import reply_fields
 from appearance import decode
+from conversation_tools import ConversationTools
 from delivery_progress import batch_progress
 from outbox import RECEIPT_REQUEST, RECEIPT_TYPE, Outbox
 
@@ -52,6 +55,9 @@ class Messaging:
             "CREATE INDEX IF NOT EXISTS messages_owner_time ON messages(owner,timestamp DESC)"
         )
         self.db.execute(
+            "CREATE INDEX IF NOT EXISTS messages_conversation_time ON messages(owner,peer,timestamp DESC)"
+        )
+        self.db.execute(
             """
             CREATE TABLE IF NOT EXISTS appearances (
                 owner TEXT, peer TEXT, appearance TEXT, timestamp REAL,
@@ -83,6 +89,7 @@ class Messaging:
             "CREATE TABLE IF NOT EXISTS blocked_contacts "
             "(owner TEXT, peer TEXT, PRIMARY KEY(owner, peer))"
         )
+        self.conversations = ConversationTools(self)
         self.peer_names = dict(
             self.db.execute("SELECT peer,name FROM peer_names").fetchall()
         )
@@ -201,6 +208,7 @@ class Messaging:
         if message.source_hash.hex() in self.blocked_contacts(owner):
             return
         fields = message.fields or {}
+        reaction = reaction_fields.decode(fields) is not None
         if fields.get(LXMF.FIELD_CUSTOM_TYPE) == RECEIPT_TYPE:
             wire_hash = fields.get(LXMF.FIELD_CUSTOM_DATA)
             if (
@@ -234,12 +242,23 @@ class Messaging:
                 message.hash.hex(),
                 owner,
                 message.source_hash.hex(),
-                "in",
+                "system" if reaction else "in",
                 message.content_as_string(),
                 "received",
                 attachments.from_fields(fields),
                 commit=False,
             )
+            if fresh and reaction:
+                self.conversations.record_reaction(
+                    owner,
+                    message.source_hash.hex(),
+                    message.source_hash.hex(),
+                    fields,
+                    message.timestamp,
+                    message.hash.hex(),
+                )
+            if fresh:
+                reply_fields.save(self.db, owner, message.hash.hex(), fields)
             metadata = fields.get(LXMF.FIELD_CUSTOM_META)
             if isinstance(metadata, dict) and metadata.get(RECEIPT_REQUEST) is True:
                 self.db.execute(
@@ -247,7 +266,7 @@ class Messaging:
                     (owner, message.hash.hex(), message.source_hash.hex()),
                 )
             self.db.commit()
-        if fresh and self.on_message:
+        if fresh and not reaction and self.on_message:
             try:
                 self.on_message(owner, message.source_hash.hex(), message.hash.hex())
             except Exception:
@@ -347,7 +366,7 @@ class Messaging:
             if status in ("delivered", "failed"):
                 self.pending.pop(ident, None)
 
-    def send(self, owner, peer, content, files=None):
+    def send(self, owner, peer, content, files=None, reply_to=None):
         """Queue direct LXMF delivery; the response is not a delivery receipt."""
         if isinstance(peer, str) and peer.lower() in self.blocked_contacts(owner):
             raise ValueError("Unblock this contact before sending")
@@ -368,6 +387,27 @@ class Messaging:
             raise ValueError("Message must contain 1–16000 UTF-8 bytes")
         if owner not in self.routers:
             raise ValueError("Select an identity before sending")
+        fields = {}
+        if reply_to is not None:
+            if not isinstance(reply_to, str) or len(reply_to) != 64:
+                raise ValueError("Choose a saved message to reply to")
+            with self.lock:
+                target = self.conversations.target(owner, peer.lower(), reply_to)
+                original = self.db.execute(
+                    "SELECT content FROM messages WHERE owner=? AND id=?",
+                    (owner, reply_to),
+                ).fetchone()
+            fields = {
+                LXMF.FIELD_REPLY_TO: target,
+                LXMF.FIELD_REPLY_QUOTE: original[0]
+                .encode("utf-8")[:4000]
+                .decode("utf-8", errors="ignore")
+                .encode("utf-8"),
+            }
+        if fields:
+            return self.outbox.enqueue(
+                owner, peer.lower(), content, files, extra_fields=fields
+            )
         return self.outbox.enqueue(owner, peer.lower(), content, files)
 
     def history(self, owner, around=None):
@@ -410,7 +450,21 @@ class Messaging:
                     ).fetchone()
                 )
                 rows.sort(key=lambda row: row[4], reverse=True)
+            if around is None:
+                pinned_rows = self.db.execute(
+                    "SELECT id,peer,direction,content,timestamp,status FROM ("
+                    "SELECT m.*,row_number() OVER (PARTITION BY m.peer ORDER BY m.timestamp DESC,m.id DESC) AS newest "
+                    "FROM messages m JOIN pinned_contacts p ON p.owner=m.owner AND p.peer=m.peer "
+                    "WHERE m.owner=? AND m.direction IN ('in','out')) WHERE newest=1",
+                    (owner,),
+                ).fetchall()
+                present = {row[0] for row in rows}
+                rows.extend(row for row in pinned_rows if row[0] not in present)
+                rows.sort(key=lambda row: row[4], reverse=True)
+            peers = {row[0]: row[1] for row in rows}
             file_rows = []
+            replies = {}
+            reactions = {}
             for offset in range(0, len(rows), 400):
                 ids = [row[0] for row in rows[offset : offset + 400]]
                 placeholders = ",".join("?" for _ in ids)
@@ -421,6 +475,13 @@ class Messaging:
                         (owner, *ids),
                     ).fetchall()
                 )
+                for ident, saved in self.db.execute(
+                    f"SELECT message,metadata FROM message_metadata WHERE owner=? AND message IN ({placeholders})",
+                    (owner, *ids),
+                ):
+                    details = json.loads(saved)
+                    replies[ident] = reply_fields.read(details)
+                    reactions[ident] = reaction_fields.display(details, peers[ident])
             copies = dict(
                 self.db.execute(
                     "SELECT id,count(*) FROM relay_copies WHERE owner=? GROUP BY id",
@@ -452,6 +513,8 @@ class Messaging:
             dict(
                 zip(("id", "peer", "direction", "content", "timestamp", "status"), row),
                 attachments=metadata.get(row[0], []),
+                reply=replies.get(row[0]),
+                reactions=reactions.get(row[0], []),
                 send_progress=progress.get(row[0]) if row[5] == "sending" else None,
                 relay_copies=copies.get(row[0], 0),
                 relay_target=len(self.outbox.servers),

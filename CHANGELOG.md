@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3 — 4 December 2026
+
+- Keep external-browser bookmarks working across restarts with one saved bridge port.
+- Use stable `address.identity.localhost` origins for identified pages and restore saved sites on receiver startup.
+- Show an unlock page for locked identities and allow independent native browser requests.
+
+- Forward saved text and attachments from the message menu.
+- Pin conversations per identity; pins survive restarts and backups.
+- Send and receive standard LXMF reactions beneath their original message.
+- Keep message actions together in a compact ⋯ menu.
+- Reply to individual messages with a saved quote using standard LXMF fields.
+- Add a Show rooms button to group conversations on narrow screens. Selecting a room returns to the conversation; opening the list preserves unread messages.
+
 ## 0.2.2 — 4 December 2026
 
 - Show stamp generation and transfer progress on outgoing messages.

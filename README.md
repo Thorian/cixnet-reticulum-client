@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.2.2
+## Download 0.2.3
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.2/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.2/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.2)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.3/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.3/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.3)
 
 Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -33,7 +33,7 @@ LoRa has its own Settings section. Add a USB RNode on Windows/Linux or a Bluetoo
 
 ### Browse the network
 
-Read standard NomadNet pages or NomadPL HTML sites. Save bookmarks, assign a suffix to a DNS authority, and open either kind of page in your regular browser through the local bridge. ciXnet carries the requests over Reticulum while it is running.
+Read standard NomadNet pages or NomadPL HTML sites. Save bookmarks, assign a suffix to a DNS authority, and open either kind of page in your regular browser through the local bridge. ciXnet carries the requests over Reticulum while it is running. External-browser bookmarks keep the same address across receiver restarts.
 
 [Browsing and downloads →](manual/MANUAL.md#view-source-and-open-externally)
 

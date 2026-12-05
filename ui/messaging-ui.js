@@ -1,3 +1,11 @@
+import {
+  sortPinned,
+  pinButton,
+  forwardMessage,
+  reactToMessage,
+  reactionChips,
+  messageActions,
+} from "./conversation-actions.js";
 import { beginActivity } from "./activity.js";
 /** Conversations and LXMF UI. Transport work stays in the Python service. */
 import { conversationMatches } from "./conversation-search.js";
@@ -27,6 +35,7 @@ import {
 let onBack;
 let listSignature = "";
 let selectedFiles = [];
+let replyTo = null;
 let searchTimer;
 let searchVersion = 0;
 let searchState = { key: "", matches: [] };
@@ -101,6 +110,10 @@ export function initMessaging(callbacks) {
     /** Dismiss the attachment menu when the user clicks outside its controls. */
 
     if (!event.target.closest(".attachment-controls")) closeAttachmentMenu();
+    if (!event.target.closest(".message-actions"))
+      document
+        .querySelectorAll(".message-actions[open]")
+        .forEach((menu) => (menu.open = false));
   });
   document.addEventListener("keydown", (event) => {
     /** Dismiss an open attachment menu when Escape is pressed. */
@@ -162,6 +175,7 @@ export async function refreshHistory() {
         ? ` · ${Math.round(sync.progress * 100)}%`
         : "");
   }
+  model.pinnedContacts = result.pinned || [];
   model.blockedContacts = result.blocked || [];
   model.appearances = result.appearances || {};
   model.peerNames = result.names || {};
@@ -186,6 +200,7 @@ export function renderConversations() {
     model.ownAddress,
     model.appearances,
     model.peerNames,
+    model.pinnedContacts,
     searchState.matches,
     model.network.announces,
     query,
@@ -205,6 +220,13 @@ export function renderConversations() {
     searchState.matches,
   );
 
+  for (const peer of model.pinnedContacts || []) {
+    if (
+      !latestMessages.some((message) => message.peer === peer) &&
+      (!query || peerName(peer).toLocaleLowerCase().includes(query))
+    )
+      latestMessages.push({ peer, content: "", timestamp: 0 });
+  }
   $("list-content").replaceChildren();
   if (!latestMessages.length) {
     $("list-content").innerHTML = `<div class="list-empty">
@@ -213,15 +235,16 @@ export function renderConversations() {
       ${model.ownAddress ? `<p>Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}
     </div>`;
   }
-  for (const message of latestMessages) {
+  for (const message of sortPinned(latestMessages, model.pinnedContacts)) {
     const button = document.createElement("button");
     button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
     button.innerHTML = `<span class="avatar">${peerAvatar(message.peer)}</span>
-      <span class="conversation-label"><strong>${escapeHTML(peerName(message.peer))}</strong>
-      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span><time>${shortTime(message.timestamp)}</time>`;
+      <span class="conversation-label"><strong>${(model.pinnedContacts || []).includes(message.peer) ? "★ " : ""}${escapeHTML(peerName(message.peer))}</strong>
+      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span><time>${message.timestamp ? shortTime(message.timestamp) : ""}</time>`;
     /** Open the conversation associated with this row. */
     button.onclick = () =>
-      query && message.id
+      message.id &&
+      (query || (model.pinnedContacts || []).includes(message.peer))
         ? openSearchResult(message)
         : openConversation(message.peer);
     $("list-content").append(button);
@@ -248,6 +271,7 @@ export function openConversation(peer, context = null) {
     );
   }
   selectedFiles = [];
+  replyTo = null;
   stopVoiceCapture();
   clearAttachmentPreviews();
   model.conversation = peer;
@@ -260,7 +284,7 @@ export function openConversation(peer, context = null) {
     <small>${escapeHTML(peer)} · Encrypted LXMF · direct delivery</small></div>
     </button>
     </header><div id="chat-messages" class="chat-messages"></div>
-    <form id="send-form" class="send-form"><div id="selected-files"></div><div class="composer-input"><textarea id="message-body" rows="1"
+    <form id="send-form" class="send-form"><div id="selected-files"></div><div id="reply-preview" class="reply-preview" hidden></div><div class="composer-input"><textarea id="message-body" rows="1"
       placeholder="Message" aria-label="Message"></textarea>
       <div class="composer-actions"><div class="attachment-controls">
       <button type="button" id="attach-open" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu" title="Attach">
@@ -276,6 +300,9 @@ export function openConversation(peer, context = null) {
       new CustomEvent("cixnet-open-contact", { detail: peer }),
     );
   $("chat-back").onclick = onBack;
+  document
+    .querySelector(".chat-header")
+    .append(pinButton(peer, renderConversations));
   $("send-form").onsubmit = sendMessage;
   /** Resize the composer within its allowed height as text changes. */
   $("message-body").oninput = () => {
@@ -450,6 +477,7 @@ export async function sendMessage(event) {
   const composer = $("send-form");
   const content = $("message-body").value;
   const files = [...selectedFiles];
+  const reply = replyTo;
   if (files.some((item) => item.processing)) {
     $("send-error").textContent = "Wait for image reduction to finish.";
     return;
@@ -483,11 +511,19 @@ export async function sendMessage(event) {
     const attachments = await Promise.all(
       files.map((item) => encodeFile(item.file, item.image, item.audio)),
     );
-    await api("messaging/send", { owner, peer, content, attachments });
+    await api("messaging/send", {
+      owner,
+      peer,
+      content,
+      attachments,
+      reply_to: reply?.id,
+    });
     if (stillHere()) {
       $("message-body").value = "";
       $("message-body").style.height = "52px";
       selectedFiles = [];
+      replyTo = null;
+      renderReplyPreview();
       renderSelectedFiles();
       await refreshHistory();
       if (stillHere()) {
@@ -506,6 +542,26 @@ export async function sendMessage(event) {
       control.disabled = false;
     });
   }
+}
+
+/** Keep the quote local to the current composer until its send succeeds. */
+function renderReplyPreview() {
+  const box = $("reply-preview");
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = !replyTo;
+  if (!replyTo) return;
+  const quote = document.createElement("span");
+  quote.textContent = `Replying to: ${replyTo.content || "Attachment"}`;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "×";
+  cancel.setAttribute("aria-label", "Cancel reply");
+  cancel.onclick = () => {
+    replyTo = null;
+    renderReplyPreview();
+  };
+  box.append(quote, cancel);
 }
 
 /** Render the active peer's history with safe text and bounded attachment controls. */
@@ -579,10 +635,33 @@ export function renderMessages() {
       };
       meta.append(cancel);
     }
+    if (message.reply) {
+      const quote = document.createElement("blockquote");
+      quote.className = "message-quote";
+      quote.textContent = message.reply.quote || "Attachment";
+      bubble.append(quote);
+    }
+    meta.append(
+      messageActions(message, {
+        Reply: () => {
+          replyTo = message;
+          renderReplyPreview();
+          $("message-body")?.focus();
+        },
+        Forward: () =>
+          forwardMessage(message, refreshHistory, openConversation),
+        React: () =>
+          reactToMessage(message, async () => {
+            await refreshHistory();
+            renderMessages();
+          }),
+      }),
+    );
     bubble.append(content);
     for (const item of message.attachments || [])
       bubble.append(attachmentView(model.active.id, message.id, item));
     bubble.append(meta);
+    if (message.reactions?.length) bubble.append(reactionChips(message));
     if (message.direction === "out" && message.send_progress) {
       const work = document.createElement("div");
       work.className = "message-work";
