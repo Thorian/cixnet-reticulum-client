@@ -38,6 +38,12 @@ public final class MainActivity extends Activity {
   private boolean monitoring;
 
   @Override
+  protected void onResume() {
+    super.onResume();
+    startService(new Intent(this, ReceiverService.class));
+  }
+
+  @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
     configureContentInsets();

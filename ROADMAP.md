@@ -19,7 +19,7 @@ The milestones below track the implementation and validation work. A feature is 
 ## Current work order
 
 1. Conversation tools: quoted replies, forwarding, pinned conversations and reactions.
-2. Audio: voice-message recording and playback, then Codec2 compatibility.
+2. Audio: voice-message recording and playback, then independent-client audio checks.
 3. Identity protection: Android biometric unlock and password-encrypted backups.
 
 Quoted replies, forwarding, pinned conversations and standard LXMF reactions are implemented in the working source. Focused checks cover persistence, archives, delivery retries and identity boundaries. Next: independent-client exchanges and the audio milestone.
@@ -46,7 +46,7 @@ Acceptance: migrate a test identity and supported history into ciXnet, retain it
 
 - Establish a client/version matrix for Sideband, NomadNet, Columba, MeshChat and MeshChatX. Keep discontinued clients as migration and interoperability targets.
 - Test text, titles, Unicode, appearance, files, images, stamps, delivery proofs and duplicate delivery in both directions.
-- Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Codec2 playback remains open.
+- Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Playback for all nine LXMF Codec2 modes is implemented; independent-client audio checks remain.
 - Show unsupported content clearly and preserve it for export. Do not silently discard unknown fields.
 - Quoted replies use standard LXMF reply fields. Add reactions using the standard reaction fields and check both against independent clients.
 

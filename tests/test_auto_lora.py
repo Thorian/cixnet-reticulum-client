@@ -190,3 +190,92 @@ class AutomaticTests(unittest.TestCase):
             self.assertEqual(resumed.phase, "trying")
         finally:
             RNS.Transport.deregister_announce_handler(resumed)
+
+    def test_location_refresh_runs_once_a_minute_without_reapplying_same_profile(self):
+        fixes = []
+        self.mode.location_provider = SimpleNamespace(
+            start=lambda: None,
+            stop=lambda: None,
+            sample=lambda: fixes.append(True) or {"latitude": 44, "longitude": -66},
+        )
+        with patch("auto_lora.time.monotonic", return_value=100):
+            self.mode.start(44, -66)
+            self.mode.tick()
+        count = len(self.applied)
+        with patch("auto_lora.time.monotonic", return_value=159):
+            self.mode.tick()
+        self.assertFalse(fixes)
+        self.mode.phase = "heard"
+        with patch("auto_lora.time.monotonic", return_value=160):
+            self.mode.tick()
+            self.mode.tick()
+        self.assertEqual(len(fixes), 1)
+        self.assertEqual(len(self.applied), count)
+
+    def test_roaming_defers_a_changed_profile_until_transfer_finishes(self):
+        self.mode.start(44, -66)
+        self.mode.tick()
+        self.mode.phase = "heard"
+        changed = {**station("Next town"), "frequency": 915000000}
+        self.network.stations.list = lambda lat, lon: {"stations": [changed]}
+        self.mode.update_location(45, -65)
+        count = len(self.applied)
+        self.network.radio_busy = lambda name: True
+        self.mode.tick()
+        self.assertEqual(len(self.applied), count)
+        self.network.radio_busy = lambda name: False
+        self.mode.tick()
+        self.assertEqual(self.applied[-1][0]["frequency"], 915000000)
+        self.assertTrue(self.applied[-1][0]["receiveOnly"])
+        self.assertEqual(self.mode.phase, "trying")
+
+    def test_initial_connection_and_reconnection_reannounce_with_cooldown(self):
+        announces = []
+        self.mode.on_connected = announces.append
+        self.mode.start(44, -66)
+        self.mode.tick()
+        self.assertFalse(announces)  # Listening candidates never announce.
+        self.mode.phase = "waiting"
+        with patch("auto_lora.time.monotonic", return_value=100):
+            self.mode.tick()
+            self.mode.tick()
+            self.radio.online = False
+            self.mode.tick()
+            self.radio.online = True
+            self.mode.tick()
+        self.assertEqual(announces, [self.radio])
+        with patch("auto_lora.time.monotonic", return_value=160):
+            self.mode.tick()
+        self.assertEqual(announces, [self.radio, self.radio])
+
+    def test_failed_location_fix_keeps_current_radio_and_receiving(self):
+        self.mode.start(44, -66)
+        self.mode.tick()
+        self.mode.phase = "heard"
+
+        def unavailable():
+            raise ValueError("Location unavailable")
+
+        self.mode.location_provider = SimpleNamespace(sample=unavailable)
+        self.mode.next_location = 0
+        count = len(self.applied)
+        self.mode.tick()
+        self.assertEqual(len(self.applied), count)
+        self.assertEqual(self.mode.phase, "heard")
+        self.assertEqual(self.mode.status()["locationError"], "Location unavailable")
+
+    def test_failed_reannounce_does_not_retry_on_every_receiver_tick(self):
+        calls = []
+
+        def fail(radio):
+            calls.append(radio)
+            raise OSError("Radio disconnected")
+
+        self.mode.on_connected = fail
+        self.mode.start(44, -66)
+        self.mode.tick()
+        self.mode.phase = "waiting"
+        with patch("auto_lora.time.monotonic", return_value=100):
+            self.mode.tick()
+            self.mode.tick()
+        self.assertEqual(len(calls), 1)

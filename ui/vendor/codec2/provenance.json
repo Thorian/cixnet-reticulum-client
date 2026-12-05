@@ -1,0 +1,10 @@
+{
+  "wrapper_commit": "68e323e8659a24efe600422861c3b50b3944e1eb",
+  "codec2_commit": "67f31bce663caef85abb5dd2df62fb996b246c05",
+  "sha256": {
+    "c2dec.js": "c4f6ad4cb588c9744ac41ad2df86d97fd81400caaef80eb20eb9723928271b80",
+    "c2dec.wasm": "24f8611ba983641ee3582f1ad12163697b582134308bba2449eec1ae30935547",
+    "codec2.patch": "5c63a09c4dce5d35b27eeddfb90437ecd96d61795d49ed291d69b2da7c0017f7",
+    "codec2-source.tgz": "8e64fd14e189e45d2fb01e5314d7b95646ba0aa28c53da7cfa6691da055fb7e1"
+  }
+}

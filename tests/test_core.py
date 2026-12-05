@@ -210,6 +210,19 @@ class MessageStorageTests(unittest.TestCase):
             self.assertEqual(router.announce.call_count, 3)
             messaging.db.close()
 
+    def test_radio_announce_does_not_postpone_regular_announces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            messaging = Messaging(Path(directory))
+            router, radio = Mock(), object()
+            messaging.routers["owner"] = (router, Mock(hash=b"destination"))
+            messaging.last_announced["owner"] = 10
+            messaging.announce("owner", attached_interface=radio)
+            router.announce.assert_called_once_with(
+                b"destination", attached_interface=radio
+            )
+            self.assertEqual(messaging.last_announced["owner"], 10)
+            messaging.db.close()
+
     def test_duplicate_delivery_and_restart_state(self):
         """
         Deduplicate received messages and restore a truthful outgoing state on restart.

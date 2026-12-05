@@ -176,13 +176,14 @@ class Messaging:
         self.outbox.ensure_relays(owner)
         return {"address": dest.hash.hex(), "identity": owner}
 
-    def announce(self, owner):
-        """
-        Publish one identity's delivery destination and remember the announce time.
-        """
+    def announce(self, owner, attached_interface=None):
+        """Publish globally or on one radio without delaying the global schedule."""
         router, dest = self.routers[owner]
-        router.announce(dest.hash)
-        self.last_announced[owner] = time.monotonic()
+        if attached_interface is None:
+            router.announce(dest.hash)
+            self.last_announced[owner] = time.monotonic()
+        else:
+            router.announce(dest.hash, attached_interface=attached_interface)
 
     def announce_due(self):
         """Called by the main server loop, even with no browser open.

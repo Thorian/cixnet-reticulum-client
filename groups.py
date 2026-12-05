@@ -10,11 +10,14 @@ import re
 import sqlite3
 import threading
 import time
+from collections import deque
 
 import RNS
 
 import rrc_protocol as wire
 from group_history import compact_echo_pairs, confirm_echo, message_kind
+from rrc_features import member_list, message_text, outgoing, welcome
+from updates import installed_version
 
 
 class Groups:
@@ -169,6 +172,14 @@ class Groups:
                         "phase": session.phase if session else "disconnected",
                         "error": session.error if session else None,
                         "joined": sorted(session.joined) if session else [],
+                        "members": {
+                            room: list(members)
+                            for room, members in session.members.items()
+                        }
+                        if session
+                        else {},
+                        "limits": dict(session.limits) if session else {},
+                        "capabilities": list(session.capabilities) if session else [],
                         "autoconnect": bool(autoconnect),
                         "unread": unread.get(address, {}),
                         "activity": activity.get(address, {}),
@@ -306,8 +317,10 @@ class Groups:
                 ).fetchone()[0]
             )
             if action == "join":
-                if room not in saved and len(saved) >= 32:
-                    raise ValueError("At most 32 rooms can be saved per hub")
+                if room not in saved and len(saved) >= session.limit(
+                    "max_rooms_per_session", 32
+                ):
+                    raise ValueError("This hub’s saved room limit has been reached")
                 session.send(wire.JOIN, room)
                 if room not in saved:
                     saved.append(room)
@@ -317,13 +330,17 @@ class Groups:
             elif action == "send":
                 if room not in session.joined:
                     raise ValueError("Wait for the hub to confirm joining this room")
+                kind, text = outgoing(text)
                 if (
                     not isinstance(text, str)
                     or not text.strip()
-                    or len(text.encode("utf-8")) > 350
+                    or len(text.encode("utf-8"))
+                    > session.limit("max_msg_body_bytes", 350)
                 ):
-                    raise ValueError("Messages must contain 1–350 UTF-8 bytes")
-                event = session.send(wire.MSG, room, text)
+                    raise ValueError(
+                        f"Messages must contain 1–{session.limit('max_msg_body_bytes', 350)} UTF-8 bytes"
+                    )
+                event = session.send(kind, room, text)
                 self.record(session, event, pending=True)
             else:
                 raise ValueError("Unknown group action")
@@ -337,9 +354,7 @@ class Groups:
     def record(self, session, event, pending=False):
         if session.temporary:
             return
-        body = event.get(6)
-        if not isinstance(body, str):
-            return
+        body = message_text(event.get(6))
         room = event.get(5) or "*"
         if room != "*" and room not in session.joined:
             return
@@ -398,6 +413,8 @@ class Session:
         self.identity, self.nick = identity, nick
         self.phase, self.error, self.link = "finding_path", None, None
         self.joined = set()
+        self.members, self.limits, self.capabilities = {}, {}, []
+        self.sent_times = deque()
         self.pending_joins, self.pending_parts = set(), set()
         self.cancel = threading.Event()
         self.hub_identity = None
@@ -508,10 +525,27 @@ class Session:
             link.set_packet_callback(self.receive)
             link.identify(self.identity)
             self.phase = "handshaking"
-            self.send(wire.HELLO, body={0: "ciXnet", 1: "0.1.8", 2: []})
+            self.send(wire.HELLO, body={0: "ciXnet", 1: installed_version(), 2: []})
+
+    def limit(self, name, default):
+        return min(default, self.limits.get(name, default))
 
     def send(self, kind, room=None, body=None):
-        event = wire.envelope(kind, self.identity.hash, room, body, self.nick)
+        if kind != wire.HELLO and self.phase != "connected":
+            raise ValueError("Wait for the hub welcome")
+        if room and len(room.encode("utf-8")) > self.limit("max_room_name_bytes", 64):
+            raise ValueError("Room name exceeds this hub’s limit")
+        chat = kind in (wire.MSG, wire.NOTICE, wire.ACTION)
+        now = time.monotonic()
+        while self.sent_times and self.sent_times[0] <= now - 60:
+            self.sent_times.popleft()
+        rate = self.limits.get("rate_limit_msgs_per_minute")
+        if chat and rate and len(self.sent_times) >= rate:
+            raise ValueError("Hub message rate limit reached; try again shortly")
+        nick = self.nick.encode("utf-8")[: self.limit("max_nick_bytes", 32)].decode(
+            "utf-8", errors="ignore"
+        )
+        event = wire.envelope(kind, self.identity.hash, room, body, nick)
         data = wire.encode(event, self.link.MDU)
         if kind == wire.JOIN:
             self.pending_joins.add(room)
@@ -519,7 +553,57 @@ class Session:
             self.pending_parts.add(room)
         if RNS.Packet(self.link, data).send() is False:
             raise ValueError("Hub send failed")
+        if chat:
+            self.sent_times.append(now)
         return event
+
+    def accept_welcome(self, event):
+        self.phase = "connected"
+        self.limits, self.capabilities = welcome(event.get(6))
+        body = event.get(6)
+        if isinstance(body, dict) and isinstance(body.get(0), str):
+            self.name = body[0][:128]
+            self.manager.db.execute(
+                "UPDATE hubs SET name=? WHERE owner=? AND address=?",
+                (self.name, self.owner, self.address),
+            )
+            self.manager.db.commit()
+        row = self.manager.db.execute(
+            "SELECT rooms FROM hubs WHERE owner=? AND address=?",
+            (self.owner, self.address),
+        ).fetchone()
+        rooms = json.loads(row[0]) if row and not self.temporary else []
+        if self.temporary:
+            self.request_rooms()
+        for saved in rooms[: self.limit("max_rooms_per_session", 32)]:
+            if len(saved.encode("utf-8")) <= self.limit("max_room_name_bytes", 64):
+                self.send(wire.JOIN, saved)
+
+    def update_membership(self, kind, room, members):
+        if room not in self.joined | self.pending_joins | self.pending_parts:
+            return
+        # JOINED can also announce another member. Only a reply to
+        # our pending join confirms our own membership.
+        snapshot = member_list(members)
+        if snapshot is not None and room in self.joined | self.pending_joins:
+            self.members[room] = snapshot
+        elif kind == wire.PARTED and isinstance(members, bytes):
+            self.members[room] = [
+                member
+                for member in self.members.get(room, [])
+                if member != members.hex()
+            ]
+        if kind == wire.JOINED and room in self.pending_joins:
+            self.pending_joins.discard(room)
+            self.joined.add(room)
+        elif kind == wire.PARTED and (
+            room in self.pending_parts
+            or members == self.identity.hash
+            or members is None
+        ):
+            self.pending_parts.discard(room)
+            self.joined.discard(room)
+            self.members.pop(room, None)
 
     def receive(self, data, packet):
         try:
@@ -528,42 +612,21 @@ class Session:
             with self.manager.lock:
                 if self.cancel.is_set():
                     return
-                if kind == wire.PING:
+                if kind == wire.PING and self.phase == "connected":
                     self.send(wire.PONG, body=event.get(6))
                 elif (
                     kind == wire.WELCOME
                     and sender == self.hub_identity.hash
                     and self.phase == "handshaking"
                 ):
-                    self.phase = "connected"
-                    row = self.manager.db.execute(
-                        "SELECT rooms FROM hubs WHERE owner=? AND address=?",
-                        (self.owner, self.address),
-                    ).fetchone()
-                    rooms = json.loads(row[0]) if row and not self.temporary else []
-                    if self.temporary:
-                        self.request_rooms()
-                    for saved in rooms:
-                        self.send(wire.JOIN, saved)
+                    self.accept_welcome(event)
                 elif (
                     kind in (wire.JOINED, wire.PARTED)
                     and sender == self.hub_identity.hash
                     and room
+                    and self.phase == "connected"
                 ):
-                    # JOINED can also announce another member. Only a reply to
-                    # our pending join confirms our own membership.
-                    members = event.get(6)
-                    if kind == wire.JOINED and room in self.pending_joins:
-                        self.pending_joins.discard(room)
-                        self.joined.add(room)
-                    elif kind == wire.PARTED and (
-                        room in self.pending_parts
-                        or members == self.identity.hash
-                        or isinstance(members, list)
-                        and self.identity.hash in members
-                    ):
-                        self.pending_parts.discard(room)
-                        self.joined.discard(room)
+                    self.update_membership(kind, room, event.get(6))
                 elif (
                     kind in (wire.MSG, wire.NOTICE, wire.ACTION)
                     and self.phase == "connected"
@@ -575,8 +638,12 @@ class Session:
                     ):
                         return
                     self.manager.record(self, event)
-                elif kind == wire.ERROR and isinstance(event.get(6), str):
-                    self.error = event[6][:1024]
+                elif kind == wire.ERROR and sender == self.hub_identity.hash:
+                    self.error = message_text(event.get(6))[:1024]
+                    if self.phase == "handshaking":
+                        self.phase = "failed"
+                        if self.link:
+                            self.link.teardown()
         except Exception as error:
             # Network input must never unwind Reticulum's receive callback.
             RNS.log("Ignored RRC packet: " + str(error), RNS.LOG_DEBUG)
@@ -586,6 +653,7 @@ class Session:
             if self.phase != "failed":
                 self.phase = "disconnected"
             self.joined.clear()
+            self.members.clear()
 
     def close(self):
         self.cancel.set()
@@ -593,3 +661,4 @@ class Session:
         if self.link:
             self.link.teardown()
         self.joined.clear()
+        self.members.clear()

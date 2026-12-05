@@ -22,11 +22,13 @@ AREAS = {
     "build_android.py": RADIO | {"test_build_support"},
     "interface_config.py": RADIO,
     "network.py": RADIO | {"test_core", "test_dns_announces", "test_stations"},
-    "http_api.py": RADIO | {"test_private_api", "test_protection"},
+    "http_api.py": RADIO | {"test_private_api", "test_protection", "test_codec2"},
     "updates.py": {"test_updates"},
     "desktop_update.py": {"test_updates", "test_desktop"},
     "desktop.py": {"test_desktop", "test_updates"},
     "groups.py": {"test_groups"},
+    "rrc_features.py": {"test_groups"},
+    "rrc_protocol.py": {"test_groups"},
     "group_catalog.py": {"test_groups"},
     "group_history.py": {"test_groups"},
     "chat_preferences.py": {"test_chat_preferences", "test_notifications"},
@@ -75,6 +77,8 @@ def main():
             javascript.add("tests/poll-visibility.test.js")
         if path == "ui/network-ui.js":
             javascript.add("tests/network-poll.test.js")
+        if path.startswith("ui/codec2-") or path.startswith("ui/vendor/codec2/"):
+            javascript.update({"tests/codec2.test.js", "tests/voice-playback.test.js"})
         if path.startswith("ui/"):
             javascript.add("tests/frontend.test.js")
             if path.endswith(".js"):

@@ -255,7 +255,7 @@ Text drafts stay with their conversation or group room while ciXnet is open. Loc
 
 Open a conversation, choose the paperclip and **Voice message**. Tap **Record**, allow microphone access, and tap **Stop** when finished. Recording stops after 60 seconds or when the app goes into the background. Listen to the preview, then choose **Attach recording**. Send it with the normal send arrow; recording does not send anything by itself.
 
-For a received Ogg/Opus voice note, choose **Load voice message** to fetch the audio, then use the playback controls. The button shows when audio is loading. Starting another voice message pauses the previous one. Loading is explicit so a slow radio link does not start a large transfer unexpectedly. Other LXMF audio modes remain downloadable, but ciXnet cannot play Codec2 yet.
+For a received Ogg/Opus or Codec2 voice note, choose **Load voice message** to fetch the audio, then use the playback controls. The button shows when audio is loading. Starting another voice message pauses the previous one. Loading is explicit so a slow radio link does not start a large transfer unexpectedly. Codec2 playback supports all nine LXMF Codec2 modes and recordings up to five minutes. Decoding happens locally, with no Internet connection needed. Other LXMF audio modes remain downloadable.
 
 Voice notes use the standard LXMF audio field, with one recording per message. They are included in message archives and full profile backups. Browser recording requires microphone access and an Opus-capable browser; Chromium uses its audio encoder to convert recordings into Ogg/Opus.
 
@@ -309,7 +309,15 @@ Our weekly directory compiler includes stations first heard more than a calendar
 month ago and last heard less than 24 hours before compilation. Locally learned
 stations can appear immediately. New directory imports preserve those local
 records. In the LoRa settings, **Automatic LoRa mode** tries nearby profiles on
-your configured radio. Manual radio settings remain available.
+your configured radio. While enabled, it refreshes location every minute and
+tries a new profile when the nearest settings change. Active transfers finish
+before retuning. Android continues location refresh with the screen locked;
+the browser client refreshes while its page is visible. If a fix is unavailable,
+the current settings stay in use. Stop automatic mode to stop location refresh.
+
+The client reannounces on the LoRa interface after selecting a transmitting
+profile or reconnecting the radio. Repeated reconnects are limited to one
+reannounce per minute. Manual radio settings remain available.
 
 ### Standard NomadNet pages
 
@@ -507,6 +515,13 @@ The source tools can convert a closed Sideband or original MeshChat database int
 Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.
 
 ## Groups
+
+Send an action with `/me waves` or a notice with `/notice Maintenance at 8 pm`.
+**Reported members** shows the latest member list supplied by the hub. Hub settings
+shows advertised capabilities and limits; the client applies lower message,
+nickname and room limits and the advertised message rate. Structured payloads
+appear as readable data when their format has no dedicated renderer.
+
 
 ![Joined channels and unread counts](images/groups-compact.png)
 

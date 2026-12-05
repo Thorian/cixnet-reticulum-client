@@ -95,3 +95,17 @@ Disabling or removing the saved interface closes its Bluetooth connection.
 **Radio stations → Automatic LoRa mode** can tune a saved Bluetooth RNode using
 the current position. It keeps the configured power and receive-only choice.
 USB on Android remains unsupported. Stop any other app using the same radio.
+
+### Automatic LoRa while travelling
+
+Automatic LoRa refreshes the phone location once a minute while enabled, including
+with the screen locked. Allow location access and start the mode with ciXnet open.
+The receiver uses short location requests and stops them when automatic mode stops.
+If location is unavailable, it keeps the current radio settings. After Android
+restarts the receiver, opening ciXnet resumes location tracking.
+
+A different nearby radio profile starts a new scan once active transfers finish.
+After selecting a transmitting profile, or reconnecting the RNode, the client
+reannounces its identities on that radio. Rapid reconnects share a one-minute
+cooldown. A different user heard on the same channel does not trigger retuning.
+Desktop/browser location refresh runs while the client page is visible.

@@ -1,9 +1,20 @@
+import { automaticLocation } from "./automatic-location.js";
+import { stationLocation } from "./station-location.js";
 import { automaticLoRaText, renderAutomaticLoRa } from "./automatic-lora.js";
 import { freshness, applyFreshness } from "./announce-freshness.js";
-/** Live Reticulum status and announce views. This module does not start timers. */
+/** Live Reticulum status, announce views and browser location refresh. */
 import { $, model, api, escapeHTML, showToast } from "./core.js";
 import { announceTime } from "./announce-time.js";
 import { connectionStatus, connectionCounts } from "./connection-status.js";
+
+const syncRadioLocation = automaticLocation({
+  locate: () => stationLocation(navigator.geolocation),
+  send: (position) => api("radio/automatic/location", position),
+  hidden: () => document.hidden,
+});
+globalThis.document?.addEventListener("visibilitychange", () =>
+  syncRadioLocation(model.network.autoLora),
+);
 
 let selectedAnnounce = null;
 let lastDiscoveryRefresh = 0;
@@ -27,6 +38,7 @@ export async function refreshNetwork() {
   if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
   renderNetworkStatus();
   renderAutomaticLoRa(model.network.autoLora);
+  syncRadioLocation(model.network.autoLora);
 }
 
 /** Describe local and TCP connectivity using actual peer counts. */

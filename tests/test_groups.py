@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cbor2
@@ -512,3 +512,133 @@ class GroupsTests(unittest.TestCase):
         messages = self.manager.status(self.owner, self.address, "lobby")["messages"]
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0]["confirmed"], 1)
+
+    def test_ping_before_welcome_is_ignored(self):
+        self.session.phase = "handshaking"
+        with patch.object(self.session, "send") as send:
+            self.session.receive(
+                cbor2.dumps(wire.envelope(wire.PING, self.hub.hash, body=b"nonce")),
+                None,
+            )
+            send.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "welcome"):
+            self.session.send(wire.PONG)
+
+    def test_hello_uses_installed_version(self):
+        link = Mock()
+        with (
+            patch.object(self.session, "send") as send,
+            patch("groups.installed_version", return_value="0.2.5"),
+        ):
+            self.session.established(link)
+        send.assert_called_once_with(wire.HELLO, body={0: "ciXnet", 1: "0.2.5", 2: []})
+
+    def test_welcome_metadata_and_room_limits(self):
+        self.session.phase = "handshaking"
+        body = {
+            0: "Hub name",
+            2: {"example": True, "disabled": False},
+            3: {
+                "max_msg_body_bytes": 5,
+                "max_rooms_per_session": 1,
+                "max_nick_bytes": True,
+            },
+        }
+        with patch.object(self.session, "send") as send:
+            self.session.receive(
+                cbor2.dumps(wire.envelope(wire.WELCOME, self.hub.hash, body=body)), None
+            )
+        send.assert_called_once_with(wire.JOIN, "lobby")
+        hub = self.manager.status(self.owner)["hubs"][0]
+        self.assertEqual(hub["name"], "Hub name")
+        self.assertEqual(hub["capabilities"], ["example"])
+        self.assertNotIn("max_nick_bytes", hub["limits"])
+        with self.assertRaisesRegex(ValueError, "1–5"):
+            self.manager.action(self.owner, self.address, "send", "lobby", "too long")
+        with self.assertRaisesRegex(ValueError, "room limit"):
+            self.manager.action(self.owner, self.address, "join", "another")
+
+    def test_commands_send_action_and_notice_types_and_confirm_echoes(self):
+        for text, kind, body in (
+            ("/me waves", wire.ACTION, "waves"),
+            ("/notice Maintenance", wire.NOTICE, "Maintenance"),
+        ):
+            event = wire.envelope(kind, self.identity.hash, "lobby", body, "Alice")
+            with patch.object(self.session, "send", return_value=event) as send:
+                self.manager.action(self.owner, self.address, "send", "lobby", text)
+                send.assert_called_once_with(kind, "lobby", body)
+            event[2] = kind.to_bytes(8, "big")
+            self.session.receive(cbor2.dumps(event), None)
+        rows = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["confirmed"] for row in rows))
+        self.assertEqual({row["kind"] for row in rows}, {wire.ACTION, wire.NOTICE})
+
+    def test_member_snapshots_and_parted_identity(self):
+        members = [self.identity.hash, self.hub.hash]
+        self.session.receive(
+            cbor2.dumps(wire.envelope(wire.JOINED, self.hub.hash, "lobby", members)),
+            None,
+        )
+        self.assertEqual(
+            self.session.members["lobby"], sorted(member.hex() for member in members)
+        )
+        self.session.receive(
+            cbor2.dumps(
+                wire.envelope(wire.PARTED, self.hub.hash, "lobby", self.hub.hash)
+            ),
+            None,
+        )
+        self.assertEqual(self.session.members["lobby"], [self.identity.hash.hex()])
+        self.assertIn("lobby", self.session.joined)
+        self.session.receive(
+            cbor2.dumps(
+                wire.envelope(wire.PARTED, self.hub.hash, "lobby", self.identity.hash)
+            ),
+            None,
+        )
+        self.assertNotIn("lobby", self.session.members)
+        self.assertNotIn("lobby", self.session.joined)
+
+    def test_structured_payload_is_visible_as_data(self):
+        self.session.receive(
+            cbor2.dumps(
+                wire.envelope(
+                    wire.MSG, self.hub.hash, "lobby", {"text": "hello", "data": b"abc"}
+                )
+            ),
+            None,
+        )
+        rows = self.manager.status(self.owner, self.address, "lobby")["messages"]
+        self.assertIn("Structured message:", rows[0]["body"])
+        self.assertIn("hello", rows[0]["body"])
+        self.assertIn("616263", rows[0]["body"])
+
+    def test_send_obeys_nickname_room_and_rate_limits(self):
+        self.session.link = SimpleNamespace(MDU=4096)
+        self.session.limits = {
+            "max_nick_bytes": 3,
+            "max_room_name_bytes": 5,
+            "rate_limit_msgs_per_minute": 1,
+        }
+        with patch("groups.RNS.Packet") as packet:
+            event = self.session.send(wire.MSG, "lobby", "hello")
+            self.assertEqual(event[7], "Ali")
+            with self.assertRaisesRegex(ValueError, "rate limit"):
+                self.session.send(wire.MSG, "lobby", "again")
+            with self.assertRaisesRegex(ValueError, "Room name"):
+                self.session.send(wire.JOIN, "toolong")
+        self.assertEqual(packet.call_count, 1)
+
+    def test_refused_handshake_closes_and_structured_error_is_visible(self):
+        self.session.phase = "handshaking"
+        self.session.link = Mock()
+        self.session.receive(
+            cbor2.dumps(
+                wire.envelope(wire.ERROR, self.hub.hash, body={"error": "Refused"})
+            ),
+            None,
+        )
+        self.assertEqual(self.session.phase, "failed")
+        self.assertIn("Refused", self.session.error)
+        self.session.link.teardown.assert_called_once()
