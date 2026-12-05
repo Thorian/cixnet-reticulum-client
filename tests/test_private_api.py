@@ -58,6 +58,9 @@ class PrivateApiTests(unittest.TestCase):
             )
             response = connection.getresponse()
             response.read()
+            policy = response.getheader("Content-Security-Policy")
+            self.assertIn("media-src 'self' blob:", policy)
+            self.assertIn("script-src 'self';", policy)
             return response.status
 
         try:

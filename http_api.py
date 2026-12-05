@@ -564,7 +564,7 @@ class Handler(SimpleHTTPRequestHandler):
             (
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
                 "img-src 'self' data: blob:; connect-src 'self'; frame-src http://*.localhost:*; "
-                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+                "media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             ),
         )
         self.send_header("X-Content-Type-Options", "nosniff")

@@ -7,7 +7,7 @@ The goal is to let people change clients and communicate across them without los
 The client will cover everyday communication and connection troubleshooting. MeshChatX is an interoperability reference; its server and administration features are outside this release.
 
 - Messaging: quoted replies, reactions, unread counts, pinned conversations, folders and forwarding.
-- Audio: voice notes, calls, push-to-talk and voicemail.
+- Audio: interoperable voice messages, recording, playback and low-bandwidth formats.
 - Connections: interface settings, path inspection, ping and transfer progress.
 - Appearance: day, night and device-following modes using ciXnet colours.
 - Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
@@ -19,7 +19,7 @@ The milestones below track the implementation and validation work. A feature is 
 ## Current work order
 
 1. Conversation tools: quoted replies, forwarding, pinned conversations and reactions.
-2. Audio: Codec2 playback, LXST calls, push-to-talk and voicemail.
+2. Audio: voice-message recording and playback, then Codec2 compatibility.
 3. Identity protection: Android biometric unlock and password-encrypted backups.
 
 Quoted replies, forwarding, pinned conversations and standard LXMF reactions are implemented in the working source. Focused checks cover persistence, archives, delivery retries and identity boundaries. Next: independent-client exchanges and the audio milestone.
@@ -83,7 +83,7 @@ Current state: the existing ciXnet website publishes the station file and its na
 - USB and Android Bluetooth LoRa tuning are implemented; test reception with nearby peers and add Android USB support.
 - Publish the compatibility matrix, migration instructions and known limits with each release.
 
-Later: optional group-chat integration, onion connectivity and further service integrations. LXST calls are part of the 1.0 scope.
+Later: live calls and push-to-talk, onion connectivity and further service integrations. The calling protocol and implementation remain undecided; live calls are outside the current 1.0 requirements.
 
 ## RRC groups — initial client
 

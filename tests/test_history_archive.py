@@ -146,3 +146,16 @@ class ArchiveTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             app.post("/api/history/export", {})
+
+    def test_pin_limit_rejects_import_without_partial_changes(self):
+        peers = [f"{number:032x}" for number in range(100)]
+        self.store.db.executemany(
+            "INSERT INTO pinned_contacts VALUES (?,?)",
+            [(self.owner, peer) for peer in peers],
+        )
+        self.store.db.commit()
+        archive = json.loads(export_history(self.store, self.owner))
+        archive["pinned"] = ["ff" * 16]
+        with self.assertRaisesRegex(ValueError, "100 conversations"):
+            import_history(self.store, self.owner, json.dumps(archive))
+        self.assertEqual(set(self.store.conversations.pins(self.owner)), set(peers))

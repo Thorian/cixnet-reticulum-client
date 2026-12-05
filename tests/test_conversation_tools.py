@@ -195,6 +195,35 @@ class ConversationToolTests(unittest.TestCase):
         )
         self.assertEqual(len(rows), 2)
 
+    def test_malformed_fields_keep_plain_text_without_crashing_receiver(self):
+        message = self.reaction(ident="e" * 64)
+        message.fields = ["not a field map"]
+        message.content_as_string = lambda: "Plain message"
+        self.app.receive(self.owner, message)
+        received = next(
+            row for row in self.app.history(self.owner) if row["id"] == "e" * 64
+        )
+        self.assertEqual(received["content"], "Plain message")
+
+    def test_reaction_events_do_not_store_hidden_content_or_files(self):
+        message = self.reaction()
+        message.content_as_string = lambda: "Unrelated content"
+        message.fields[LXMF.FIELD_FILE_ATTACHMENTS] = [
+            ["hidden.bin", b"unrelated bytes"]
+        ]
+        self.app.receive(self.owner, message)
+        stored = self.app.db.execute(
+            "SELECT content FROM messages WHERE owner=? AND id=?",
+            (self.owner, "d" * 64),
+        ).fetchone()
+        self.assertEqual(stored[0], "")
+        self.assertIsNone(
+            self.app.db.execute(
+                "SELECT 1 FROM attachments WHERE owner=? AND message=?",
+                (self.owner, "d" * 64),
+            ).fetchone()
+        )
+
     def test_blocked_contact_cannot_be_forwarded_to_or_reacted_to(self):
         self.app.set_blocked(self.owner, self.peer, True)
         with self.assertRaises(ValueError):

@@ -87,6 +87,7 @@ export function openVoiceRecorder(onRecording) {
         return;
       }
       const parts = [];
+      let failed = false;
       recorder = new MediaRecorder(stream, {
         mimeType,
         audioBitsPerSecond: 16000,
@@ -99,13 +100,19 @@ export function openVoiceRecorder(onRecording) {
         if (closed) return;
         status.textContent = "Preparing recording…";
         try {
-          const blob = await recordingToOgg(
-            new Blob(parts, { type: mimeType }),
-          );
+          if (failed) throw new Error("Recording failed. Please try again.");
+          const captured = new Blob(parts, { type: mimeType });
+          if (!captured.size)
+            throw new Error("No audio was recorded. Please try again.");
+          const blob = await recordingToOgg(captured);
           if (closed) return;
           recording = new File([blob], "voice.opus", { type: "audio/ogg" });
           previewURL = URL.createObjectURL(blob);
           player.src = previewURL;
+          player.onerror = () => {
+            status.textContent =
+              "This device could not play the recording preview.";
+          };
           player.hidden = false;
           use.hidden = false;
           status.textContent = "Listen, then attach or record again.";
@@ -117,21 +124,25 @@ export function openVoiceRecorder(onRecording) {
         }
       };
       recorder.onerror = () => {
+        failed = true;
         finish();
-        status.textContent = "Recording failed. Please try again.";
+        if (!closed) status.textContent = "Recording failed. Please try again.";
       };
       const began = Date.now();
       status.textContent = "Recording · 0s / 60s";
       timer = setInterval(() => {
         status.textContent = `Recording · ${Math.floor((Date.now() - began) / 1000)}s / 60s`;
-      }, 250);
+      }, 1000);
       limit = setTimeout(finish, 60000);
       stop.hidden = false;
       recorder.start();
     } catch (error) {
       releaseMicrophone();
-      start.disabled = false;
-      status.textContent = error.message;
+      stop.hidden = true;
+      if (!closed) {
+        start.disabled = false;
+        status.textContent = error.message;
+      }
     }
   };
   stop.onclick = finish;

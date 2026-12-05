@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.4 — 5 December 2026
+
+- Show voice-message loading and playback errors; pause the previous voice message when another starts.
+- Reject failed or empty microphone recordings before attaching them.
+- Allow local audio previews through the client security policy.
+
+- Remove the extra border above Micron character separators.
+- Keep late forwarding and reaction responses from changing a newer dialog.
+- Discard malformed message fields and unrelated content in reaction events.
+- Remove idle bridge bookkeeping and unused interface styles.
+- Check imported conversation pins within the database transaction.
+
 ## 0.2.3 — 4 December 2026
 
 - Keep external-browser bookmarks working across restarts with one saved bridge port.

@@ -31,20 +31,31 @@ export function forwardMessage(message, refreshed, openConversation) {
   $("forward-files").textContent = (message.attachments || [])
     .map((file) => file.name)
     .join(", ");
-  $("forward-form").onsubmit = async (event) => {
+  const form = $("forward-form");
+  const errorLabel = $("forward-error");
+  const current = () =>
+    model.active?.id === owner && modal.open && $("forward-form") === form;
+  form.onsubmit = async (event) => {
     event.preventDefault();
-    if (model.active?.id !== owner) return modal.close();
+    if (!current()) return;
     const peer = $("forward-peer").value.trim().toLowerCase();
-    const button = event.submitter;
+    const button = event.submitter || form.querySelector("button[type=submit]");
+    if (button.disabled) return;
+    const conversation = model.conversation;
     button.disabled = true;
     try {
       await api("messaging/forward", { owner, peer, id: message.id });
-      if (model.active?.id !== owner) return;
+      if (!current()) return;
       modal.close();
       await refreshed();
-      if (model.active?.id === owner) openConversation(peer);
+      if (
+        model.active?.id === owner &&
+        model.conversation === conversation &&
+        $("forward-form") === form
+      )
+        openConversation(peer);
     } catch (error) {
-      if (modal.open) $("forward-error").textContent = error.message;
+      if (current()) errorLabel.textContent = error.message;
     } finally {
       button.disabled = false;
     }
@@ -91,6 +102,11 @@ export function reactToMessage(message, refreshed) {
   modal.innerHTML = `<div class="dialog-top"><h2>React to message</h2><button data-close aria-label="Close">×</button></div>
     <div class="reaction-choices"></div><p class="error" role="alert"></p>`;
   const choices = modal.querySelector(".reaction-choices");
+  const errorLabel = modal.querySelector(".error");
+  const current = () =>
+    model.active?.id === owner &&
+    modal.open &&
+    modal.querySelector(".reaction-choices") === choices;
   for (const emoji of ["👍", "❤️", "😂", "😮", "😢", "🙏", ""]) {
     const button = document.createElement("button");
     button.textContent = emoji || "Remove reaction";
@@ -99,7 +115,7 @@ export function reactToMessage(message, refreshed) {
       emoji ? `React ${emoji}` : "Remove reaction",
     );
     button.onclick = async () => {
-      if (model.active?.id !== owner) return modal.close();
+      if (!current()) return;
       const controls = [...choices.querySelectorAll("button")];
       controls.forEach((control) => (control.disabled = true));
       try {
@@ -109,12 +125,11 @@ export function reactToMessage(message, refreshed) {
           id: message.id,
           content: emoji,
         });
-        if (model.active?.id !== owner) return;
+        if (!current()) return;
         modal.close();
         await refreshed();
       } catch (error) {
-        if (modal.open)
-          modal.querySelector(".error").textContent = error.message;
+        if (current()) errorLabel.textContent = error.message;
       } finally {
         controls.forEach((control) => (control.disabled = false));
       }
