@@ -156,7 +156,10 @@ export function attachmentView(owner, message, item) {
     play.type = "button";
     play.textContent = "Load voice message";
     play.onclick = async () => {
+      if (play.disabled) return;
       play.disabled = true;
+      play.textContent = "Loading voice message…";
+      error.textContent = "";
       try {
         const blob = await fetchAttachment(owner, message, item.position);
         if (!row.isConnected) return;
@@ -164,6 +167,16 @@ export function attachmentView(owner, message, item) {
         player.controls = true;
         player.preload = "metadata";
         player.setAttribute("aria-label", "Voice message");
+        player.onplay = () => {
+          audioPlayers.forEach((other) => {
+            if (other !== player) other.pause();
+          });
+        };
+        player.onerror = () => {
+          if (row.isConnected)
+            error.textContent =
+              "This device could not play the voice message. You can still download it.";
+        };
         const url = URL.createObjectURL(blob);
         previewURLs.push(url);
         audioPlayers.push(player);
@@ -171,7 +184,8 @@ export function attachmentView(owner, message, item) {
         row.append(player);
         play.remove();
       } catch (failure) {
-        error.textContent = failure.message;
+        if (row.isConnected) error.textContent = failure.message;
+        play.textContent = "Load voice message";
         play.disabled = false;
       }
     };

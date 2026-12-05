@@ -119,3 +119,88 @@ test("Closing a recorder releases a microphone granted after the dialog closed",
     else delete globalThis.navigator;
   }
 });
+
+for (const failure of ["error", "empty"]) {
+  test(`An ${failure} recording cannot become an attachment`, async () => {
+    const savedDocument = globalThis.document;
+    const savedNavigator = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "navigator",
+    );
+    const savedRecorder = globalThis.MediaRecorder;
+    const controls = new Map();
+    const control = (key) => {
+      if (!controls.has(key))
+        controls.set(key, { pause() {}, removeAttribute() {} });
+      return controls.get(key);
+    };
+    let instance,
+      stopped = 0,
+      completed;
+    const dialog = {
+      querySelector: control,
+      showModal() {},
+      close() {
+        this.onclose();
+      },
+      remove() {},
+    };
+    globalThis.document = {
+      body: { append() {} },
+      createElement: () => dialog,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          getUserMedia: async () => ({
+            getTracks: () => [
+              {
+                stop() {
+                  stopped++;
+                },
+              },
+            ],
+          }),
+        },
+      },
+    });
+    globalThis.MediaRecorder = class {
+      constructor() {
+        instance = this;
+      }
+      static isTypeSupported() {
+        return true;
+      }
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        completed = this.onstop();
+      }
+    };
+    try {
+      openVoiceRecorder(() => assert.fail("Failed recording must not attach"));
+      await control(".record-start").onclick();
+      if (failure === "error") {
+        instance.ondataavailable({ data: new Blob(["partial audio"]) });
+        instance.onerror();
+      } else control(".record-stop").onclick();
+      await completed;
+      assert.equal(stopped, 1);
+      assert.equal(control(".record-use").hidden, true);
+      assert.equal(control(".record-start").disabled, false);
+      assert.match(control("[role=status]").textContent, /failed|No audio/);
+    } finally {
+      stopVoiceCapture();
+      globalThis.document = savedDocument;
+      globalThis.MediaRecorder = savedRecorder;
+      if (savedNavigator)
+        Object.defineProperty(globalThis, "navigator", savedNavigator);
+      else delete globalThis.navigator;
+    }
+  });
+}

@@ -248,3 +248,8 @@ Passed: browser unit checks (8), history archives (5), database migration (4), p
 Paused UI polling, announce-age updates, activity drawing and pairing refreshes while hidden. Statistics use a 30-second idle interval with a status-request wake event. The daily update watcher uses an interruptible deadline and wakes after settings changes. Message retrieval, delivery and native Android locks were not changed.
 
 Passed: frontend checks (30), polling checks (2), update checks (10), interface checks (7), private API checks (2), and Python lint. Built the frontend bundle; no APK rebuild.
+
+
+## 5 December voice-message cleanup
+
+Passed: seven audio checks covering Ogg framing, recorder cancellation, failed and empty recordings, duplicate loading, playback cleanup and retry; two private API checks including the local-media security policy. Rebuilt the interface bundle. Live calls are deferred; no LXST code or dependency was added.

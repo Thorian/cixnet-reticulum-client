@@ -207,7 +207,7 @@ class Messaging:
             return
         if message.source_hash.hex() in self.blocked_contacts(owner):
             return
-        fields = message.fields or {}
+        fields = message.fields if isinstance(message.fields, dict) else {}
         reaction = reaction_fields.decode(fields) is not None
         if fields.get(LXMF.FIELD_CUSTOM_TYPE) == RECEIPT_TYPE:
             wire_hash = fields.get(LXMF.FIELD_CUSTOM_DATA)
@@ -243,9 +243,9 @@ class Messaging:
                 owner,
                 message.source_hash.hex(),
                 "system" if reaction else "in",
-                message.content_as_string(),
+                "" if reaction else message.content_as_string(),
                 "received",
-                attachments.from_fields(fields),
+                [] if reaction else attachments.from_fields(fields),
                 commit=False,
             )
             if fresh and reaction:

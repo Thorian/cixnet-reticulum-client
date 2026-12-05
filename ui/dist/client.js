@@ -13367,20 +13367,26 @@
     <button class="primary" type="submit">Forward</button></form>`;
     modal.querySelector("blockquote").textContent = message.content || "Attachment";
     $("forward-files").textContent = (message.attachments || []).map((file) => file.name).join(", ");
-    $("forward-form").onsubmit = async (event) => {
+    const form = $("forward-form");
+    const errorLabel = $("forward-error");
+    const current = () => model.active?.id === owner && modal.open && $("forward-form") === form;
+    form.onsubmit = async (event) => {
       event.preventDefault();
-      if (model.active?.id !== owner) return modal.close();
+      if (!current()) return;
       const peer = $("forward-peer").value.trim().toLowerCase();
-      const button = event.submitter;
+      const button = event.submitter || form.querySelector("button[type=submit]");
+      if (button.disabled) return;
+      const conversation = model.conversation;
       button.disabled = true;
       try {
         await api("messaging/forward", { owner, peer, id: message.id });
-        if (model.active?.id !== owner) return;
+        if (!current()) return;
         modal.close();
         await refreshed();
-        if (model.active?.id === owner) openConversation2(peer);
+        if (model.active?.id === owner && model.conversation === conversation && $("forward-form") === form)
+          openConversation2(peer);
       } catch (error) {
-        if (modal.open) $("forward-error").textContent = error.message;
+        if (current()) errorLabel.textContent = error.message;
       } finally {
         button.disabled = false;
       }
@@ -13424,6 +13430,8 @@
     modal.innerHTML = `<div class="dialog-top"><h2>React to message</h2><button data-close aria-label="Close">\xD7</button></div>
     <div class="reaction-choices"></div><p class="error" role="alert"></p>`;
     const choices = modal.querySelector(".reaction-choices");
+    const errorLabel = modal.querySelector(".error");
+    const current = () => model.active?.id === owner && modal.open && modal.querySelector(".reaction-choices") === choices;
     for (const emoji of ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F64F}", ""]) {
       const button = document.createElement("button");
       button.textContent = emoji || "Remove reaction";
@@ -13432,7 +13440,7 @@
         emoji ? `React ${emoji}` : "Remove reaction"
       );
       button.onclick = async () => {
-        if (model.active?.id !== owner) return modal.close();
+        if (!current()) return;
         const controls = [...choices.querySelectorAll("button")];
         controls.forEach((control) => control.disabled = true);
         try {
@@ -13442,12 +13450,11 @@
             id: message.id,
             content: emoji
           });
-          if (model.active?.id !== owner) return;
+          if (!current()) return;
           modal.close();
           await refreshed();
         } catch (error) {
-          if (modal.open)
-            modal.querySelector(".error").textContent = error.message;
+          if (current()) errorLabel.textContent = error.message;
         } finally {
           controls.forEach((control) => control.disabled = false);
         }
@@ -13760,6 +13767,7 @@
           return;
         }
         const parts = [];
+        let failed = false;
         recorder = new MediaRecorder(stream2, {
           mimeType,
           audioBitsPerSecond: 16e3
@@ -13772,13 +13780,18 @@
           if (closed) return;
           status.textContent = "Preparing recording\u2026";
           try {
-            const blob = await recordingToOgg(
-              new Blob(parts, { type: mimeType })
-            );
+            if (failed) throw new Error("Recording failed. Please try again.");
+            const captured = new Blob(parts, { type: mimeType });
+            if (!captured.size)
+              throw new Error("No audio was recorded. Please try again.");
+            const blob = await recordingToOgg(captured);
             if (closed) return;
             recording = new File([blob], "voice.opus", { type: "audio/ogg" });
             previewURL = URL.createObjectURL(blob);
             player.src = previewURL;
+            player.onerror = () => {
+              status.textContent = "This device could not play the recording preview.";
+            };
             player.hidden = false;
             use.hidden = false;
             status.textContent = "Listen, then attach or record again.";
@@ -13790,21 +13803,25 @@
           }
         };
         recorder.onerror = () => {
+          failed = true;
           finish();
-          status.textContent = "Recording failed. Please try again.";
+          if (!closed) status.textContent = "Recording failed. Please try again.";
         };
         const began = Date.now();
         status.textContent = "Recording \xB7 0s / 60s";
         timer3 = setInterval(() => {
           status.textContent = `Recording \xB7 ${Math.floor((Date.now() - began) / 1e3)}s / 60s`;
-        }, 250);
+        }, 1e3);
         limit = setTimeout(finish, 6e4);
         stop.hidden = false;
         recorder.start();
       } catch (error) {
         releaseMicrophone();
-        start2.disabled = false;
-        status.textContent = error.message;
+        stop.hidden = true;
+        if (!closed) {
+          start2.disabled = false;
+          status.textContent = error.message;
+        }
       }
     };
     stop.onclick = finish;
@@ -14067,7 +14084,10 @@
       play.type = "button";
       play.textContent = "Load voice message";
       play.onclick = async () => {
+        if (play.disabled) return;
         play.disabled = true;
+        play.textContent = "Loading voice message\u2026";
+        error.textContent = "";
         try {
           const blob = await fetchAttachment(owner, message, item.position);
           if (!row.isConnected) return;
@@ -14075,6 +14095,15 @@
           player.controls = true;
           player.preload = "metadata";
           player.setAttribute("aria-label", "Voice message");
+          player.onplay = () => {
+            audioPlayers.forEach((other) => {
+              if (other !== player) other.pause();
+            });
+          };
+          player.onerror = () => {
+            if (row.isConnected)
+              error.textContent = "This device could not play the voice message. You can still download it.";
+          };
           const url = URL.createObjectURL(blob);
           previewURLs.push(url);
           audioPlayers.push(player);
@@ -14082,7 +14111,8 @@
           row.append(player);
           play.remove();
         } catch (failure) {
-          error.textContent = failure.message;
+          if (row.isConnected) error.textContent = failure.message;
+          play.textContent = "Load voice message";
           play.disabled = false;
         }
       };
@@ -15354,14 +15384,16 @@
   function micronArtBlocks(blocks) {
     const result = [];
     for (const block of blocks) {
-      const text = block.inlines?.every((token) => token.type === "text") ? block.inlines.map((token) => token.text).join("") : "";
+      const text = block.inlines?.every((token) => ["text", "link"].includes(token.type)) ? block.inlines.map((token) => token.text ?? token.label).join("") : "";
+      const previous = result.at(-1);
+      const firstRow = previous?.type === "art" ? previous.lines[0].map((token) => token.text ?? token.label ?? "").join("") : "";
+      const framedRow = /^[║│┃].*[║│┃]$/.test(text) && /^[╔┌┏]/.test(firstRow) && text.length === firstRow.length;
       const ink = text.replace(/\s/g, "");
       const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
       const boxRow = pixels >= 2 && pixels >= ink.length / 2;
       const asciiRow = text.length >= 16 && ink.length >= 6 && /^[_/\\|()[\]`'^~+\-= .,]+$/.test(text);
       const paintedSpace = !ink && block.inlines?.some((token) => token.style?.bg) && result.at(-1)?.type === "art";
-      if (block.type === "line" && (boxRow || asciiRow || paintedSpace)) {
-        const previous = result.at(-1);
+      if (block.type === "line" && (boxRow || asciiRow || paintedSpace || framedRow)) {
         if (previous?.type === "art" && previous.depth === block.depth && previous.align === block.align)
           previous.lines.push(block.inlines);
         else

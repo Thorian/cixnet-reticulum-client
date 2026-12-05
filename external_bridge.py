@@ -233,7 +233,11 @@ class ExternalBridge:
             return response
         finally:
             with self.lock:
-                self.active[host] = max(0, self.active.get(host, 1) - 1)
+                remaining = self.active.get(host, 1) - 1
+                if remaining > 0:
+                    self.active[host] = remaining
+                else:
+                    self.active.pop(host, None)
 
     def revoke(self, owner):
         with self.lock:

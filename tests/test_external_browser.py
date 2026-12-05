@@ -164,6 +164,7 @@ class ExternalBrowserTests(unittest.TestCase):
                         self.assertEqual(
                             (response.status, response.read()), (200, b"Ready")
                         )
+                    self.assertEqual(bridge.active, {})
                     self.assertEqual(len(bridge.clients), 16)
                     self.assertGreaterEqual(factory.return_value.close.call_count, 24)
                 finally:

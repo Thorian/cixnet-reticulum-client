@@ -200,11 +200,11 @@ def import_history(messaging, owner, text):
     if not isinstance(pinned, list) or len(pinned) > 100:
         raise ValueError("Invalid pinned contact list")
     pinned = [address(peer) for peer in pinned]
-    pinned = sorted(set(pinned) | set(messaging.conversations.pins(owner)))
-    if len(pinned) > 100:
-        raise ValueError("You can pin up to 100 conversations")
     added = 0
     with messaging.lock, messaging.db:
+        pinned = sorted(set(pinned) | set(messaging.conversations.pins(owner)))
+        if len(pinned) > 100:
+            raise ValueError("You can pin up to 100 conversations")
         messaging.db.executemany(
             "INSERT OR IGNORE INTO pinned_contacts VALUES (?,?)",
             [(owner, peer) for peer in pinned],
