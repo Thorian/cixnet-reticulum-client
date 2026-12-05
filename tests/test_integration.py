@@ -168,8 +168,9 @@ class ClientIntegrationTests(unittest.TestCase):
     @classmethod
     def get(cls, index, path):
         """Read a local API view through the fixture client's HTTP endpoint."""
+        # A new LXMF identity can occupy the receiver during Windows CI startup.
         with urlopen(
-            f"http://127.0.0.1:{cls.ports[index]}/api/{path}", timeout=2
+            f"http://127.0.0.1:{cls.ports[index]}/api/{path}", timeout=10
         ) as response:
             return json.load(response)
 
