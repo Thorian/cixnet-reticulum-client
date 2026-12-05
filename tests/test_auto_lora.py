@@ -236,6 +236,7 @@ class AutomaticTests(unittest.TestCase):
         self.mode.tick()
         self.assertFalse(announces)  # Listening candidates never announce.
         self.mode.phase = "waiting"
+        self.mode.deadline = float("inf")
         with patch("auto_lora.time.monotonic", return_value=100):
             self.mode.tick()
             self.mode.tick()
@@ -275,6 +276,7 @@ class AutomaticTests(unittest.TestCase):
         self.mode.start(44, -66)
         self.mode.tick()
         self.mode.phase = "waiting"
+        self.mode.deadline = float("inf")
         with patch("auto_lora.time.monotonic", return_value=100):
             self.mode.tick()
             self.mode.tick()
