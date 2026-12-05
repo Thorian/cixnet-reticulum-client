@@ -410,7 +410,9 @@ class Outbox:
                 self.retry(ident, owner, "Waiting for reachable relays")
                 return
             initial_routes = list(routes.items())
-            batch = dict(routes=routes, done=False, finished=set(), started=False)
+            batch = dict(
+                owner=owner, routes=routes, done=False, finished=set(), started=False
+            )
             with app.lock:
                 if not app.db.execute(
                     "SELECT 1 FROM outbox WHERE id=? AND owner=?", (ident, owner)

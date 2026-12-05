@@ -17,6 +17,7 @@ import attachments
 import reaction_fields
 import reply_fields
 from appearance import decode
+from chat_preferences import ChatPreferences
 from conversation_tools import ConversationTools
 from delivery_progress import batch_progress
 from outbox import RECEIPT_REQUEST, RECEIPT_TYPE, Outbox
@@ -90,6 +91,7 @@ class Messaging:
             "(owner TEXT, peer TEXT, PRIMARY KEY(owner, peer))"
         )
         self.conversations = ConversationTools(self)
+        self.preferences = ChatPreferences(self)
         self.peer_names = dict(
             self.db.execute("SELECT peer,name FROM peer_names").fetchall()
         )
@@ -238,6 +240,11 @@ class Messaging:
                 )
                 self.db.commit()
         with self.lock:
+            if self.db.execute(
+                "SELECT 1 FROM deleted_messages WHERE owner=? AND id=?",
+                (owner, message.hash.hex()),
+            ).fetchone():
+                return
             fresh = self.store(
                 message.hash.hex(),
                 owner,
@@ -266,7 +273,12 @@ class Messaging:
                     (owner, message.hash.hex(), message.source_hash.hex()),
                 )
             self.db.commit()
-        if fresh and not reaction and self.on_message:
+        if (
+            fresh
+            and not reaction
+            and self.on_message
+            and not self.preferences.muted(owner, message.source_hash.hex())
+        ):
             try:
                 self.on_message(owner, message.source_hash.hex(), message.hash.hex())
             except Exception:
@@ -338,6 +350,11 @@ class Messaging:
                 "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?)",
                 (ident, owner, peer, direction, content, time.time(), status),
             )
+            if inserted.rowcount == 1 and direction == "in":
+                self.db.execute(
+                    "INSERT OR IGNORE INTO chat_arrivals(owner,message) VALUES (?,?)",
+                    (owner, ident),
+                )
             for position, item in enumerate(files or []):
                 self.db.execute(
                     "INSERT OR IGNORE INTO attachments (owner,message,position,name,data,image,audio) VALUES (?,?,?,?,?,?,?)",

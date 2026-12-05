@@ -122,6 +122,7 @@ async function selectIdentity(profile) {
   }
   model.active = profile;
   model.messages = [];
+  model.chatPreferences = {};
   model.appearances = {};
   model.peerNames = {};
   model.draftPeer = null;
@@ -242,8 +243,11 @@ async function start() {
     },
   });
   document.addEventListener("cixnet-open-contact", (event) => {
+    const owner = model.active?.id;
     showTab("announces");
-    openContactAnnounce(event.detail);
+    openContactAnnounce(event.detail, () => {
+      if (model.active?.id === owner) onMessage(event.detail);
+    });
   });
   document.addEventListener("cixnet-open-node", (event) => {
     /** Open an announced destination using its matching browsing protocol. */
@@ -298,6 +302,7 @@ async function start() {
     model.active = null;
     model.conversation = null;
     model.messages = [];
+    model.chatPreferences = {};
     model.appearances = {};
     model.peerNames = {};
     $("detail").replaceChildren();

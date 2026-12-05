@@ -389,6 +389,31 @@ class Application:
     def _post_messages(self, path, body):
         """Handle contact blocking, search, history and message submission."""
         if path in (
+            "/api/messaging/preferences",
+            "/api/messaging/read",
+            "/api/messaging/info",
+        ):
+            owner = self.profiles.get(body.get("owner"))["id"]
+            peer = body.get("peer")
+            if path.endswith("/info"):
+                return self.messaging.conversations.info(owner, peer)
+            if path.endswith("/read"):
+                preferences = self.messaging.preferences.read(
+                    owner, peer, body.get("id")
+                )
+            else:
+                preferences = self.messaging.preferences.update(owner, peer, body)
+            return {"preferences": preferences}
+        if path in ("/api/messaging/delete", "/api/messaging/delete-chat"):
+            profile = self.profiles.get(body.get("owner"))
+            if path.endswith("/delete") and not body.get("id"):
+                raise ValueError("Choose a saved message to delete")
+            return self.messaging.conversations.delete(
+                profile["id"],
+                body.get("peer"),
+                body.get("id") if path.endswith("/delete") else None,
+            )
+        if path in (
             "/api/messaging/pin",
             "/api/messaging/forward",
             "/api/messaging/react",
@@ -440,6 +465,7 @@ class Application:
                         profile["id"], around=body.get("around")
                     ),
                     "pinned": self.messaging.conversations.pins(profile["id"]),
+                    "preferences": self.messaging.preferences.all(profile["id"]),
                     "blocked": self.messaging.blocked_contacts(profile["id"]),
                     "appearances": self.messaging.appearances(profile["id"]),
                     "propagation": {

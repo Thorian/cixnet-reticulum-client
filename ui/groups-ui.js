@@ -1,5 +1,10 @@
 /** Live RRC rooms use a hub link, independently of the LXMF inbox. */
-import { groupMessage, latestNotices } from "./group-message.js";
+import { TextDrafts } from "./text-drafts.js";
+import {
+  groupMessage,
+  latestNotices,
+  renderGroupHistory,
+} from "./group-message.js";
 import { $, api, model, escapeHTML, showToast } from "./core.js";
 import {
   publicRooms,
@@ -8,6 +13,7 @@ import {
   hubMatches,
   joinedRooms,
 } from "./group-directory.js";
+const roomDrafts = new TextDrafts();
 let directoryVisible = false;
 let selectedHub = null;
 let selectedRoom = null;
@@ -17,6 +23,7 @@ let signature = "";
 let renderEpoch = 0;
 
 export function resetGroups() {
+  roomDrafts.clear();
   selectedHub = selectedRoom = currentOwner = null;
   signature = "";
   directoryVisible = false;
@@ -109,8 +116,15 @@ export async function renderGroups() {
   ]);
   if (next === signature) return;
   signature = next;
+  const { all, saved } = renderGroupList(result, discovered, query);
+  renderGroupPanel(owner, result, all, saved, query);
+}
+
+/** Render joined rooms and the optional hub directory. */
+function renderGroupList(result, discovered, query) {
   const list = $("list-content");
   const firstRender = !list.querySelector(".group-list-tools");
+  const listScroll = list.scrollTop;
   list.replaceChildren();
   const all = new Map(
     discovered.map((h) => [
@@ -217,8 +231,16 @@ export async function renderGroups() {
       list.append(button);
     }
   }
+  list.scrollTop = firstRender ? 0 : listScroll;
+  return { all, saved };
+}
+
+/** Update the selected room while keeping its composer and history stable. */
+function renderGroupPanel(owner, result, all, saved, query) {
   const pane = $("groups-detail");
   ensureGroupPanel(pane);
+  const roomKey = JSON.stringify([owner, selectedHub, selectedRoom]);
+  roomDrafts.select(roomKey, $("group-text"));
   const hub = all.get(selectedHub);
   $("group-forget").hidden = !saved.has(selectedHub);
   $("group-forget").disabled = busy;
@@ -300,13 +322,12 @@ export async function renderGroups() {
   $("group-text").placeholder = selectedRoom
     ? `Message ${selectedRoom}`
     : "Join a room to send";
-  const log = $("group-messages"),
-    atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  log.innerHTML = latestNotices(result.messages)
+  const log = $("group-messages");
+  const history = latestNotices(result.messages)
     .filter((message) => !directoryNotice(message, rooms))
     .map(groupMessage)
     .join("");
-  if (atBottom) log.scrollTop = log.scrollHeight;
+  renderGroupHistory(log, roomKey, history);
 }
 
 /** Create persistent controls once so polling does not replace a draft. */
@@ -398,22 +419,15 @@ function ensureGroupPanel(pane) {
     const owner = model.active.id;
     const hub = selectedHub;
     const room = selectedRoom;
+    const key = JSON.stringify([owner, hub, room]);
     const sent = await perform("action", {
       hub: selectedHub,
       room: selectedRoom,
       action: "send",
       text,
     });
-    // Keep the draft on failure; the hub echo provides delivery confirmation.
-    if (
-      sent &&
-      model.active?.id === owner &&
-      selectedHub === hub &&
-      selectedRoom === room &&
-      input.isConnected &&
-      input.value === text
-    )
-      input.value = "";
+    // Clear only the submitted draft, even if another room was opened meanwhile.
+    if (sent && model.active?.id === owner) roomDrafts.sent(key, text);
   };
 }
 

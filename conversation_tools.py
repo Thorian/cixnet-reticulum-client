@@ -4,6 +4,7 @@ import json
 import math
 
 import LXMF
+import RNS
 
 import reaction_fields
 from history_archive import address
@@ -15,6 +16,98 @@ class ConversationTools:
         messaging.db.execute(
             "CREATE TABLE IF NOT EXISTS pinned_contacts "
             "(owner TEXT, peer TEXT, PRIMARY KEY(owner,peer))"
+        )
+        messaging.db.execute(
+            "CREATE TABLE IF NOT EXISTS deleted_messages "
+            "(owner TEXT, id TEXT, PRIMARY KEY(owner,id))"
+        )
+
+    def delete(self, owner, peer, ident=None):
+        """Remove local history atomically and stop its pending transmissions."""
+        peer = address(peer)
+        if ident is not None and (
+            not isinstance(ident, str) or not 1 <= len(ident) <= 128
+        ):
+            raise ValueError("Choose a saved message to delete")
+        app = self.app
+        batches = []
+        with app.lock, app.db:
+            query = "SELECT id FROM messages WHERE owner=? AND peer=?"
+            args = [owner, peer]
+            if ident is not None:
+                query += " AND id=?"
+                args.append(ident)
+            ids = [row[0] for row in app.db.execute(query, args)]
+            for message_id in ids:
+                app.db.execute(
+                    "INSERT OR IGNORE INTO deleted_messages VALUES (?,?)",
+                    (owner, message_id),
+                )
+                batch = app.pending.get(message_id)
+                if batch and batch.get("owner") != owner:
+                    batch = None
+                if batch:
+                    app.pending.pop(message_id, None)
+                    batch["done"] = True
+                    app.outbox.active.discard(owner)
+                    batches.append(batch)
+                for table, column in (
+                    ("attachments", "message"),
+                    ("chat_arrivals", "message"),
+                    ("message_metadata", "message"),
+                    ("outbox", "id"),
+                    ("relay_copies", "id"),
+                    ("sent_messages", "id"),
+                    ("messages", "id"),
+                ):
+                    app.db.execute(
+                        f"DELETE FROM {table} WHERE owner=? AND {column}=?",
+                        (owner, message_id),
+                    )
+                app.db.execute(
+                    "DELETE FROM receipt_requests WHERE owner=? AND wire_hash=?",
+                    (owner, message_id),
+                )
+            if ident is None:
+                app.db.execute(
+                    "DELETE FROM pinned_contacts WHERE owner=? AND peer=?",
+                    (owner, peer),
+                )
+        for batch in batches:
+            for router, message in batch["routes"].values():
+                try:
+                    router.cancel_outbound(message.hash)
+                except Exception:
+                    # The queue is already removed; an offline router may reject cancellation.
+                    pass
+        return {"ok": True, "deleted": len(ids)}
+
+    def info(self, owner, peer):
+        peer = address(peer)
+        destination = bytes.fromhex(peer)
+        known = RNS.Transport.has_path(destination)
+        next_hop = RNS.Transport.next_hop(destination) if known else None
+        interface = RNS.Transport.next_hop_interface(destination) if known else None
+        with self.app.lock:
+            counts = dict(
+                self.app.db.execute(
+                    "SELECT direction,count(*) FROM messages WHERE owner=? AND peer=? GROUP BY direction",
+                    (owner, peer),
+                )
+            )
+            queued = self.app.db.execute(
+                "SELECT count(*) FROM outbox o JOIN messages m ON m.owner=o.owner AND m.id=o.id WHERE m.owner=? AND m.peer=?",
+                (owner, peer),
+            ).fetchone()[0]
+        return dict(
+            address=peer,
+            path_known=known,
+            hops=RNS.Transport.hops_to(destination) if known else None,
+            next_hop=next_hop.hex() if next_hop else None,
+            interface=str(interface) if interface else None,
+            sent=counts.get("out", 0),
+            received=counts.get("in", 0),
+            queued=queued,
         )
 
     def pins(self, owner):

@@ -14,7 +14,7 @@ import time
 import RNS
 
 import rrc_protocol as wire
-from group_history import compact_echo_pairs, confirm_echo
+from group_history import compact_echo_pairs, confirm_echo, message_kind
 
 
 class Groups:
@@ -28,6 +28,7 @@ class Groups:
             profiles.directory / "groups.sqlite", check_same_thread=False
         )
         self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.create_function("rrc_message_kind", 2, message_kind, deterministic=True)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS hubs(owner TEXT, address TEXT, name TEXT, rooms TEXT, PRIMARY KEY(owner,address))"
         )
@@ -146,7 +147,7 @@ class Groups:
                     self.db.commit()
             unread, activity = {}, {}
             for address, channel, count, latest in self.db.execute(
-                "SELECT e.hub,e.room,SUM(CASE WHEN e.sender<>? AND e.rowid>COALESCE(r.last_event,0) THEN 1 ELSE 0 END),MAX(e.received) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND e.kind IN (20,22) GROUP BY e.hub,e.room",
+                "SELECT e.hub,e.room,SUM(CASE WHEN e.sender<>? AND e.rowid>COALESCE(r.last_event,0) THEN 1 ELSE 0 END),MAX(e.received) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND rrc_message_kind(e.kind,e.body) IN (20,22) GROUP BY e.hub,e.room",
                 (owner, owner),
             ):
                 activity.setdefault(address, {})[channel] = latest
@@ -206,6 +207,8 @@ class Groups:
                     )
                     for row in rows
                 ][::-1]
+                for message in messages:
+                    message["kind"] = message_kind(message["kind"], message["body"])
             return {
                 "hubs": hubs
                 + [

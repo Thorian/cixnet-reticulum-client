@@ -13,7 +13,7 @@ date: "19 November 2026"
 
 ciXnet is a messaging and browsing client for Reticulum. Connect over a local network, a radio link or an Internet gateway. For delayed delivery, choose propagation servers that can hold messages until the recipient collects them.
 
-This guide covers the development preview as of **16 November 2026**. Screenshots show the actual Android interface with demonstration identities and conversations; they do not show a live public gateway or private user data.
+This guide covers ciXnet as of **5 December 2026**. Screenshots show the actual Android interface with demonstration identities and conversations; they do not show a live public gateway or private user data.
 
 To get started, create an identity, check your connection and send a test message. Then add mailboxes if you need delayed delivery.
 
@@ -46,7 +46,7 @@ On Android 13 or later, allow notifications if you want message alerts. Receivin
 
 ### Windows and Linux
 
-Windows has a packaged desktop preview. Keep the packaged application folder intact and launch **ciXnet.exe**. The shared source supports a Linux development setup; a finished Linux installer is not supplied by this guide.
+Windows has a portable desktop package. Keep the packaged application folder intact and launch **ciXnet.exe**. The shared source supports a Linux development setup; a finished Linux installer is not supplied by this guide.
 
 For source builds and runtime details, see [DESKTOP.md](../DESKTOP.md) and [DEVELOPMENT.md](../DEVELOPMENT.md).
 
@@ -75,7 +75,7 @@ The Windows app runs from its extracted folder. Use it with its own identities, 
 4. Windows needs the [Microsoft Edge WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). If the window cannot initialise, check that runtime before changing your network settings.
 5. Create or import an identity, or choose **Pair with phone** to use the phone's client instead.
 
-This preview has no installer or automatic updates and is not code-signed. If Windows reports an unknown publisher, check where the package came from before running it.
+ciXnet checks GitHub for updates once a day. You can turn this off or check manually in Settings. The Windows package is unsigned; Windows may show an unknown-publisher prompt.
 
 ### Keep receiving on your computer
 
@@ -159,7 +159,7 @@ Export saves a raw **.identity** file. Treat that file as a private key: someone
 
 Import restores the key into the client. It does **not** restore old messages, attachments, nicknames, bookmarks or settings. Identity export is not a complete application backup.
 
-Do not publish identity files in screenshots, bug reports or GitHub repositories. Android fingerprint unlocking is not implemented in this preview. ciXnet does not currently encrypt identity and message storage itself.
+Keep identity files private. Identity and message storage is unencrypted; protect the device and exported backups.
 
 ## Find a connection
 
@@ -247,7 +247,9 @@ Choose a smaller image for a slow link. A radio path can be much slower than the
 
 The current limit is **eight attachments and 8 MiB total per message**. Attachments are saved with conversation history. The client previews PNG, JPEG, GIF and WebP images. Other files can be downloaded.
 
-Disabling image display stops automatic preview loading in the interface. It does not remove the image bytes from an LXMF message already being received. Resumable transfers and per-byte progress are not available yet.
+Disabling image display stops automatic preview loading in the interface. It does not remove the image bytes from an LXMF message already being received.
+
+Text drafts stay with their conversation or group room while ciXnet is open. Locking or switching identities clears these drafts.
 
 ### Voice messages
 
@@ -301,14 +303,13 @@ and last-heard time. Open **Radio profile** to see the configuration values.
 Hearing an advertisement does not mean the station's radio is within range:
 the announce may have reached you through an Internet connection or other nodes.
 
-Choose **Update over Reticulum** to fetch the compiled directory from the existing ciXnet website. Its file address is already filled in. Progress and a Cancel button appear during transfer; closing the dialog also cancels it. Failed or cancelled transfers keep the saved directory and locally learned stations. You can also import a compiled JSON file. The separate HTTPS copy still needs deployment.
-The client never downloads RMAP's website itself.
+Choose **Update over Reticulum** to fetch the compiled directory from the existing ciXnet website. Its file address is already filled in. Progress and a Cancel button appear during transfer; closing the dialog also cancels it. Failed or cancelled transfers keep the saved directory and locally learned stations. You can also import a compiled JSON file. The directory is also available through HTTPS.
 
 Our weekly directory compiler includes stations first heard more than a calendar
 month ago and last heard less than 24 hours before compilation. Locally learned
 stations can appear immediately. New directory imports preserve those local
-records. This version shows candidates; it does not automatically tune or scan
-your radio. Existing manual network settings remain available.
+records. In the LoRa settings, **Automatic LoRa mode** tries nearby profiles on
+your configured radio. Manual radio settings remain available.
 
 ### Standard NomadNet pages
 
@@ -450,7 +451,7 @@ Keep the developer web preview on the local device. Do not expose its private cl
 
 ## Project and credits
 
-ciXnet is a free software project built on Reticulum. Local-network guidance, mail, group chat and a curated library are planned alongside the client. Those services are not deployed yet.
+ciXnet is a free software project built on Reticulum. Local-network guidance, mail, group chat and a curated library are planned alongside the client.
 
 ciXnet uses OpenAI’s Codex AI assistance in development, debugging and testing. AI work doesn’t replace human oversight.
 
@@ -489,7 +490,6 @@ Original ciXnet code and artwork are provided under the [MIT license](../LICENSE
 
 See the [third-party notices](../THIRD_PARTY_NOTICES.md) and license files included with each package for the full details. Dependencies vary by platform.
 
-This application is independently developed and does not imply endorsement by upstream authors.
 
 
 ## Moving to another device
@@ -578,3 +578,21 @@ Open ⋯ beside a message and select **Reply**, then write your response. The qu
 - **Forward:** open ⋯ beside a message and choose **Forward**. Select a saved contact or enter an LXMF messaging address, then confirm. Text and attachments are sent as a new message.
 - **Pin:** use ☆ in the conversation header. Pinned conversations stay above the recent list; use ★ to unpin. Pins are saved per identity and included in backups.
 - **React:** open ⋯ and choose **React**, then select an emoji. Choose another emoji to replace your reaction, or **Remove reaction** to clear it. Reactions appear beneath the original message.
+
+Group unread badges count conversation messages and actions. Standard notices, recognised RMAP feeds, welcome-bot posts and automatic-away updates stay in history as notices and do not increase the badge or move a room up the list.
+
+### Deleting messages and chats
+
+Open the conversation’s ⋯ menu and choose **Delete chat**. For one message, use its ⋯ menu and choose **Delete**. Confirm to remove the local history and attachments and stop pending sends. Other people keep their copies. The message menu also offers **Copy**, **Reply**, **Forward**, and **React**.
+
+### Chat menu and notifications
+
+The ⋯ menu in the chat header contains **Info**, **Mute**, **Chat color**, and **Delete chat**. Mute lasts 1, 6 or 24 hours, until the next 8 am in your local time, or indefinitely. Choose **Notifications on** to unmute early. Muted chats still receive messages and show unread counts.
+
+Choose one of twelve soft chat colors to highlight the conversation in Contacts and tint its message background. **Default** removes the tint. These choices are saved separately for each identity.
+
+![Chat color choices](images/chat-colors.png)
+
+When you scroll up, the **↓** button returns to the newest unread message, or the latest message if everything is read. Its number shows how many incoming messages remain unread. Reaching the bottom of the visible chat marks received messages read locally. This does not send a read receipt to the other person.
+
+The message ⋯ menu includes **Info**, **Copy**, **Reply**, **Forward**, **Delete**, and **React**. Info shows the message ID, status, time and attachment count. Route details show the path currently known to Reticulum: hop count, interface and next hop. They describe the current route, which can change after a message was sent.

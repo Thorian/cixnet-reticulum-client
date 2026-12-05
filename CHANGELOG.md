@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.5 — 5 December 2026
+
+- Add chat and message info, including the current route, hop count and interface.
+- Mute a contact for 1, 6 or 24 hours, until 8 am, or indefinitely. Muted chats keep receiving messages.
+- Choose from twelve saved chat colors, with matching highlights in Contacts.
+- Delete individual messages or whole conversations, including their local attachments and pending sends.
+- Show unread counts and a jump-down button, with read positions saved across restarts.
+- Send with Enter and insert a new line with Shift+Enter.
+- Tighten contact rows, headers and the composer; use useful dates for older conversations.
+- Keep action menus inside the message pane and add a back arrow from contact details to the chat.
+- Preserve session drafts, loaded media, playback and scrolling during refreshes.
+- Exclude automatic group notices from unread counts and room activity.
+- Update the manual and About page.
+
 ## 0.2.4 — 5 December 2026
 
 - Show voice-message loading and playback errors; pause the previous voice message when another starts.

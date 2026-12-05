@@ -54,3 +54,28 @@ test("only exact repeated notices collapse and the newest keeps its position", (
     2,
   );
 });
+
+test("Group refreshes preserve unchanged history and scrolling above the latest messages", async () => {
+  const { renderGroupHistory } = await import("../ui/group-message.js");
+  let writes = 0;
+  const log = {
+    dataset: {},
+    scrollTop: 0,
+    scrollHeight: 1000,
+    clientHeight: 100,
+    set innerHTML(value) {
+      writes++;
+      this.html = value;
+    },
+  };
+  renderGroupHistory(log, "hub/room", "messages");
+  assert.equal(log.scrollTop, 1000);
+  log.scrollTop = 120;
+  renderGroupHistory(log, "hub/room", "messages");
+  assert.equal(writes, 1);
+  assert.equal(log.scrollTop, 120);
+  renderGroupHistory(log, "hub/room", "more messages");
+  assert.equal(log.scrollTop, 120);
+  renderGroupHistory(log, "other/room", "different history");
+  assert.equal(log.scrollTop, 1000);
+});
