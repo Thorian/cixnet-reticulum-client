@@ -3,6 +3,9 @@ import test from "node:test";
 import { model } from "../ui/core.js";
 import {
   sortPinned,
+  sendOnEnter,
+  actionMenuPlacement,
+  deleteHistory,
   forwardMessage,
   reactToMessage,
 } from "../ui/conversation-actions.js";
@@ -129,3 +132,111 @@ for (const action of ["forward", "reaction"]) {
     });
   }
 }
+
+test("Delete requires confirmation and a late result leaves a newer dialog alone", async () => {
+  const previousDocument = globalThis.document,
+    previousFetch = globalThis.fetch;
+  const previousModel = { ...model };
+  const fixture = dialogFixture();
+  fixture.fields["delete-confirm"] = {};
+  fixture.fields["delete-cancel"] = {};
+  globalThis.document = fixture.document;
+  model.active = { id: "owner" };
+  let requests = 0,
+    finish,
+    refreshes = 0;
+  globalThis.fetch = (url, options) => {
+    requests++;
+    assert.equal(JSON.parse(options.body).peer, "b".repeat(32));
+    return new Promise((resolve) => {
+      finish = () => resolve({ ok: true, json: async () => ({ ok: true }) });
+    });
+  };
+  try {
+    deleteHistory("b".repeat(32), null, () => refreshes++);
+    assert.equal(requests, 0);
+    fixture.fields["delete-cancel"].onclick();
+    assert.equal(requests, 0);
+    deleteHistory("b".repeat(32), null, () => refreshes++);
+    const button = fixture.fields["delete-confirm"];
+    const pending = button.onclick();
+    assert.equal(requests, 1);
+    await button.onclick();
+    assert.equal(requests, 1);
+    fixture.fields["delete-confirm"] = {};
+    finish();
+    await pending;
+    assert.equal(refreshes, 0);
+    assert.equal(fixture.modal.open, true);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.fetch = previousFetch;
+    Object.assign(model, previousModel);
+  }
+});
+
+test("Action menus flip below top messages and stay within the pane", () => {
+  const bounds = { top: 100, bottom: 700, left: 350, right: 1200 };
+  const size = { width: 164, height: 240 };
+  const top = actionMenuPlacement(
+    { top: 180, bottom: 208, right: 1100 },
+    bounds,
+    size,
+  );
+  assert.equal(top.below, true);
+  assert.ok(top.maxHeight >= 240);
+  const bottom = actionMenuPlacement(
+    { top: 650, bottom: 678, right: 1100 },
+    bounds,
+    size,
+  );
+  assert.equal(bottom.below, false);
+  const left = actionMenuPlacement(
+    { top: 300, bottom: 328, right: 420 },
+    bounds,
+    size,
+  );
+  assert.ok(420 - left.right - left.width >= 358);
+  const short = actionMenuPlacement(
+    { top: 150, bottom: 178, right: 500 },
+    { ...bounds, bottom: 260 },
+    size,
+  );
+  assert.ok(short.maxHeight < 240);
+});
+
+test("Enter sends once; Shift+Enter and composition remain editable", () => {
+  let sends = 0,
+    prevented = 0;
+  const button = { disabled: false };
+  const form = {
+    hidden: false,
+    querySelector: () => button,
+    requestSubmit: () => sends++,
+  };
+  const event = (extra = {}) => ({
+    key: "Enter",
+    preventDefault() {
+      prevented++;
+    },
+    ...extra,
+  });
+  sendOnEnter(event(), form);
+  assert.equal(sends, 1);
+  for (const extra of [
+    { shiftKey: true },
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { isComposing: true },
+    { keyCode: 229 },
+    { key: "a" },
+  ])
+    sendOnEnter(event(extra), form);
+  assert.equal(sends, 1);
+  assert.equal(prevented, 1);
+  sendOnEnter(event({ repeat: true }), form);
+  button.disabled = true;
+  sendOnEnter(event(), form);
+  assert.equal(sends, 1);
+});

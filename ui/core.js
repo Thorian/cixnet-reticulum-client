@@ -15,6 +15,7 @@ export const model = {
   ownAddress: null,
   messages: [],
   pinnedContacts: [],
+  chatPreferences: {},
   appearances: {},
   peerNames: {},
   network: { phase: "not_started", interfaces: [], announces: [], peers: 0 },
@@ -167,5 +168,23 @@ export function shortTime(timestamp) {
   return new Date(timestamp * 1000).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
+  });
+}
+
+/** Conversation dates use local calendar days, including across DST changes. */
+export function conversationTime(timestamp, now = new Date()) {
+  const date = new Date(timestamp * 1000);
+  if (!timestamp || !Number.isFinite(date.getTime())) return "";
+  const day = (value) =>
+    Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  const age = (day(now) - day(date)) / 86400000;
+  if (age === 0) return shortTime(timestamp);
+  if (age === 1) return "Yesterday";
+  if (age > 1 && age < 7)
+    return date.toLocaleDateString([], { weekday: "short" });
+  return date.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
   });
 }

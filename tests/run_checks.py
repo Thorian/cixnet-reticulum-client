@@ -29,6 +29,7 @@ AREAS = {
     "groups.py": {"test_groups"},
     "group_catalog.py": {"test_groups"},
     "group_history.py": {"test_groups"},
+    "chat_preferences.py": {"test_chat_preferences", "test_notifications"},
     "messaging.py": {"test_integration", "test_incoming", "test_outbox", "test_search"},
     "outbox.py": {"test_outbox", "test_integration"},
     "profiles.py": {"test_core", "test_profile_backup", "test_history_archive"},
@@ -62,6 +63,14 @@ def main():
             python.update(RADIO)
         if path.startswith("tests/test_") and path.endswith(".py"):
             python.add(Path(path).stem)
+        if path in {"ui/chat-scroll.js", "ui/chat-settings.js", "ui/messaging-ui.js"}:
+            javascript.update(
+                {
+                    "tests/chat-settings.test.js",
+                    "tests/message-refresh.test.js",
+                    "tests/composer.test.js",
+                }
+            )
         if path == "ui/app.js":
             javascript.add("tests/poll-visibility.test.js")
         if path == "ui/network-ui.js":

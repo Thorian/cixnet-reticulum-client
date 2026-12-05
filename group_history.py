@@ -1,6 +1,28 @@
 """Reconcile hubs that replace a client's outgoing RRC message identifier."""
 
+import re
 import time
+
+
+def message_kind(kind, body):
+    """Recognise specific automatic notices sent as ordinary RRC chat/actions."""
+    if not isinstance(body, str):
+        return kind
+    text = body.strip()
+    if kind == 20 and (
+        re.fullmatch(
+            r"Welcome to #\S+, [^\r\n]+! Ask your question, and give people some time to answer\.",
+            text,
+        )
+        or re.fullmatch(r"New on rmap\.world(?: \(\d+\))?: [^\r\n]+", text)
+        and "https://rmap.world" in text
+    ):
+        return 21
+    if kind == 22 and re.fullmatch(
+        r"is (?:away|back) \(rBrowser2 Auto-away System\)", text
+    ):
+        return 21
+    return kind
 
 
 def confirm_echo(db, session, event, room, body):

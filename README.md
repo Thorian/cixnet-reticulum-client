@@ -2,13 +2,13 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.2.4
+## Download 0.2.5
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.4/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.4/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.4)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.5/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.5/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.5)
 
-Android: allow installation from your browser. Existing previews can update with this APK. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
+Android: allow installation from your browser. Install this APK to update ciXnet. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
 ## A look inside
 
@@ -58,11 +58,11 @@ You can configure several mailboxes for disconnected networks. Other people can 
 
 | Everyday use | Connections and continuity |
 | --- | --- |
-| Direct messages, message search, files, photos and Opus voice notes | Multiple propagation mailboxes and persistent sending retries |
+| Direct messages, replies, forwarding, search, files, photos and Opus voice notes | Multiple propagation mailboxes and persistent sending retries |
 | RRC group rooms with saved hubs, room lists and local history | USB and Android Bluetooth RNodes, nearby station profiles and automatic tuning |
 | NomadNet and NomadPL browsing, bookmarks and DNS suffixes | Encrypted desktop-to-phone pairing |
 | Multiple identities, editable names and symbols, contact blocking | Profile backups, identity export and conversation archives |
-| Day, night and device-following appearance | History migration tools for MeshChatX, Sideband and original MeshChat |
+| Chat colors, timed mute, unread counts, day and night appearance | History migration tools for MeshChatX, Sideband and original MeshChat |
 
 Messaging uses standard Reticulum and LXMF protocols. NomadPL and retdns are separate services.
 
@@ -80,7 +80,7 @@ Cross-client exchanges and reports from different Android devices are especially
 
 | Platform | Current state |
 | --- | --- |
-| Windows | Portable desktop preview. Uses Edge WebView2 and a separate receiver process. Windows Hello can lock the identity interface. |
+| Windows | Portable desktop application. Uses Edge WebView2 and a separate receiver process. Windows Hello can lock the identity interface. |
 | Android 8+ | Testing APK for ARM64 and x86-64. Foreground receiver, message notifications, camera support and on-demand location for station sorting. |
 | Linux | Source and desktop build instructions available. A packaged Linux release still needs testing. |
 
@@ -140,13 +140,13 @@ Tests create temporary identities and loopback connections. They do not need you
 - [Radio station directory](STATIONS.md)
 - [Contributing](CONTRIBUTING.md)
 
-## Current limits
-
-The client is a development preview. Android fingerprint unlocking, Android USB RNodes and automatic start after reboot are not implemented. Long idle periods and battery use still need more phone testing.
+## Connection defaults
 
 The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The compiled station list is available through HTTPS and the existing ciXnet NomadNet site.
 
 Custom DNS authorities must support retdns 0.3 signed-announce replies. The default `.cix` authority already supports them.
+
+## Local storage
 
 Identity keys and message storage are not encrypted by ciXnet. Windows Hello locks access through the interface, not the files. An exported `.identity` contains a private key and does not include conversation history. Keep the local client API on loopback; use phone pairing for approved remote access.
 

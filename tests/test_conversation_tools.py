@@ -38,6 +38,40 @@ class ConversationToolTests(unittest.TestCase):
         self.app.db.close()
         self.temp.cleanup()
 
+    def test_delete_message_keeps_other_identity_and_cancels_pending_send(self):
+        other = "f" * 32
+        self.app.store(self.ident, other, self.peer, "in", "Other copy", "received", [])
+        router, message = Mock(), Mock()
+        batch = dict(owner=self.owner, done=False, routes={"direct": (router, message)})
+        self.app.pending[self.ident] = batch
+        self.app.outbox.active.add(self.owner)
+        self.app.conversations.delete(self.owner, self.peer, self.ident)
+        self.assertTrue(batch["done"])
+        router.cancel_outbound.assert_called_once_with(message.hash)
+        self.assertEqual(self.app.history(self.owner), [])
+        self.assertEqual(self.app.history(other)[0]["content"], "Other copy")
+        self.assertIsNone(
+            self.app.db.execute(
+                "SELECT 1 FROM attachments WHERE owner=?", (self.owner,)
+            ).fetchone()
+        )
+
+    def test_delete_chat_unpins_and_remembers_deleted_ids_after_restart(self):
+        self.app.conversations.pin(self.owner, self.peer, True)
+        self.app.conversations.delete(self.owner, self.peer)
+        self.app.db.close()
+        self.app = Messaging(self.path)
+        self.assertEqual(self.app.conversations.pins(self.owner), [])
+        message = self.reaction(ident=self.ident)
+        message.fields = {}
+        message.content_as_string = lambda: "Redelivered"
+        self.app.receive(self.owner, message)
+        self.assertEqual(self.app.history(self.owner), [])
+
+    def test_delete_requires_matching_peer(self):
+        self.app.conversations.delete(self.owner, "e" * 32, self.ident)
+        self.assertEqual(len(self.app.history(self.owner)), 1)
+
     def test_pins_survive_restart_and_archive(self):
         self.app.conversations.pin(self.owner, self.peer, True)
         self.assertEqual(self.app.conversations.pins("d" * 32), [])

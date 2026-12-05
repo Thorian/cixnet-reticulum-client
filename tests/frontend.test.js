@@ -563,7 +563,7 @@ test("delivery marks distinguish relay storage from recipient receipt without cl
 });
 
 test("announced contacts and DNS authorities expose the matching direct action", async () => {
-  const { initAnnounces, renderAnnounces } = await import(
+  const { initAnnounces, renderAnnounces, openContactAnnounce } = await import(
     "../ui/network-ui.js"
   );
   const savedDocument = globalThis.document;
@@ -640,6 +640,15 @@ test("announced contacts and DNS authorities expose the matching direct action",
       ["message", "a".repeat(32)],
       ["dns", "a".repeat(32)],
     ]);
+    let returns = 0;
+    openContactAnnounce("a".repeat(32), () => returns++);
+    assert.match(detail.innerHTML, /aria-label="Back to chat"/);
+    assert.doesNotMatch(
+      detail.innerHTML.split("browse-panel")[0],
+      /class="back-button"/,
+    );
+    back.onclick();
+    assert.equal(returns, 1);
   } finally {
     globalThis.document = savedDocument;
     model.network = previousNetwork;
@@ -903,11 +912,16 @@ test("linked two-line captions stay in their character-art frame", async () => {
     "║ `[Next line`:/page/item.mu]  ║",
     "╚════════════╝",
   ];
-  const blocks = micronArtBlocks(parseMicron(rows.join("\n") + "\n`[Outside`:/page/home.mu]").blocks);
+  const blocks = micronArtBlocks(
+    parseMicron(rows.join("\n") + "\n`[Outside`:/page/home.mu]").blocks,
+  );
   assert.equal(blocks.length, 2);
   assert.equal(blocks[0].type, "art");
   assert.equal(blocks[0].lines.length, 5);
-  assert.equal(blocks[0].lines[2].find(token => token.type === "link").target, ":/page/item.mu");
+  assert.equal(
+    blocks[0].lines[2].find((token) => token.type === "link").target,
+    ":/page/item.mu",
+  );
   assert.equal(blocks[1].type, "line");
 });
 

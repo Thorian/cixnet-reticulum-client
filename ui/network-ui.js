@@ -188,7 +188,7 @@ export function renderAnnounces() {
 }
 
 /** Use the latest known announce; saved contacts remain manageable without one. */
-export function openContactAnnounce(address) {
+export function openContactAnnounce(address, onBack) {
   const entry = [...(model.network.announces || [])]
     .filter((item) => item.address === address && item.kind === "lxmf")
     .sort((a, b) => b.received - a.received)[0];
@@ -199,15 +199,16 @@ export function openContactAnnounce(address) {
       identity: "Not available",
       data: "No announce received in this session.",
     },
+    onBack,
   );
 }
 
 /** Display one destination's public metadata and supported open action. */
-function showAnnounce(entry) {
+function showAnnounce(entry, onBack = null) {
   selectedAnnounce = entry.address;
   renderAnnounces();
   $("detail").innerHTML =
-    `<button id="announce-back" class="back-button">← Back</button>
+    `${onBack ? `<header class="chat-header"><button id="announce-back" aria-label="Back to chat" title="Back to chat">←</button><strong>Contact</strong></header>` : `<button id="announce-back" class="back-button">← Back</button>`}
     <div class="browse-panel"><div class="eyebrow small">LIVE ANNOUNCE</div><h1>${escapeHTML(entry.kind === "dns" ? entry.display_name || "DNS server" : "Reticulum destination")}</h1>
     <p class="address-text">${escapeHTML(entry.address)}</p><h3>Identity hash</h3>
     <p class="address-text">${escapeHTML(entry.identity)}</p><h3>Application data</h3>
@@ -280,8 +281,10 @@ function showAnnounce(entry) {
   }
   document.querySelector(".app-body").classList.add("mobile-content");
   /** Return from announcement details to the mobile list view. */
-  $("announce-back").onclick = () =>
-    document.querySelector(".app-body").classList.remove("mobile-content");
+  $("announce-back").onclick =
+    onBack ||
+    (() =>
+      document.querySelector(".app-body").classList.remove("mobile-content"));
 }
 
 /** Refresh visible announcement ages without rebuilding their rows. */

@@ -89,16 +89,21 @@ async function fetchAttachment(owner, message, position) {
 
 let previewURLs = [];
 let audioPlayers = [];
-/** Release object URLs retained by the previous conversation's previews. */
-export function clearAttachmentPreviews() {
-  audioPlayers.forEach((player) => {
+/** Release previews for removed rows, or all previews when leaving a conversation. */
+export function clearAttachmentPreviews(root = null) {
+  const belongs = (row) => !root || root === row || root.contains(row);
+  audioPlayers = audioPlayers.filter((player) => {
+    if (!belongs(player)) return true;
     player.pause();
     player.removeAttribute("src");
     player.load();
+    return false;
   });
-  audioPlayers = [];
-  previewURLs.forEach((url) => URL.revokeObjectURL(url));
-  previewURLs = [];
+  previewURLs = previewURLs.filter(({ url, row }) => {
+    if (!belongs(row)) return true;
+    URL.revokeObjectURL(url);
+    return false;
+  });
 }
 
 /** Build an attachment row with explicit download and optional preview controls. */
@@ -122,7 +127,7 @@ export function attachmentView(owner, message, item) {
       if (!row.isConnected) return;
       const url = URL.createObjectURL(blob);
       if (preview) {
-        previewURLs.push(url);
+        previewURLs.push({ url, row });
         const image = document.createElement("img");
         image.alt = item.name;
         image.className = "message-image";
@@ -178,7 +183,7 @@ export function attachmentView(owner, message, item) {
               "This device could not play the voice message. You can still download it.";
         };
         const url = URL.createObjectURL(blob);
-        previewURLs.push(url);
+        previewURLs.push({ url, row });
         audioPlayers.push(player);
         player.src = url;
         row.append(player);

@@ -17,27 +17,15 @@
       <div class="eyebrow">INDEPENDENT CONNECTIONS</div>
       <h1>About ciXnet</h1>
       <p class="about-intro">
-        ciXnet is a public software project for practical, resilient community
-        networks. We are building a friendly client and services on top of
-        Reticulum, while staying compatible with the standard network stack.
+        ciXnet provides messaging and browsing over Reticulum for local
+        networks, radio links and Internet connections.
       </p>
       <p>
-        Our goal is to make independent communication approachable: familiar
-        messaging, useful local networks, and services people can operate
-        themselves. LocNet guidance, name resolution, internet email access,
-        group chat, a library, and a richer HTML experience are part of the
-        wider project direction.
-      </p>
-      <p class="notice">
-        Development preview: identities, direct LXMF messaging, file and image
-        attachments, optional image reduction, camera controls, avatars, and
-        local networking, and standard NomadNet browsing are implemented.
-        Windows and Android preview packages are available for testing. Linux
-        packaging, Android biometric protection, encrypted storage, and the
-        wider service platform are still in development.
+        Send messages, photos, files and voice notes, join group chats, and
+        browse NomadNet and NomadPL pages on Windows and Android.
       </p>
       <section>
-        <h2>Desktop preview</h2>
+        <h2>Desktop application</h2>
         <p>
           The desktop window uses
           <a
@@ -52,11 +40,9 @@
         </p>
         <p>
           The service runs on Python 3.12. The Windows window uses Microsoft
-          Edge WebView2 through pywebview 6.2.1; it does not need Chrome.
-          PyInstaller 6.22.3 bundles Python, our code and its dependencies into
-          the portable executable folder. PyInstaller is the packaging tool, not
-          the interface runtime. The shared Linux launcher selects
-          GTK/WebKitGTK.
+          Edge WebView2 through pywebview 6.2.1. PyInstaller 6.22.3 bundles
+          Python, our code and its dependencies into the portable executable
+          folder. The shared Linux launcher selects GTK/WebKitGTK.
         </p>
         <p>
           pywebview uses MIT terms. Python retains its PSF license, and
@@ -99,8 +85,13 @@
         <p>
           Original ciXnet application code and artwork are published under the
           MIT License. Third-party software and assets retain their own
-          licenses; inclusion here does not relicense them. This preview has no
-          published ciXnet repository URL yet.
+          licenses. Source and releases are available on
+          <a
+            href="https://github.com/Thorian/cixnet-reticulum-client"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >.
         </p>
         <details>
           <summary>Read the ciXnet MIT License</summary>
@@ -324,29 +315,14 @@ SOFTWARE.
             rel="noopener noreferrer"
             >Sideband</a
           >
-          was consulted to understand the existing LXMF avatar wire format. Its
-          application code is not bundled.
+          informed our support for the standard LXMF avatar format.
           <a
             href="https://github.com/markqvist/NomadNet"
             target="_blank"
             rel="noopener noreferrer"
             >NomadNet</a
           >
-          and
-          <a
-            href="https://github.com/markqvist/LXST"
-            target="_blank"
-            rel="noopener noreferrer"
-            >LXST</a
-          >
-          provide related protocols and services. NomadNet protocol and Micron
-          documentation/source were consulted for interoperability; ciXnet uses
-          its own renderer and does not bundle NomadNet application code. LXST
-          is not integrated in this build. The Android preview embeds Chaquopy.
-        </p>
-        <p>
-          All project names belong to their respective owners. These credits do
-          not imply endorsement or affiliation.
+          provides the Micron page format rendered by ciXnet.
         </p>
       </section>
       <section>
@@ -404,7 +380,7 @@ SOFTWARE.
         </p>
       </section>
       <section>
-        <h2>Android preview</h2>
+        <h2>Android application</h2>
         <p>
           The Android app uses Android System WebView and
           <a
@@ -466,9 +442,7 @@ SOFTWARE.
           (<a href="licenses/cbor2-MIT.txt">MIT license</a>).
         </p>
       </section>
-      <footer class="about-footer">
-        ciXnet · Independent by design · Development preview
-      </footer>
+      <footer class="about-footer">ciXnet · Independent by design</footer>
     </main>
   </body>
 </html>

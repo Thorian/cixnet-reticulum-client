@@ -1,8 +1,7 @@
 # Public gateway shortlist
 
 Checked 16 November 2026. These are candidates for an optional, disabled-by-default
-gateway picker, not automatically enabled interfaces. No running client settings
-were changed. ciXnet's own gateway remains the intended default fallback.
+gateway picker. ciXnet's own gateway is the default fallback.
 
 Reticulum's [current connection page](https://reticulum.network/connect.html)
 points to community directories and recommends local infrastructure plus bootstrap
@@ -22,16 +21,6 @@ offline on the operator page; do not add that mailbox as an operational preset.
 
 - Current operator-published endpoint and an explicit public connection offer.
 - One successful TCP connection to each listed endpoint, including RMAP 4343.
-- No message, identity announce, registration or operator contact was sent by
-  these checks. DNS lookup and TCP handshakes expose the usual connection metadata.
-
-This is an initial shortlist, not an uptime ranking, security audit or proof of
-Reticulum routing. A TCP handshake alone cannot establish any of those. Before
-shipping presets, test actual Reticulum path establishment and message delivery,
-observe reconnect behaviour over time, and confirm operators welcome inclusion
-in a distributed client. Public access is not evidence of unlimited capacity.
-No operator has yet been contacted on ciXnet's behalf.
-
 ## Suggested app behaviour
 
 - Keep all third-party entries disabled until the user chooses one.
@@ -49,4 +38,3 @@ current deployment evidence. BetweenTheBorders appeared in historical material,
 but the operator-hosted page found during this review is a dated mirror, so it
 was not promoted into this shortlist. Other directory-only entries were excluded
 where current operator instructions could not be established in this review.
-Exclusion does not imply that those operators are unsafe or offline.

@@ -96,6 +96,48 @@ class GroupsTests(unittest.TestCase):
         ):
             self.manager.status(self.owner, directory=False)
 
+    def test_automatic_chat_packets_display_as_notices_without_unread_badges(self):
+        sender = RNS.Identity().hash
+        automatic = [
+            (wire.MSG, "New on rmap.world (2): Node A | Node B | - https://rmap.world"),
+            (
+                wire.MSG,
+                "Welcome to #lobby, Alice! Ask your question, and give people some time to answer.",
+            ),
+            (wire.ACTION, "is away (rBrowser2 Auto-away System)"),
+        ]
+        for kind, text in automatic:
+            self.manager.record(
+                self.session, wire.envelope(kind, sender, room="lobby", body=text)
+            )
+        result = self.manager.status(self.owner, self.address, "lobby")
+        self.assertEqual(result["hubs"][0]["unread"], {})
+        self.assertEqual(result["hubs"][0]["activity"], {})
+        self.assertTrue(
+            all(message["kind"] == wire.NOTICE for message in result["messages"])
+        )
+        self.assertEqual(
+            self.manager.db.execute(
+                "SELECT count(*) FROM events WHERE kind=20"
+            ).fetchone()[0],
+            2,
+        )
+        for kind, text in [
+            (wire.MSG, "Welcome! How can I help?"),
+            (wire.ACTION, "waves hello"),
+        ]:
+            self.manager.record(
+                self.session, wire.envelope(kind, sender, room="lobby", body=text)
+            )
+        self.assertEqual(
+            self.manager.status(self.owner)["hubs"][0]["unread"], {"lobby": 2}
+        )
+        self.manager.db.close()
+        self.manager = Groups(self.profiles, SimpleNamespace(phase="running"))
+        self.assertEqual(
+            self.manager.status(self.owner)["hubs"][0]["unread"], {"lobby": 2}
+        )
+
     def test_reconnect_rejoins_without_fetching_directory(self):
         self.session.phase = "handshaking"
         welcome = wire.encode(wire.envelope(wire.WELCOME, self.hub.hash), 4096)

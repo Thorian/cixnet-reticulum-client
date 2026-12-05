@@ -1,6 +1,18 @@
 import {
+  applyChatColor,
+  isMuted,
+  muteChat,
+  colorChat,
+  chatInfo,
+} from "./chat-settings.js";
+import { setupChatScroll, updateChatScroll } from "./chat-scroll.js";
+import { TextDrafts } from "./text-drafts.js";
+import {
   sortPinned,
+  sendOnEnter,
   pinButton,
+  deleteHistory,
+  copyMessage,
   forwardMessage,
   reactToMessage,
   reactionChips,
@@ -17,6 +29,7 @@ import {
   escapeHTML,
   peerName,
   shortTime,
+  conversationTime,
   showDialog,
   showToast,
 } from "./core.js";
@@ -34,6 +47,7 @@ import {
 
 let onBack;
 let listSignature = "";
+const textDrafts = new TextDrafts();
 let selectedFiles = [];
 let replyTo = null;
 let searchTimer;
@@ -176,6 +190,7 @@ export async function refreshHistory() {
         : "");
   }
   model.pinnedContacts = result.pinned || [];
+  model.chatPreferences = result.preferences || {};
   model.blockedContacts = result.blocked || [];
   model.appearances = result.appearances || {};
   model.peerNames = result.names || {};
@@ -193,25 +208,6 @@ export function renderConversations() {
   if (model.tab !== "contacts") return;
   const query = $("search").value.trim().toLocaleLowerCase();
   scheduleSearch(query);
-  const signature = JSON.stringify([
-    model.messages,
-    model.conversation,
-    model.draftPeer,
-    model.ownAddress,
-    model.appearances,
-    model.peerNames,
-    model.pinnedContacts,
-    searchState.matches,
-    model.network.announces,
-    query,
-  ]);
-  // Leave unchanged rows in place, preserving focus and click targets during polling.
-  if (
-    signature === listSignature &&
-    $("list-content").firstElementChild?.dataset.conversationList
-  )
-    return;
-  listSignature = signature;
   const latestMessages = conversationMatches(
     model.messages,
     query,
@@ -227,6 +223,44 @@ export function renderConversations() {
     )
       latestMessages.push({ peer, content: "", timestamp: 0 });
   }
+  const rows = sortPinned(latestMessages, model.pinnedContacts).map(
+    (message) => ({
+      message,
+      name: peerName(message.peer),
+      avatar: peerAvatar(message.peer),
+      pinned: (model.pinnedContacts || []).includes(message.peer),
+      date: conversationTime(message.timestamp),
+      preference: model.chatPreferences?.[message.peer] || {},
+      muted: isMuted(model.chatPreferences?.[message.peer]),
+    }),
+  );
+  const signature = JSON.stringify([
+    rows.map(({ message, name, avatar, pinned, date, preference, muted }) => [
+      message.id,
+      message.peer,
+      message.content,
+      message.timestamp,
+      message.attachments?.length,
+      name,
+      avatar,
+      pinned,
+      date,
+      preference.color,
+      preference.unread,
+      muted,
+    ]),
+    model.conversation,
+    model.ownAddress,
+    query,
+  ]);
+  const list = $("list-content");
+  if (
+    signature === listSignature &&
+    list.firstElementChild?.dataset.conversationList
+  )
+    return;
+  listSignature = signature;
+  const scrollTop = list.scrollTop;
   $("list-content").replaceChildren();
   if (!latestMessages.length) {
     $("list-content").innerHTML = `<div class="list-empty">
@@ -235,12 +269,26 @@ export function renderConversations() {
       ${model.ownAddress ? `<p>Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}
     </div>`;
   }
-  for (const message of sortPinned(latestMessages, model.pinnedContacts)) {
+  for (const {
+    message,
+    name,
+    avatar,
+    pinned,
+    date,
+    preference,
+    muted,
+  } of rows) {
     const button = document.createElement("button");
     button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
-    button.innerHTML = `<span class="avatar">${peerAvatar(message.peer)}</span>
-      <span class="conversation-label"><strong>${(model.pinnedContacts || []).includes(message.peer) ? "★ " : ""}${escapeHTML(peerName(message.peer))}</strong>
-      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span><time>${message.timestamp ? shortTime(message.timestamp) : ""}</time>`;
+    button.title = name;
+    applyChatColor(button, preference.color);
+    const timestamp = new Date(message.timestamp * 1000);
+    const time = date
+      ? `<time datetime="${timestamp.toISOString()}" title="${escapeHTML(timestamp.toLocaleString())}">${escapeHTML(date)}</time>`
+      : "";
+    button.innerHTML = `<span class="avatar">${avatar}</span>
+      <span class="conversation-label"><span class="conversation-heading"><strong>${pinned ? "★ " : ""}${escapeHTML(name)}</strong>${muted ? `<span class="chat-muted" title="Notifications muted" aria-label="Notifications muted">🔕</span>` : ""}${preference.unread ? `<span class="chat-unread" aria-label="${preference.unread} unread messages">${preference.unread}</span>` : ""}${time}</span>
+      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span>`;
     /** Open the conversation associated with this row. */
     button.onclick = () =>
       message.id &&
@@ -251,10 +299,15 @@ export function renderConversations() {
   }
   if ($("list-content").firstElementChild)
     $("list-content").firstElementChild.dataset.conversationList = "true";
+  list.scrollTop = scrollTop;
 }
 
 /** Show one peer's messages and start with a clean attachment draft. */
 export function openConversation(peer, context = null) {
+  if (!context && model.conversation === peer && $("send-form")) {
+    document.querySelector(".app-body").classList.add("mobile-content");
+    return;
+  }
   contextVersion++;
   searchContext = context
     ? { ...context, owner: model.active.id, peer, focusPending: true }
@@ -281,9 +334,9 @@ export function openConversation(peer, context = null) {
     <button id="chat-back" aria-label="Back to contacts">←</button>
     <button id="chat-contact" class="chat-contact" title="View contact announce" aria-label="View contact announce"><span id="chat-peer-avatar" class="avatar">${peerAvatar(peer)}</span>
     <div><strong id="chat-peer-name">${escapeHTML(peerName(peer))}</strong>
-    <small>${escapeHTML(peer)} · Encrypted LXMF · direct delivery</small></div>
+    <small id="chat-peer-status">${escapeHTML(peer)} · Encrypted LXMF</small></div>
     </button>
-    </header><div id="chat-messages" class="chat-messages"></div>
+    </header><div class="chat-history"><div id="chat-messages" class="chat-messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden>↓</button></div>
     <form id="send-form" class="send-form"><div id="selected-files"></div><div id="reply-preview" class="reply-preview" hidden></div><div class="composer-input"><textarea id="message-body" rows="1"
       placeholder="Message" aria-label="Message"></textarea>
       <div class="composer-actions"><div class="attachment-controls">
@@ -300,16 +353,51 @@ export function openConversation(peer, context = null) {
       new CustomEvent("cixnet-open-contact", { detail: peer }),
     );
   $("chat-back").onclick = onBack;
-  document
-    .querySelector(".chat-header")
-    .append(pinButton(peer, renderConversations));
+  const chatChanged = () => {
+    refreshChatAppearance();
+    renderConversations();
+  };
+  document.querySelector(".chat-header").append(
+    pinButton(peer, renderConversations),
+    messageActions(
+      {},
+      {
+        Info: () => chatInfo(peer),
+        Mute: () => muteChat(peer, chatChanged),
+        "Chat color": () => colorChat(peer, chatChanged),
+        "Delete chat": () =>
+          deleteHistory(peer, null, async (owner) => {
+            textDrafts.remove(JSON.stringify([owner, peer]));
+            searchVersion++;
+            searchState = { key: "", matches: [] };
+            searchContext = null;
+            if (model.conversation === peer) {
+              selectedFiles = [];
+              replyTo = null;
+              stopVoiceCapture();
+              clearAttachmentPreviews();
+              model.conversation = null;
+              if (model.draftPeer?.peer === peer || model.draftPeer === peer)
+                model.draftPeer = null;
+              onBack();
+            }
+            await refreshHistory();
+            renderConversations();
+          }),
+      },
+    ),
+  );
+  setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
   $("send-form").onsubmit = sendMessage;
+  textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
   /** Resize the composer within its allowed height as text changes. */
   $("message-body").oninput = () => {
     const field = $("message-body");
     field.style.height = "auto";
-    field.style.height = `${Math.min(160, Math.max(52, field.scrollHeight))}px`;
+    field.style.height = `${Math.min(160, Math.max(44, field.scrollHeight + 2))}px`;
   };
+  $("message-body").oninput();
+  $("message-body").onkeydown = (event) => sendOnEnter(event, $("send-form"));
   /** Toggle the attachment menu and its accessible expanded state. */
   $("attach-open").onclick = () => {
     const menu = $("attachment-menu");
@@ -519,8 +607,9 @@ export async function sendMessage(event) {
       reply_to: reply?.id,
     });
     if (stillHere()) {
+      textDrafts.sent(JSON.stringify([owner, peer]), content);
       $("message-body").value = "";
-      $("message-body").style.height = "52px";
+      $("message-body").style.height = "44px";
       selectedFiles = [];
       replyTo = null;
       renderReplyPreview();
@@ -564,6 +653,163 @@ function renderReplyPreview() {
   box.append(quote, cancel);
 }
 
+/** Create the text, attachment controls and delivery state for one message. */
+function createMessageBubble(message, rowSignature) {
+  const bubble = document.createElement("article");
+  bubble.className = `bubble ${message.direction}`;
+  bubble.dataset.messageId = message.id;
+  bubble.dataset.signature = rowSignature;
+  bubble.classList.toggle(
+    "search-match",
+    message.id === searchContext?.focusId,
+  );
+  const content = document.createElement("p");
+  // Message content is text, never executable HTML.
+  content.textContent = message.content;
+  const meta = document.createElement("small");
+  const status = deliveryStatus(message.status);
+  const time = document.createElement("span");
+  time.textContent = shortTime(message.timestamp);
+  meta.append(time);
+  if (message.direction === "out") {
+    const mark = document.createElement("span");
+    mark.className = "delivery-mark delivery-" + status.tone;
+    mark.textContent = status.mark;
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", status.label);
+    mark.title = status.label;
+    meta.append(mark);
+  }
+  const relay =
+    message.relay_target && message.status !== "delivered"
+      ? ` · ${message.relay_copies}/${message.relay_target} relay copies`
+      : "";
+  meta.title =
+    status.label +
+    relay +
+    (message.queue_error ? " · " + message.queue_error : "");
+  if (message.queued) {
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "message-cancel";
+    cancel.textContent = "×";
+    cancel.setAttribute("aria-label", "Stop retries");
+    cancel.title =
+      "Stops pending work; already delivered copies cannot be recalled";
+    /** Cancel this queued outgoing message and refresh its displayed state. */
+    cancel.onclick = async () => {
+      try {
+        await api("messaging/cancel", {
+          owner: model.active.id,
+          id: message.id,
+        });
+        await refreshHistory();
+        renderMessages();
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+    meta.append(cancel);
+  }
+  if (message.reply) {
+    const quote = document.createElement("blockquote");
+    quote.className = "message-quote";
+    quote.textContent = message.reply.quote || "Attachment";
+    bubble.append(quote);
+  }
+  meta.append(
+    messageActions(message, {
+      Reply: () => {
+        replyTo = message;
+        renderReplyPreview();
+        $("message-body")?.focus();
+      },
+      Info: () => chatInfo(message.peer, message),
+      Copy: () => copyMessage(message),
+      Forward: () => forwardMessage(message, refreshHistory, openConversation),
+      Delete: () =>
+        deleteHistory(message.peer, message, async () => {
+          searchVersion++;
+          searchState = { key: "", matches: [] };
+          if (searchContext)
+            searchContext.messages = searchContext.messages.filter(
+              (item) => item.id !== message.id,
+            );
+          if (replyTo?.id === message.id) {
+            replyTo = null;
+            renderReplyPreview();
+          }
+          await refreshHistory();
+          renderConversations();
+          renderMessages();
+        }),
+      React: () =>
+        reactToMessage(message, async () => {
+          await refreshHistory();
+          renderMessages();
+        }),
+    }),
+  );
+  bubble.append(content);
+  for (const item of message.attachments || [])
+    bubble.append(attachmentView(model.active.id, message.id, item));
+  bubble.append(meta);
+  if (message.reactions?.length) bubble.append(reactionChips(message));
+  if (message.direction === "out" && message.send_progress) {
+    const work = document.createElement("div");
+    work.className = "message-work";
+    const label = document.createElement("span");
+    const bar = document.createElement("progress");
+    bar.max = 100;
+    if (message.send_progress.phase === "stamping") {
+      label.textContent = "Generating stamp…";
+    } else {
+      const percent = message.send_progress.percent;
+      label.textContent =
+        percent > 0 ? `Sending… ${percent}%` : "Connecting and sending…";
+      if (percent > 0) bar.value = percent;
+    }
+    bar.setAttribute("aria-label", label.textContent);
+    work.append(label, bar);
+    bubble.append(work);
+  }
+  return bubble;
+}
+
+/** Fetch a missing unread row without replacing the open composer or its files. */
+async function loadUnreadMessage(id) {
+  const owner = model.active.id,
+    peer = model.conversation;
+  const result = await api("messaging/history", { owner, around: id });
+  if (model.active?.id !== owner || model.conversation !== peer) return;
+  searchContext = {
+    owner,
+    peer,
+    messages: result.messages,
+    focusPending: false,
+  };
+  const combined = new Map(
+    [...model.messages, ...result.messages].map((message) => [
+      message.id,
+      message,
+    ]),
+  );
+  model.messages = [...combined.values()].sort(
+    (a, b) => a.timestamp - b.timestamp,
+  );
+  renderMessages();
+}
+
+function refreshChatAppearance() {
+  const box = $("chat-messages");
+  if (!box || !model.conversation) return;
+  const preference = model.chatPreferences?.[model.conversation];
+  applyChatColor(box, preference?.color);
+  const label = $("chat-peer-status");
+  if (label)
+    label.textContent = `${model.conversation} · Encrypted LXMF${isMuted(preference) ? " · Notifications muted" : ""}`;
+}
+
 /** Render the active peer's history with safe text and bounded attachment controls. */
 export function renderMessages() {
   const box = $("chat-messages");
@@ -573,114 +819,61 @@ export function renderMessages() {
   const relevant = model.messages.filter(
     (message) => message.peer === model.conversation,
   );
+  refreshChatAppearance();
   const signature = JSON.stringify(relevant);
-  if (box.dataset.signature === signature) return;
+  if (box.dataset.signature === signature) {
+    updateChatScroll(box, renderConversations);
+    return;
+  }
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
   box.dataset.signature = signature;
-  clearAttachmentPreviews();
-  box.replaceChildren();
+  const previous = new Map(
+    [...box.children].map((row) => [row.dataset.messageId, row]),
+  );
+  let index = 0;
   for (const message of relevant) {
-    const bubble = document.createElement("article");
-    bubble.className = `bubble ${message.direction}`;
-    bubble.dataset.messageId = message.id;
-    bubble.classList.toggle(
-      "search-match",
-      message.id === searchContext?.focusId,
-    );
-    const content = document.createElement("p");
-    // Message content is text, never executable HTML.
-    content.textContent = message.content;
-    const meta = document.createElement("small");
-    const status = deliveryStatus(message.status);
-    const time = document.createElement("span");
-    time.textContent = shortTime(message.timestamp);
-    meta.append(time);
-    if (message.direction === "out") {
-      const mark = document.createElement("span");
-      mark.className = "delivery-mark delivery-" + status.tone;
-      mark.textContent = status.mark;
-      mark.setAttribute("role", "img");
-      mark.setAttribute("aria-label", status.label);
-      mark.title = status.label;
-      meta.append(mark);
+    const rowSignature = JSON.stringify(message);
+    const old = previous.get(message.id);
+    if (old?.dataset.signature === rowSignature) {
+      if (box.children[index] !== old)
+        box.insertBefore(old, box.children[index] || null);
+      index++;
+      previous.delete(message.id);
+      continue;
     }
-    const relay =
-      message.relay_target && message.status !== "delivered"
-        ? ` · ${message.relay_copies}/${message.relay_target} relay copies`
-        : "";
-    meta.title =
-      status.label +
-      relay +
-      (message.queue_error ? " · " + message.queue_error : "");
-    if (message.queued) {
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "message-cancel";
-      cancel.textContent = "×";
-      cancel.setAttribute("aria-label", "Stop retries");
-      cancel.title =
-        "Stops pending work; already delivered copies cannot be recalled";
-      /** Cancel this queued outgoing message and refresh its displayed state. */
-      cancel.onclick = async () => {
-        try {
-          await api("messaging/cancel", {
-            owner: model.active.id,
-            id: message.id,
-          });
-          await refreshHistory();
-          renderMessages();
-        } catch (error) {
-          showToast(error.message);
+    let bubble = createMessageBubble(message, rowSignature);
+    if (old) {
+      // Delivery status and reactions can change without replacing loaded media.
+      const sameAttachments =
+        JSON.stringify(message.attachments || []) === old.dataset.attachments;
+      const previews = [...old.querySelectorAll(":scope > .attachment")];
+      if (sameAttachments && previews.length) {
+        old.className = bubble.className;
+        old.dataset.signature = rowSignature;
+        for (const child of [...old.children]) {
+          if (!child.classList.contains("attachment")) child.remove();
         }
-      };
-      meta.append(cancel);
-    }
-    if (message.reply) {
-      const quote = document.createElement("blockquote");
-      quote.className = "message-quote";
-      quote.textContent = message.reply.quote || "Attachment";
-      bubble.append(quote);
-    }
-    meta.append(
-      messageActions(message, {
-        Reply: () => {
-          replyTo = message;
-          renderReplyPreview();
-          $("message-body")?.focus();
-        },
-        Forward: () =>
-          forwardMessage(message, refreshHistory, openConversation),
-        React: () =>
-          reactToMessage(message, async () => {
-            await refreshHistory();
-            renderMessages();
-          }),
-      }),
-    );
-    bubble.append(content);
-    for (const item of message.attachments || [])
-      bubble.append(attachmentView(model.active.id, message.id, item));
-    bubble.append(meta);
-    if (message.reactions?.length) bubble.append(reactionChips(message));
-    if (message.direction === "out" && message.send_progress) {
-      const work = document.createElement("div");
-      work.className = "message-work";
-      const label = document.createElement("span");
-      const bar = document.createElement("progress");
-      bar.max = 100;
-      if (message.send_progress.phase === "stamping") {
-        label.textContent = "Generating stamp…";
+        for (const child of [...bubble.children]) {
+          if (child.classList.contains("attachment")) continue;
+          if (child.tagName === "P" || child.tagName === "BLOCKQUOTE")
+            old.insertBefore(child, previews[0]);
+          else old.append(child);
+        }
+        bubble = old;
       } else {
-        const percent = message.send_progress.percent;
-        label.textContent =
-          percent > 0 ? `Sending… ${percent}%` : "Connecting and sending…";
-        if (percent > 0) bar.value = percent;
+        clearAttachmentPreviews(old);
+        old.replaceWith(bubble);
       }
-      bar.setAttribute("aria-label", label.textContent);
-      work.append(label, bar);
-      bubble.append(work);
+      previous.delete(message.id);
     }
-    box.append(bubble);
+    if (box.children[index] !== bubble)
+      box.insertBefore(bubble, box.children[index] || null);
+    index++;
+    bubble.dataset.attachments = JSON.stringify(message.attachments || []);
+  }
+  for (const row of previous.values()) {
+    clearAttachmentPreviews(row);
+    row.remove();
   }
   const hit =
     searchContext?.focusPending &&
@@ -692,6 +885,7 @@ export function renderMessages() {
     searchContext.focusPending = false;
   } else if (atBottom || !box.dataset.loaded) box.scrollTop = box.scrollHeight;
   box.dataset.loaded = "true";
+  updateChatScroll(box, renderConversations);
 }
 
 /** Open the destination form for starting a new conversation. */
@@ -726,6 +920,8 @@ export function showCompose() {
 
 /** Discard private attachment drafts when leaving an identity. */
 export function clearMessageDraft() {
+  textDrafts.clear();
+  replyTo = null;
   clearTimeout(searchTimer);
   searchVersion++;
   contextVersion++;

@@ -1,9 +1,9 @@
-# Android preview
+# Android
 
 Install `ciXnet-debug.apk` from the release files on Android 8 or later. This debug build
 contains arm64-v8a and x86_64 code. Allow installation from the app used to open
-the APK. It is a development preview signed with a development key, not a store
-release. Back up identities before replacing an existing installation.
+the APK. Updates use the existing signing key. Keep the app installed when updating
+to retain its data; make a profile backup before uninstalling.
 
 The native foreground receiver runs in a separate process from Android System
 WebView. It receives through standard Reticulum/LXMF. Its persistent notification

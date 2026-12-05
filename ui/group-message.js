@@ -1,6 +1,18 @@
 /** RRC message types distinguish notices and actions from conversation. */
 import { escapeHTML } from "./core.js";
 
+/** Leave unchanged history in place so selection and scrolling survive polls. */
+export function renderGroupHistory(log, room, history) {
+  if (log.dataset.room === room && log.dataset.history === history) return;
+  const changedRoom = log.dataset.room !== room;
+  const top = log.scrollTop;
+  const atBottom = log.scrollHeight - top - log.clientHeight < 40;
+  log.innerHTML = history;
+  log.dataset.room = room;
+  log.dataset.history = history;
+  log.scrollTop = changedRoom || atBottom ? log.scrollHeight : top;
+}
+
 export function groupMessage(message) {
   const time = escapeHTML(
     new Date(message.received * 1000).toLocaleTimeString([], {

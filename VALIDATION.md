@@ -253,3 +253,23 @@ Passed: frontend checks (30), polling checks (2), update checks (10), interface 
 ## 5 December voice-message cleanup
 
 Passed: seven audio checks covering Ogg framing, recorder cancellation, failed and empty recordings, duplicate loading, playback cleanup and retry; two private API checks including the local-media security policy. Rebuilt the interface bundle. Live calls are deferred; no LXST code or dependency was added.
+
+
+## 5 December interface stability
+
+Retained loaded message media across delivery/reaction updates, skipped unchanged group history, preserved list scrolling and kept separate text drafts for conversations and rooms. Identity locking clears the in-memory draft store.
+
+Passed: 60 focused interface checks, including delivery/dialog races, draft ownership, retained audio controls, preview cleanup, group history, conversation lists and hidden polling. Rebuilt the interface bundle; native packages remain at 0.2.4.
+
+
+## 5 December wording and group notices
+
+Removed stale feature claims and repeated preview/disclaimer copy from About, the connection dialog and setup guides. Split group refresh, list rendering and room rendering into separate functions.
+
+Group history retains original packet kinds. Recognised RMAP news, welcome-bot and automatic-away posts are presented as notices and excluded from unread counts and room activity, including existing saved events. Ordinary messages and actions still count.
+
+Passed: 19 group-service tests and 44 interface tests. The regression check covers old packet kinds, ordinary chat/actions and restart persistence. Python lint passes; the interface bundle was rebuilt.
+
+### Chat controls (5 December 2026)
+
+Focused checks cover mute expiry without lost delivery, identity boundaries, persistent preferences and read positions, duplicate arrivals, old-history migration, deletion followed by new arrivals, current-route info, mute choices, color contrast, and jump-down behavior. Existing message rendering, forwarding and notification tests remain passing.
