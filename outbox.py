@@ -13,6 +13,7 @@ import RNS
 import RNS.vendor.umsgpack as msgpack
 
 import attachments
+import reply_fields as quoted_reply
 from appearance import encode
 from delivery_progress import track_stamp_work
 
@@ -135,12 +136,22 @@ class Outbox:
             )
         return message
 
-    def enqueue(self, owner, peer, content, files, receipt_for=None):
+    def enqueue(
+        self,
+        owner,
+        peer,
+        content,
+        files,
+        receipt_for=None,
+        extra_fields=None,
+        system=False,
+    ):
         """Persist outgoing content before attempting direct or relay delivery."""
         app = self.messaging
         fields = {
             LXMF.FIELD_ICON_APPEARANCE: encode(app.profiles[owner]),
             **attachments.to_fields(files),
+            **(extra_fields or {}),
         }
         if receipt_for is None:
             fields[LXMF.FIELD_CUSTOM_META] = {RECEIPT_REQUEST: True}
@@ -177,12 +188,22 @@ class Outbox:
                     ident,
                     owner,
                     peer,
-                    "system" if receipt_for else "out",
+                    "system" if receipt_for or system else "out",
                     content,
                     "queued",
                     files,
                     commit=False,
                 )
+                quoted_reply.save(app.db, owner, ident, fields)
+                if system:
+                    app.conversations.record_reaction(
+                        owner,
+                        peer,
+                        "self",
+                        fields,
+                        message.timestamp if message else time.time(),
+                        ident,
+                    )
                 app.db.execute(
                     "INSERT INTO outbox (id,owner,packed,fields,attempts,due,last_error) VALUES (?,?,?,?,0,0,'')",
                     (ident, owner, packed, saved_fields),

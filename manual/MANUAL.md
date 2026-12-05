@@ -334,7 +334,16 @@ NomadPL pages run separately from the client interface. Images, scripts and othe
 
 **View source** uses the captured response for the current page. It does not fetch the page again. Saved source is temporary. If it is no longer available, the client tells you without fetching it again.
 
-The external-browser action opens NomadNet Micron and NomadPL HTML pages in an ordinary browser through ciXnet’s local bridge. Addresses can use destination-based or name-based `.localhost` hostnames. NomadNet pages use the same renderer and styles as the client, including forms, images and embedded pages. Keep ciXnet running: those addresses depend on its local gateway and are not public websites.
+The external-browser action opens NomadNet and NomadPL pages in your regular browser. NomadNet uses the same renderer and styles as the client, including forms, images and embedded pages.
+
+Bookmark the resulting address in your browser:
+
+- Anonymous: `http://home.cix.localhost:8781/`
+- Identified: `http://home.cix.IDENTITY.localhost:8781/`, where `IDENTITY` is your identity hash.
+
+The bridge saves these site mappings and restores its port when ciXnet starts. Open a bookmark directly after a restart; there is no need to visit the page inside ciXnet first. Browser cookies and site storage remain associated with the same origin. If the same friendly name serves both protocols, the second origin includes `.nomadnet` or `.nomadpl` before the identity or `.localhost` suffix.
+
+Keep the ciXnet receiver running. You can minimize its window and use the external browser. A protected identity shows an unlock page until you unlock it in ciXnet and refresh. When updating from older bridge versions, open the site once with the new version and replace its old bookmark.
 
 ## Names, DNS and bookmarks
 
@@ -416,7 +425,7 @@ Force-stop stops reception until you reopen the app. The receiver does not start
 | Messages seem missing | Select the same identity and installation/data directory. Importing a key does not restore history. |
 | A `.cix` name fails | Check the assigned DNS authority and suffix, its reachability and whether it serves that record. |
 | Bookmark seems missing | Check the selected identity. DNS assignments are shared; bookmarks are identity-specific. |
-| External browser page stops working | Keep ciXnet running and reopen the page through its bridge. A `.localhost` URL is local to that device. |
+| External browser page stops working | Keep the ciXnet receiver running, then reload the bookmark. If it asks for an unlock, unlock that identity in ciXnet. |
 | Pairing fails | Create a fresh invitation, check its expiry, the selected LAN address, firewall and device isolation; approve on the phone. |
 | Source is unavailable | Its captured response may have expired or navigation may be unsynchronised. Source view intentionally avoids refetching. |
 
@@ -559,3 +568,13 @@ To stop using a hub, select it through **List channels**, open **Hub settings** 
 - **Privacy:** identity locking and device authentication.
 
 Choose a section in the left sidebar. The settings window stays the same size; only the right pane scrolls, and each section remembers its place. Switching sections keeps your edits. Save settings applies changes from every tab; closing asks before discarding unsaved changes. Appearance changes apply immediately.
+
+### Reply to a message
+
+Open ⋯ beside a message and select **Reply**, then write your response. The quote appears above the composer; use × to cancel it. Received replies show their quote above the message. Quotes are included in conversation exports and profile backups.
+
+### Forward, pin and react
+
+- **Forward:** open ⋯ beside a message and choose **Forward**. Select a saved contact or enter an LXMF messaging address, then confirm. Text and attachments are sent as a new message.
+- **Pin:** use ☆ in the conversation header. Pinned conversations stay above the recent list; use ★ to unpin. Pins are saved per identity and included in backups.
+- **React:** open ⋯ and choose **React**, then select an emoji. Choose another emoji to replace your reaction, or **Remove reaction** to clear it. Reactions appear beneath the original message.

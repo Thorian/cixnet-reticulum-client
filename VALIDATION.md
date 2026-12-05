@@ -1,5 +1,11 @@
 # Validation — 1 December 2026
 
+## Persistent browser origins — 4 December 2026
+
+- Live identified NomadPL DNS page reloaded at the exact same hostname and port after restarting the receiver, retaining its Reticulum identity.
+- A previously saved native Search URL opened directly after receiver restart and rendered its page without opening Browse first.
+- Twenty-four focused checks passed for saved origins, locks, origin/host validation, fixed-port conflicts, native session isolation, large downloads and bounded link caching. Forty saved origins share one listener; unused links are released while their mappings remain saved.
+
 ## 0.2.2 — 4 December 2026
 
 - Stamp work is tracked during recipient and propagation stamp generation, including failure cleanup. History reports it separately from the delivery state and clears it after delivery. Twelve backend checks and 43 frontend checks passed.

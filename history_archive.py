@@ -86,6 +86,7 @@ def export_history(messaging, owner):
         messages=messages,
         names=names,
         blocked=blocked,
+        pinned=messaging.conversations.pins(owner),
     )
     data = json.dumps(archive, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(data) > MAX_BYTES:
@@ -195,8 +196,19 @@ def import_history(messaging, owner, text):
         ):
             raise ValueError("Invalid contact name")
     blocked = [address(peer) for peer in blocked]
+    pinned = archive.get("pinned", [])
+    if not isinstance(pinned, list) or len(pinned) > 100:
+        raise ValueError("Invalid pinned contact list")
+    pinned = [address(peer) for peer in pinned]
+    pinned = sorted(set(pinned) | set(messaging.conversations.pins(owner)))
+    if len(pinned) > 100:
+        raise ValueError("You can pin up to 100 conversations")
     added = 0
     with messaging.lock, messaging.db:
+        messaging.db.executemany(
+            "INSERT OR IGNORE INTO pinned_contacts VALUES (?,?)",
+            [(owner, peer) for peer in pinned],
+        )
         for ident, peer, direction, content, timestamp, files, metadata in prepared:
             inserted = messaging.db.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?)",

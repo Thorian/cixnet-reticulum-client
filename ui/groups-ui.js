@@ -82,7 +82,10 @@ export async function renderGroups() {
     hub: selectedHub,
     room: selectedRoom,
     directory: directoryVisible,
-    read: !!selectedRoom && document.visibilityState === "visible",
+    read:
+      !!selectedRoom &&
+      document.visibilityState === "visible" &&
+      !!$("group-messages")?.getClientRects().length,
   });
   if (
     model.active?.id !== owner ||
@@ -133,6 +136,7 @@ export async function renderGroups() {
   directoryButton.setAttribute("aria-expanded", String(directoryVisible));
   directoryButton.onclick = () => {
     directoryVisible = !directoryVisible;
+    if (directoryVisible) showGroupContent();
     if ($("group-manage") && !selectedHub)
       $("group-manage").open = directoryVisible;
     signature = "";
@@ -152,6 +156,7 @@ export async function renderGroups() {
     entry.classList.toggle("has-unread", unread > 0);
     entry.innerHTML = `<span class="group-room-label"><strong>#${escapeHTML(room.replace(/^#\s*/, ""))}</strong><small>${escapeHTML(hub.name)}</small></span>${unread ? `<span class="group-unread" aria-label="${unread} unread messages">${unread > 99 ? "99+" : unread}</span>` : ""}`;
     entry.onclick = () => {
+      showGroupContent();
       selectedHub = hub.address;
       selectedRoom = room;
       directoryVisible = false;
@@ -203,6 +208,7 @@ export async function renderGroups() {
       button.classList.toggle("entry-selected", hub.address === selectedHub);
       button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
       button.onclick = () => {
+        showGroupContent();
         selectedHub = hub.address;
         selectedRoom = null;
         signature = "";
@@ -309,7 +315,10 @@ function ensureGroupPanel(pane) {
 
   pane.innerHTML = `
     <div class="groups-panel">
-      <h2 id="group-title">Groups</h2>
+      <div class="group-heading">
+        <button type="button" id="group-show-rooms" aria-label="Show rooms" title="Show rooms">☰</button>
+        <h2 id="group-title">Groups</h2>
+      </div>
       <details id="group-manage">
         <summary>Hub settings</summary>
         <form id="group-connect" class="group-controls">
@@ -340,6 +349,10 @@ function ensureGroupPanel(pane) {
         <button>Send</button>
       </form>
     </div>`;
+  $("group-show-rooms").onclick = () => {
+    const body = document.querySelector(".app-body");
+    body.classList.remove("mobile-content", "sidebar-collapsed");
+  };
   $("group-connect").onsubmit = (e) => {
     e.preventDefault();
     selectedHub = $("group-hub").value.trim();
@@ -421,4 +434,9 @@ function confirmRoomFetch(count) {
     document.body.append(dialog);
     dialog.showModal();
   });
+}
+
+/** Return to a room or hub after choosing it from the narrow-screen list. */
+function showGroupContent() {
+  document.querySelector(".app-body").classList.add("mobile-content");
 }

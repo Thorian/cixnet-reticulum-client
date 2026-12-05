@@ -16,6 +16,14 @@ Offline maps are excluded from 1.0. The existing nearby-station list remains ava
 
 The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
 
+## Current work order
+
+1. Conversation tools: quoted replies, forwarding, pinned conversations and reactions.
+2. Audio: Codec2 playback, LXST calls, push-to-talk and voicemail.
+3. Identity protection: Android biometric unlock and password-encrypted backups.
+
+Quoted replies, forwarding, pinned conversations and standard LXMF reactions are implemented in the working source. Focused checks cover persistence, archives, delivery retries and identity boundaries. Next: independent-client exchanges and the audio milestone.
+
 ## 1. Identity and history portability — in progress
 
 Implemented:
@@ -40,7 +48,7 @@ Acceptance: migrate a test identity and supported history into ciXnet, retain it
 - Test text, titles, Unicode, appearance, files, images, stamps, delivery proofs and duplicate delivery in both directions.
 - Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Codec2 playback remains open.
 - Show unsupported content clearly and preserve it for export. Do not silently discard unknown fields.
-- Add quoted replies and reactions only after checking field conventions used by other clients.
+- Quoted replies use standard LXMF reply fields. Add reactions using the standard reaction fields and check both against independent clients.
 
 Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension is required to receive an ordinary message.
 

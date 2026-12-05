@@ -193,6 +193,7 @@ class NomadBrowser:
         identify=False,
         source=False,
         max_bytes=None,
+        session=None,
     ):
         """Create a bounded asynchronous page job without blocking the HTTP thread."""
         self.profiles.get(owner)
@@ -220,12 +221,17 @@ class NomadBrowser:
             ):
                 raise ValueError("Invalid NomadNet form data")
         with self.lock:
-            # One request per local identity, with a bound on retained page data.
+            # Keep UI navigation and separate external tabs from cancelling each other.
             for job in self.jobs.values():
-                if job["owner"] == owner and job["phase"] not in (
-                    "done",
-                    "error",
-                    "cancelled",
+                if (
+                    job["owner"] == owner
+                    and job.get("session") == session
+                    and job["phase"]
+                    not in (
+                        "done",
+                        "error",
+                        "cancelled",
+                    )
                 ):
                     self._cancel(job)
             if (
@@ -254,6 +260,7 @@ class NomadBrowser:
                 "owner": owner,
                 "url": url,
                 "requested_url": url,
+                "session": session,
                 "view_source": source,
                 "max_bytes": max_bytes,
                 "phase": "finding_path",

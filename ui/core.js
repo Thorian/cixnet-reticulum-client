@@ -14,6 +14,7 @@ export const model = {
   draftPeer: null,
   ownAddress: null,
   messages: [],
+  pinnedContacts: [],
   appearances: {},
   peerNames: {},
   network: { phase: "not_started", interfaces: [], announces: [], peers: 0 },
@@ -94,6 +95,9 @@ const pendingActions = new Map();
 const actionLabels = {
   settings: "Saving settings",
   "messaging/send": "Submitting message",
+  "messaging/forward": "Forwarding message",
+  "messaging/react": "Sending reaction",
+  "messaging/pin": "Saving conversation pin",
   "messaging/sync": "Checking mailboxes",
   "messaging/activate": "Opening identity",
   "messaging/block": "Updating contact",

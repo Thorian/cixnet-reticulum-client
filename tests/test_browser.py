@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_core  # noqa: F401 - dependency source configuration
@@ -17,6 +17,25 @@ NODE = "a" * 32
 
 
 class BrowserTests(unittest.TestCase):
+    def test_separate_external_sites_do_not_cancel_each_other_or_ui_navigation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profiles = ProfileStore(directory)
+            owner = profiles.create("Parallel browser")["id"]
+            browser = NomadBrowser(profiles, Mock())
+            with patch("nomad_browser.threading.Thread"):
+                first = browser.open(
+                    owner, NODE + ":/page/index.mu", session="external:first"
+                )["id"]
+                second = browser.open(
+                    owner, NODE + ":/page/index.mu", session="external:second"
+                )["id"]
+                previous_ui = browser.open(owner, NODE + ":/page/index.mu")["id"]
+                browser.open(owner, NODE + ":/page/next.mu")
+            self.assertEqual(browser.jobs[first]["phase"], "finding_path")
+            self.assertEqual(browser.jobs[second]["phase"], "finding_path")
+            self.assertEqual(browser.jobs[previous_ui]["phase"], "cancelled")
+            browser.db.close()
+
     def test_cancellation_releases_page_and_download_buffers(self):
         job = dict(
             stop=threading.Event(),

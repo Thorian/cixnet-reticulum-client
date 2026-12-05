@@ -6,8 +6,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from nomadpl.gateway import Gateway
-from nomadpl.http import Limits, Response
+from nomadpl.http import Response
 
 ASSETS = {
     "micron.js",
@@ -94,7 +93,11 @@ class MicronClient:
                 "redirect": self.web.external(self.owner, url, self.identify)["url"]
             }
         job = browser.open(
-            self.owner, url, data=data.get("data"), identify=self.identify
+            self.owner,
+            url,
+            data=data.get("data"),
+            identify=self.identify,
+            session=f"external:{id(self)}",
         )
         self.job = job["id"]
         try:
@@ -116,35 +119,3 @@ class MicronClient:
         finally:
             browser.cancel(self.owner, job["id"])
             self.job = None
-
-
-def open_micron(web, owner, canonical, name, identify):
-    """Reuse an isolated native origin until the identity is locked."""
-    destination, path = canonical.split(":", 1)
-    key = (owner, "micron:" + destination, identify)
-    with web.lock:
-        if key not in web.gateways:
-            if len(web.gateways) >= 16:
-                raise ValueError(
-                    "Maximum 16 open sites; close the identity to release them"
-                )
-            import secrets
-
-            host = (
-                name + "." + secrets.token_hex(16) + ".localhost"
-                if identify
-                else name + ".localhost"
-            )
-            client = MicronClient(web, owner, destination, identify)
-            gateway = Gateway(
-                ("127.0.0.1", 0),
-                client,
-                canonical_host=host,
-                limits=Limits(
-                    request_body=128 * 1024, response_body=16 * 1024 * 1024, timeout=140
-                ),
-            )
-            threading.Thread(target=gateway.serve_forever, daemon=True).start()
-            web.gateways[key] = gateway, host
-        gateway, host = web.gateways[key]
-        return {"url": f"http://{host}:{gateway.server_address[1]}{path}"}
