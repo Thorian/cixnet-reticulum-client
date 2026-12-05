@@ -894,6 +894,23 @@ test("sparse box borders remain part of one character grid", async () => {
   assert.equal(blocks[0].lines.length, 4);
 });
 
+test("linked two-line captions stay in their character-art frame", async () => {
+  const { micronArtBlocks } = await import("../ui/micron.js");
+  const rows = [
+    "╔════════════╗",
+    "║ ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ ║",
+    "║ `[First line`:/page/item.mu] ║",
+    "║ `[Next line`:/page/item.mu]  ║",
+    "╚════════════╝",
+  ];
+  const blocks = micronArtBlocks(parseMicron(rows.join("\n") + "\n`[Outside`:/page/home.mu]").blocks);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].type, "art");
+  assert.equal(blocks[0].lines.length, 5);
+  assert.equal(blocks[0].lines[2].find(token => token.type === "link").target, ":/page/item.mu");
+  assert.equal(blocks[1].type, "line");
+});
+
 test("Micron dividers retain their repeat character", () => {
   const blocks = parseMicron("-★\n-\n-═").blocks;
   assert.deepEqual(
