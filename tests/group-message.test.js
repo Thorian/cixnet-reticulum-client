@@ -79,3 +79,16 @@ test("Group refreshes preserve unchanged history and scrolling above the latest 
   renderGroupHistory(log, "other/room", "different history");
   assert.equal(log.scrollTop, 1000);
 });
+
+test("outgoing actions and notices show pending confirmation", () => {
+  for (const kind of [21, 22]) {
+    assert.match(
+      groupMessage({ ...base, kind, confirmed: 0 }),
+      /Awaiting hub confirmation/,
+    );
+    assert.doesNotMatch(
+      groupMessage({ ...base, kind, confirmed: 1 }),
+      /Awaiting hub confirmation/,
+    );
+  }
+});

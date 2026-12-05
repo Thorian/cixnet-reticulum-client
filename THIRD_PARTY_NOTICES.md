@@ -62,3 +62,18 @@ The Android build retains Reticulum's RNode driver and its original license.
 copy so it can use Chaquopy without Kivy/PyJNIus USB dependencies. Radio framing,
 configuration and packet processing remain upstream code. The source checkout
 is unchanged; the build stops if the expected upstream hook locations change.
+
+## Codec2 decoder
+
+Codec2 is copyright David Rowe and contributors and distributed under LGPL 2.1.
+The bundled `ui/vendor/codec2/c2dec.js` and `c2dec.wasm` come from Ramesh Varun’s
+[Codec2 Emscripten port](https://github.com/rameshvarun/codec2-emscripten), commit
+`68e323e8659a24efe600422861c3b50b3944e1eb`, using Codec2 commit
+`67f31bce663caef85abb5dd2df62fb996b246c05`.
+
+The library licence, copyright notices, corresponding library/build sources,
+patch and rebuild instructions are included locally. See
+[decoder build instructions](ui/vendor/codec2/README.md) and
+[LGPL 2.1](ui/licenses/codec2-LGPL-2.1.txt). The separate decoder files can be
+replaced with a modified build. The Emscripten runtime is distributed under its
+[MIT licence](ui/licenses/Emscripten-LICENSE.txt).

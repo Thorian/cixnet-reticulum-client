@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.*;
@@ -28,12 +29,14 @@ public final class ReceiverService extends Service {
   private WifiManager.MulticastLock multicastLock;
   private FallbackInternet fallbackInternet;
   private BluetoothRadio bluetoothRadio;
+  private RadioLocation radioLocation;
 
   @Override
   public void onCreate() {
     super.onCreate();
     fallbackInternet = new FallbackInternet(this);
     bluetoothRadio = new BluetoothRadio(this);
+    radioLocation = new RadioLocation(this);
     new File(getFilesDir(), "receiver-ready.json").delete();
     new File(getFilesDir(), "receiver-error.txt").delete();
     NotificationManager manager = getSystemService(NotificationManager.class);
@@ -49,7 +52,7 @@ public final class ReceiverService extends Service {
     messagesChannel.enableVibration(true);
     messagesChannel.setShowBadge(true);
     manager.createNotificationChannel(messagesChannel);
-    startForeground(1, receiverNotification("Starting receiver…"));
+    locationForeground(false);
   }
 
   @Override
@@ -58,6 +61,7 @@ public final class ReceiverService extends Service {
       stopSelf();
       return START_NOT_STICKY;
     }
+    radioLocation.resume();
     if (running.compareAndSet(false, true)) {
       wakeLock =
           getSystemService(PowerManager.class)
@@ -220,6 +224,21 @@ public final class ReceiverService extends Service {
     }
   }
 
+  public RadioLocation radioLocation() {
+    return radioLocation;
+  }
+
+  /** Start reception without requiring location permission; add it only for roaming. */
+  public void locationForeground(boolean location) {
+    Notification status = receiverNotification("Receiver running · waiting for messages");
+    if (Build.VERSION.SDK_INT >= 29) {
+      int types =
+          Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING : 0;
+      if (location) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+      startForeground(1, status, types);
+    } else startForeground(1, status);
+  }
+
   public BluetoothRadio bluetoothRadio() {
     return bluetoothRadio;
   }
@@ -234,6 +253,7 @@ public final class ReceiverService extends Service {
 
   @Override
   public void onDestroy() {
+    if (radioLocation != null) radioLocation.stop();
     if (fallbackInternet != null) fallbackInternet.release();
     if (bluetoothRadio != null) bluetoothRadio.close();
     new File(getFilesDir(), "receiver-ready.json").delete();

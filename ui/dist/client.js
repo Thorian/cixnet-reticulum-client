@@ -12161,14 +12161,15 @@
       })
     );
     const body = escapeHTML(message.body);
+    const pending2 = message.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : "";
     if (message.kind === 21) {
-      return `<aside class="group-notice" role="note"><span class="group-notice-label">Notice</span><time>${time}</time><p>${body}</p></aside>`;
+      return `<aside class="group-notice" role="note"><span class="group-notice-label">Notice</span><time>${time}</time><p>${body}</p>${pending2}</aside>`;
     }
     const name = escapeHTML(message.nick || message.sender.slice(0, 8));
     if (message.kind === 22) {
-      return `<article class="group-action"><time>${time}</time><p><em>${name} ${body}</em></p></article>`;
+      return `<article class="group-action"><time>${time}</time><p><em>${name} ${body}</em></p>${pending2}</article>`;
     }
-    return `<article class="group-message"><strong>${name}</strong><time>${time}</time><p>${body}</p>${message.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`;
+    return `<article class="group-message"><strong>${name}</strong><time>${time}</time><p>${body}</p>${pending2}</article>`;
   }
   function latestNotices(messages) {
     const seen = /* @__PURE__ */ new Set();
@@ -12438,6 +12439,28 @@
       (room) => !query || `${hub?.name} ${hub?.address}`.toLowerCase().includes(query) || roomMatches(room, query)
     );
     $("group-title").textContent = selectedRoom ? `#${selectedRoom.replace(/^#\s*/, "")}` : hub?.name || "Groups";
+    const members = hub?.members?.[selectedRoom];
+    $("group-members").hidden = !Array.isArray(members);
+    $("group-member-count").textContent = `Reported members (${members?.length || 0})`;
+    const names = new Map(
+      (result.messages || []).map((message) => [message.sender, message.nick])
+    );
+    $("group-member-list").innerHTML = (members || []).map(
+      (address) => `<li title="${escapeHTML(address)}">${escapeHTML(names.get(address) || address)}</li>`
+    ).join("");
+    const labels = {
+      max_nick_bytes: "Nickname bytes",
+      max_rooms_per_session: "Rooms",
+      max_room_name_bytes: "Room name bytes",
+      max_msg_body_bytes: "Message bytes",
+      rate_limit_msgs_per_minute: "Messages/minute"
+    };
+    $("group-hub-details").textContent = [
+      ...Object.entries(hub?.limits || {}).map(
+        ([key, value]) => `${labels[key] || key}: ${value}`
+      ),
+      ...hub?.capabilities?.length ? [`Capabilities: ${hub.capabilities.join(", ")}`] : []
+    ].join(" \xB7 ");
     $("group-messages").hidden = !selectedRoom;
     $("group-send").hidden = !selectedRoom;
     if (!matchingRooms.length) {
@@ -12508,6 +12531,7 @@
           </button>
         </form>
         <button type="button" id="group-part">Leave room</button>
+        <p id="group-hub-details" class="muted"></p>
       </details>
       <p id="group-status" role="status"></p>
       <form id="group-join" class="group-controls">
@@ -12519,9 +12543,10 @@
         <button type="button" id="group-refresh">Refresh rooms</button>
         <div id="group-rooms"></div>
       </section>
+      <details id="group-members" hidden><summary id="group-member-count">Reported members</summary><ul id="group-member-list"></ul></details>
       <div id="group-messages" role="log" aria-label="Room messages"></div>
       <form id="group-send" class="group-controls">
-        <input id="group-text" aria-label="Group message" placeholder="Message" required>
+        <input id="group-text" aria-label="Group message" placeholder="Message" title="Use /me for an action or /notice for a notice" required>
         <button>Send</button>
       </form>
     </div>`;
@@ -14332,6 +14357,76 @@
     await start2();
   }
 
+  // ui/codec2-format.js
+  var codec2Modes = Object.freeze({
+    1: { name: "450PWB", bytes: 3, samples: 640, rate: 16e3 },
+    2: { name: "450", bytes: 3, samples: 320, rate: 8e3 },
+    3: { name: "700C", bytes: 4, samples: 320, rate: 8e3 },
+    4: { name: "1200", bytes: 6, samples: 320, rate: 8e3 },
+    5: { name: "1300", bytes: 7, samples: 320, rate: 8e3 },
+    6: { name: "1400", bytes: 7, samples: 320, rate: 8e3 },
+    7: { name: "1600", bytes: 8, samples: 320, rate: 8e3 },
+    8: { name: "2400", bytes: 6, samples: 160, rate: 8e3 },
+    9: { name: "3200", bytes: 8, samples: 160, rate: 8e3 }
+  });
+  function codec2Format(mode, length) {
+    const format = codec2Modes[mode];
+    if (!format) throw new Error("Unknown Codec2 audio mode");
+    if (!Number.isInteger(length) || length <= 0 || length % format.bytes)
+      throw new Error("The Codec2 recording has an incomplete frame");
+    const samples = length / format.bytes * format.samples;
+    if (samples > format.rate * 300)
+      throw new Error("Codec2 playback supports recordings up to five minutes");
+    return { ...format, samples };
+  }
+  function pcmWave(pcm, rate) {
+    const bytes = new Uint8Array(44 + pcm.byteLength);
+    const view = new DataView(bytes.buffer);
+    const text = (offset, value) => bytes.set(new TextEncoder().encode(value), offset);
+    text(0, "RIFF");
+    view.setUint32(4, 36 + pcm.byteLength, true);
+    text(8, "WAVEfmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, "data");
+    view.setUint32(40, pcm.byteLength, true);
+    bytes.set(pcm, 44);
+    return new Blob([bytes], { type: "audio/wav" });
+  }
+
+  // ui/codec2-audio.js
+  async function decodeCodec2(blob, mode, signal) {
+    const format = codec2Format(mode, blob.size);
+    const buffer = await blob.arrayBuffer();
+    if (signal?.aborted) throw new Error("Voice loading cancelled");
+    return new Promise((resolve, reject) => {
+      const worker = new Worker("codec2-worker.js");
+      let settled = false;
+      const finish = (error, pcm) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer3);
+        signal?.removeEventListener("abort", abort);
+        worker.terminate();
+        if (error) reject(new Error(error));
+        else resolve(pcmWave(new Uint8Array(pcm), format.rate));
+      };
+      const abort = () => finish("Voice loading cancelled");
+      const timer3 = setTimeout(() => finish("Codec2 decoding timed out"), 3e4);
+      signal?.addEventListener("abort", abort, { once: true });
+      worker.onerror = () => finish("Could not load the Codec2 decoder");
+      worker.onmessage = ({ data }) => finish(data.error, data.pcm);
+      worker.postMessage({ buffer, mode: format.name, samples: format.samples }, [
+        buffer
+      ]);
+    });
+  }
+
   // ui/attachments-ui.js
   var MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
   function fittedDimensions(width, height, maxEdge) {
@@ -14397,8 +14492,15 @@
   }
   var previewURLs = [];
   var audioPlayers = [];
+  var audioLoads = /* @__PURE__ */ new Map();
   function clearAttachmentPreviews(root = null) {
     const belongs = (row) => !root || root === row || root.contains(row);
+    for (const [row, controller] of audioLoads) {
+      if (belongs(row)) {
+        controller.abort();
+        audioLoads.delete(row);
+      }
+    }
     audioPlayers = audioPlayers.filter((player) => {
       if (!belongs(player)) return true;
       player.pause();
@@ -14457,7 +14559,7 @@
       preview.onclick = () => load(preview, true);
       row.append(preview);
     }
-    if (item.audio === 16) {
+    if (item.audio === 16 || codec2Modes[item.audio]) {
       const play = document.createElement("button");
       play.type = "button";
       play.textContent = "Load voice message";
@@ -14466,9 +14568,16 @@
         play.disabled = true;
         play.textContent = "Loading voice message\u2026";
         error.textContent = "";
+        const controller = new AbortController();
+        audioLoads.set(row, controller);
         try {
-          const blob = await fetchAttachment(owner, message, item.position);
-          if (!row.isConnected) return;
+          let blob = await fetchAttachment(owner, message, item.position);
+          if (!row.isConnected || controller.signal.aborted) return;
+          if (codec2Modes[item.audio]) {
+            play.textContent = "Decoding voice message\u2026";
+            blob = await decodeCodec2(blob, item.audio, controller.signal);
+          }
+          if (!row.isConnected || controller.signal.aborted) return;
           const player = document.createElement("audio");
           player.controls = true;
           player.preload = "metadata";
@@ -14492,6 +14601,8 @@
           if (row.isConnected) error.textContent = failure.message;
           play.textContent = "Load voice message";
           play.disabled = false;
+        } finally {
+          audioLoads.delete(row);
         }
       };
       row.append(play);
@@ -17019,6 +17130,100 @@
     renderBrowseNodes();
   }
 
+  // ui/automatic-location.js
+  function automaticLocation({
+    locate,
+    send,
+    hidden,
+    schedule = setTimeout,
+    cancel = clearTimeout
+  }) {
+    let state, timer3, request;
+    let due = Date.now() + 6e4;
+    const eligible = () => state?.enabled && !state.nativeLocation && !hidden();
+    async function refresh2() {
+      timer3 = null;
+      if (!eligible()) return;
+      due = Date.now() + 6e4;
+      try {
+        request = locate();
+        const position = await request.promise;
+        if (eligible()) await send(position);
+      } catch {
+      } finally {
+        request = null;
+        sync(state);
+      }
+    }
+    function sync(next) {
+      state = next;
+      if (!eligible()) {
+        cancel(timer3);
+        timer3 = null;
+        request?.cancel();
+      } else if (!timer3 && !request) {
+        timer3 = schedule(refresh2, Math.max(0, due - Date.now()));
+      }
+    }
+    return sync;
+  }
+
+  // ui/station-location.js
+  function stationLocation(geolocation) {
+    let watch;
+    let settled = false;
+    let rejectPending;
+    const stop = () => {
+      if (watch !== void 0) geolocation.clearWatch(watch);
+    };
+    const promise = new Promise((resolve, reject) => {
+      rejectPending = reject;
+      if (!geolocation) {
+        settled = true;
+        reject(new Error("Location is unavailable. Enter coordinates manually."));
+        return;
+      }
+      const finish = (error, position) => {
+        if (settled) return;
+        settled = true;
+        stop();
+        if (error) {
+          reject(
+            new Error(
+              error.code === 1 ? "Location permission declined. Enter coordinates manually." : error.code === 3 ? "Location timed out. Try outdoors or enter coordinates manually." : "Could not get a location. Check location services or enter coordinates manually."
+            )
+          );
+        } else {
+          const { latitude, longitude, accuracy } = position.coords;
+          if (![latitude, longitude, accuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0)
+            reject(new Error("The device returned an invalid location."));
+          else resolve({ latitude, longitude, accuracy });
+        }
+      };
+      try {
+        watch = geolocation.watchPosition(
+          (position) => finish(null, position),
+          (error) => finish(error),
+          { enableHighAccuracy: true, maximumAge: 6e4, timeout: 3e4 }
+        );
+        if (settled) stop();
+      } catch (error) {
+        settled = true;
+        stop();
+        reject(error);
+      }
+    });
+    return {
+      promise,
+      cancel() {
+        if (settled) return;
+        settled = true;
+        stop();
+        rejectPending(new Error("Location request cancelled."));
+      }
+    };
+  }
+
   // ui/automatic-lora.js
   function automaticLoRaText(state) {
     if (!state?.enabled) return state?.error || "Automatic LoRa is off";
@@ -17034,7 +17239,8 @@
   }
   function renderAutomaticLoRa(state) {
     const status = document.getElementById("lora-automatic-status");
-    if (status) status.textContent = automaticLoRaText(state);
+    if (status)
+      status.textContent = [automaticLoRaText(state), state?.locationError].filter(Boolean).join(" \xB7 ");
     const stop = document.getElementById("lora-automatic-stop");
     if (stop) stop.hidden = !state?.enabled;
   }
@@ -17082,6 +17288,15 @@
   }
 
   // ui/network-ui.js
+  var syncRadioLocation = automaticLocation({
+    locate: () => stationLocation(navigator.geolocation),
+    send: (position) => api("radio/automatic/location", position),
+    hidden: () => document.hidden
+  });
+  globalThis.document?.addEventListener(
+    "visibilitychange",
+    () => syncRadioLocation(model.network.autoLora)
+  );
   var selectedAnnounce = null;
   var lastDiscoveryRefresh = 0;
   var actions;
@@ -17099,6 +17314,7 @@
     if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
     renderNetworkStatus();
     renderAutomaticLoRa(model.network.autoLora);
+    syncRadioLocation(model.network.autoLora);
   }
   function renderNetworkStatus() {
     const network = model.network;
@@ -17546,62 +17762,6 @@
     return { done, cancel };
   }
 
-  // ui/station-location.js
-  function stationLocation(geolocation) {
-    let watch;
-    let settled = false;
-    let rejectPending;
-    const stop = () => {
-      if (watch !== void 0) geolocation.clearWatch(watch);
-    };
-    const promise = new Promise((resolve, reject) => {
-      rejectPending = reject;
-      if (!geolocation) {
-        settled = true;
-        reject(new Error("Location is unavailable. Enter coordinates manually."));
-        return;
-      }
-      const finish = (error, position) => {
-        if (settled) return;
-        settled = true;
-        stop();
-        if (error) {
-          reject(
-            new Error(
-              error.code === 1 ? "Location permission declined. Enter coordinates manually." : error.code === 3 ? "Location timed out. Try outdoors or enter coordinates manually." : "Could not get a location. Check location services or enter coordinates manually."
-            )
-          );
-        } else {
-          const { latitude, longitude, accuracy } = position.coords;
-          if (![latitude, longitude, accuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0)
-            reject(new Error("The device returned an invalid location."));
-          else resolve({ latitude, longitude, accuracy });
-        }
-      };
-      try {
-        watch = geolocation.watchPosition(
-          (position) => finish(null, position),
-          (error) => finish(error),
-          { enableHighAccuracy: true, maximumAge: 6e4, timeout: 3e4 }
-        );
-        if (settled) stop();
-      } catch (error) {
-        settled = true;
-        stop();
-        reject(error);
-      }
-    });
-    return {
-      promise,
-      cancel() {
-        if (settled) return;
-        settled = true;
-        stop();
-        rejectPending(new Error("Location request cancelled."));
-      }
-    };
-  }
-
   // ui/stations-ui.js
   function initStations({ onProfile } = {}) {
     const dialog2 = document.createElement("dialog");
@@ -17682,7 +17842,7 @@
         const lat = $("stations-lat").value.trim();
         const lon = $("stations-lon").value.trim();
         let position;
-        if (lat && lon)
+        if (lat && lon && !model.network.autoLora?.nativeLocation)
           position = { latitude: Number(lat), longitude: Number(lon) };
         else {
           locationRequest = stationLocation(navigator.geolocation);

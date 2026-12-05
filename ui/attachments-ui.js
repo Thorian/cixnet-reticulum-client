@@ -1,6 +1,8 @@
 /** Attachment selection and authenticated downloads. Remote files never execute. */
 import { apiResponse } from "./core.js";
 import { saveBlob, offerPhotoSave } from "./downloads.js";
+import { decodeCodec2 } from "./codec2-audio.js";
+import { codec2Modes } from "./codec2-format.js";
 
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
@@ -89,9 +91,16 @@ async function fetchAttachment(owner, message, position) {
 
 let previewURLs = [];
 let audioPlayers = [];
+const audioLoads = new Map();
 /** Release previews for removed rows, or all previews when leaving a conversation. */
 export function clearAttachmentPreviews(root = null) {
   const belongs = (row) => !root || root === row || root.contains(row);
+  for (const [row, controller] of audioLoads) {
+    if (belongs(row)) {
+      controller.abort();
+      audioLoads.delete(row);
+    }
+  }
   audioPlayers = audioPlayers.filter((player) => {
     if (!belongs(player)) return true;
     player.pause();
@@ -156,7 +165,7 @@ export function attachmentView(owner, message, item) {
     preview.onclick = () => load(preview, true);
     row.append(preview);
   }
-  if (item.audio === 16) {
+  if (item.audio === 16 || codec2Modes[item.audio]) {
     const play = document.createElement("button");
     play.type = "button";
     play.textContent = "Load voice message";
@@ -165,9 +174,16 @@ export function attachmentView(owner, message, item) {
       play.disabled = true;
       play.textContent = "Loading voice message…";
       error.textContent = "";
+      const controller = new AbortController();
+      audioLoads.set(row, controller);
       try {
-        const blob = await fetchAttachment(owner, message, item.position);
-        if (!row.isConnected) return;
+        let blob = await fetchAttachment(owner, message, item.position);
+        if (!row.isConnected || controller.signal.aborted) return;
+        if (codec2Modes[item.audio]) {
+          play.textContent = "Decoding voice message…";
+          blob = await decodeCodec2(blob, item.audio, controller.signal);
+        }
+        if (!row.isConnected || controller.signal.aborted) return;
         const player = document.createElement("audio");
         player.controls = true;
         player.preload = "metadata";
@@ -192,6 +208,8 @@ export function attachmentView(owner, message, item) {
         if (row.isConnected) error.textContent = failure.message;
         play.textContent = "Load voice message";
         play.disabled = false;
+      } finally {
+        audioLoads.delete(row);
       }
     };
     row.append(play);

@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.2.5
+## Download 0.2.6
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.5/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.5/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.5)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.6/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.6/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.6)
 
 Android: allow installation from your browser. Install this APK to update ciXnet. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -58,7 +58,7 @@ You can configure several mailboxes for disconnected networks. Other people can 
 
 | Everyday use | Connections and continuity |
 | --- | --- |
-| Direct messages, replies, forwarding, search, files, photos and Opus voice notes | Multiple propagation mailboxes and persistent sending retries |
+| Direct messages, replies, forwarding, search, files, photos, Opus voice notes and Codec2 playback | Multiple propagation mailboxes and persistent sending retries |
 | RRC group rooms with saved hubs, room lists and local history | USB and Android Bluetooth RNodes, nearby station profiles and automatic tuning |
 | NomadNet and NomadPL browsing, bookmarks and DNS suffixes | Encrypted desktop-to-phone pairing |
 | Multiple identities, editable names and symbols, contact blocking | Profile backups, identity export and conversation archives |

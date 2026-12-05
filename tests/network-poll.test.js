@@ -24,6 +24,7 @@ test("connection polling retains discovery data and refreshes it less often", as
     },
     renderNetworkStatus() {},
     renderAutomaticLoRa() {},
+    syncRadioLocation() {},
   });
   vm.runInContext(
     `let lastDiscoveryRefresh = 0; async function refreshNetwork() {${body}}`,

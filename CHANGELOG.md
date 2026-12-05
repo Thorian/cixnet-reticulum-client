@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.6 — 5 December 2026
+
+- Play received Codec2 voice messages in all nine LXMF modes using a bundled offline decoder.
+
+- Fix RRC handshake ordering, report the installed client version and support `/me` and `/notice`.
+- Show reported room members and hub capabilities; apply advertised hub limits.
+- Display structured RRC payloads as data and handle handshake refusals immediately.
+- Refresh location every minute in Automatic LoRa mode and retune after active transfers finish.
+- Keep Android location refresh in the receiver while the screen is locked.
+- Reannounce identities on LoRa after selecting a transmitting profile or reconnecting the radio, with a one-minute cooldown.
+
 ## 0.2.5 — 5 December 2026
 
 - Add chat and message info, including the current route, hop count and interface.

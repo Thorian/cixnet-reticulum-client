@@ -13,6 +13,12 @@ from stations import normalise
 RADIO_FIELDS = ("frequency", "bandwidth", "sf", "cr")
 DWELL_SECONDS = 60
 RETRY_SECONDS = 300
+LOCATION_SECONDS = 60
+ANNOUNCE_SECONDS = 60
+
+
+def radio_profile(station):
+    return tuple(station[key] for key in RADIO_FIELDS)
 
 
 def candidates(stations, radio):
@@ -22,7 +28,7 @@ def candidates(stations, radio):
         if station.get("distance_km", float("inf")) > 250:
             continue
         station = normalise(station)
-        profile = tuple(station[key] for key in RADIO_FIELDS)
+        profile = radio_profile(station)
         if profile in seen:
             continue
         try:
@@ -52,6 +58,15 @@ class AutomaticLoRa:
         self.heard = None
         self.listen_since = 0
         self.current = None
+        self.location_provider = None
+        self.on_connected = None
+        self.next_location = 0
+        self.location_updated = None
+        self.location_error = ""
+        self.pending_candidates = None
+        self.connected_radio = None
+        self.pending_announce = False
+        self.next_announce = 0
         try:
             if self.path.stat().st_size > 65536:
                 raise ValueError("Automatic LoRa state is too large")
@@ -89,6 +104,9 @@ class AutomaticLoRa:
                 heard=self.heard,
                 attempt=max(0, self.index + 1),
                 total=len(self.mode["candidates"]) if self.mode else 0,
+                locationUpdated=self.location_updated,
+                locationError=self.location_error,
+                nativeLocation=self.location_provider is not None,
             )
 
     def start(self, latitude, longitude):
@@ -134,7 +152,94 @@ class AutomaticLoRa:
             self.mode, self.index = mode, -1
             self.current, self.heard = None, None
             self.phase, self.error, self.deadline = "starting", "", 0
+            self.next_location = time.monotonic() + LOCATION_SECONDS
+            self.location_updated, self.location_error = time.time(), ""
+            self.pending_candidates, self.connected_radio = None, None
+            self.pending_announce = False
+        if self.location_provider:
+            try:
+                self.location_provider.start()
+            except Exception as error:
+                self.location_error = str(error)
         return self.status()
+
+    def update_location(self, latitude, longitude):
+        """Re-rank public profiles without saving or announcing the device position."""
+        with self.lock:
+            if not self.mode:
+                return self.status()
+            rows = self.network.stations.list(latitude, longitude)["stations"]
+            choices = candidates(rows, self.mode["original"])
+            self.location_updated, self.location_error = time.time(), ""
+            if not choices:
+                self.location_error = "No compatible station profiles within 250 km"
+            else:
+                self.pending_candidates = choices
+        return self.status()
+
+    def _refresh_location(self):
+        if (
+            not self.mode
+            or not self.location_provider
+            or time.monotonic() < self.next_location
+        ):
+            return
+        self.next_location = time.monotonic() + LOCATION_SECONDS
+        try:
+            position = self.location_provider.sample()
+            self.update_location(position["latitude"], position["longitude"])
+        except Exception as error:
+            self.location_error = str(error)
+
+    def _move_to_nearby_profiles(self):
+        choices = self.pending_candidates
+        if not choices or self.network.radio_busy(self.mode["original"]["name"]):
+            return
+        self.pending_candidates = None
+        if choices == self.mode["candidates"]:
+            return
+        # A location fix on the same profile does not interrupt reception or scanning.
+        old_best = self.mode["candidates"][0]
+        changed = radio_profile(choices[0]) != radio_profile(old_best)
+        self.mode["candidates"] = choices
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.mode), "utf-8")
+        temporary.replace(self.path)
+        if changed:
+            self.index, self.current, self.heard = -1, None, None
+            self.phase, self.error, self.deadline = "starting", "", 0
+            self.connected_radio = None
+        elif self.current:
+            self.index = next(
+                (
+                    i
+                    for i, station in enumerate(choices)
+                    if radio_profile(station) == radio_profile(self.current)
+                ),
+                -1,
+            )
+
+    def _connection_changed(self):
+        radio = self.network.radio_interface(self.mode["original"]["name"])
+        ready = bool(radio and radio.online and getattr(radio, "validcfg", False))
+        if not ready:
+            self.connected_radio = None
+            return
+        if self.phase not in ("heard", "waiting") or self.mode["original"].get(
+            "receiveOnly"
+        ):
+            return
+        if radio is not self.connected_radio:
+            self.connected_radio = radio
+            self.pending_announce = True
+        if (
+            self.pending_announce
+            and self.on_connected
+            and time.monotonic() >= self.next_announce
+        ):
+            self.next_announce = time.monotonic() + ANNOUNCE_SECONDS
+            self.on_connected(radio)
+            self.pending_announce = False
 
     def _apply(self, station=None, restore=False, listening=False):
         settings = self.profiles.read()["settings"]
@@ -184,14 +289,28 @@ class AutomaticLoRa:
             self.path.unlink(missing_ok=True)
             self.mode, self.current, self.heard = None, None, None
             self.phase, self.error = "off", error
+            self.pending_candidates, self.connected_radio = None, None
+            self.pending_announce = False
+        if self.location_provider:
+            self.location_provider.stop()
         return self.status()
 
     def close(self):
+        if self.location_provider:
+            self.location_provider.stop()
         RNS.Transport.deregister_announce_handler(self)
 
     def tick(self):
         with self.lock:
-            self._tick()
+            if not self.mode:
+                return
+            self._refresh_location()
+            try:
+                self._move_to_nearby_profiles()
+                self._tick()
+                self._connection_changed()
+            except Exception as error:
+                self.error = str(error)
 
     def _tick(self):
         if not self.mode or self.phase in ("error", "heard"):

@@ -515,6 +515,10 @@ class Application:
         """List radios and control automatic LoRa mode."""
         if path == "/api/radio/automatic/start":
             return self.auto_lora.start(body.get("latitude"), body.get("longitude"))
+        if path == "/api/radio/automatic/location":
+            return self.auto_lora.update_location(
+                body.get("latitude"), body.get("longitude")
+            )
         if path == "/api/radio/automatic/stop":
             return self.auto_lora.stop()
         if path == "/api/radio/bluetooth":
@@ -585,10 +589,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         """Attach the local client's security headers to every response."""
+        # Only the bundled decoder worker may compile WebAssembly.
+        script_policy = "'self'"
+        if self.path.split("?", 1)[0] == "/codec2-worker.js":
+            script_policy += " 'wasm-unsafe-eval'"
         self.send_header(
             "Content-Security-Policy",
             (
-                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                f"default-src 'self'; script-src {script_policy}; style-src 'self'; "
                 "img-src 'self' data: blob:; connect-src 'self'; frame-src http://*.localhost:*; "
                 "media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             ),

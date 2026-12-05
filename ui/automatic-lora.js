@@ -14,7 +14,10 @@ export function automaticLoRaText(state) {
 
 export function renderAutomaticLoRa(state) {
   const status = document.getElementById("lora-automatic-status");
-  if (status) status.textContent = automaticLoRaText(state);
+  if (status)
+    status.textContent = [automaticLoRaText(state), state?.locationError]
+      .filter(Boolean)
+      .join(" · ");
   const stop = document.getElementById("lora-automatic-stop");
   if (stop) stop.hidden = !state?.enabled;
 }

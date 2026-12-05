@@ -21,14 +21,18 @@ export function groupMessage(message) {
     }),
   );
   const body = escapeHTML(message.body);
+  const pending =
+    message.confirmed === 0
+      ? `<small class="muted">Awaiting hub confirmation</small>`
+      : "";
   if (message.kind === 21) {
-    return `<aside class="group-notice" role="note"><span class="group-notice-label">Notice</span><time>${time}</time><p>${body}</p></aside>`;
+    return `<aside class="group-notice" role="note"><span class="group-notice-label">Notice</span><time>${time}</time><p>${body}</p>${pending}</aside>`;
   }
   const name = escapeHTML(message.nick || message.sender.slice(0, 8));
   if (message.kind === 22) {
-    return `<article class="group-action"><time>${time}</time><p><em>${name} ${body}</em></p></article>`;
+    return `<article class="group-action"><time>${time}</time><p><em>${name} ${body}</em></p>${pending}</article>`;
   }
-  return `<article class="group-message"><strong>${name}</strong><time>${time}</time><p>${body}</p>${message.confirmed === 0 ? `<small class="muted">Awaiting hub confirmation</small>` : ""}</article>`;
+  return `<article class="group-message"><strong>${name}</strong><time>${time}</time><p>${body}</p>${pending}</article>`;
 }
 
 /** Keep the last occurrence of an exact notice, without collapsing chat. */

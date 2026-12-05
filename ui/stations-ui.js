@@ -106,7 +106,7 @@ export function initStations({ onProfile } = {}) {
       const lat = $("stations-lat").value.trim();
       const lon = $("stations-lon").value.trim();
       let position;
-      if (lat && lon)
+      if (lat && lon && !model.network.autoLora?.nativeLocation)
         position = { latitude: Number(lat), longitude: Number(lon) };
       else {
         locationRequest = stationLocation(navigator.geolocation);

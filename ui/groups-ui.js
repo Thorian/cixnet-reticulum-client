@@ -265,6 +265,34 @@ function renderGroupPanel(owner, result, all, saved, query) {
   $("group-title").textContent = selectedRoom
     ? `#${selectedRoom.replace(/^#\s*/, "")}`
     : hub?.name || "Groups";
+  const members = hub?.members?.[selectedRoom];
+  $("group-members").hidden = !Array.isArray(members);
+  $("group-member-count").textContent =
+    `Reported members (${members?.length || 0})`;
+  const names = new Map(
+    (result.messages || []).map((message) => [message.sender, message.nick]),
+  );
+  $("group-member-list").innerHTML = (members || [])
+    .map(
+      (address) =>
+        `<li title="${escapeHTML(address)}">${escapeHTML(names.get(address) || address)}</li>`,
+    )
+    .join("");
+  const labels = {
+    max_nick_bytes: "Nickname bytes",
+    max_rooms_per_session: "Rooms",
+    max_room_name_bytes: "Room name bytes",
+    max_msg_body_bytes: "Message bytes",
+    rate_limit_msgs_per_minute: "Messages/minute",
+  };
+  $("group-hub-details").textContent = [
+    ...Object.entries(hub?.limits || {}).map(
+      ([key, value]) => `${labels[key] || key}: ${value}`,
+    ),
+    ...(hub?.capabilities?.length
+      ? [`Capabilities: ${hub.capabilities.join(", ")}`]
+      : []),
+  ].join(" · ");
   $("group-messages").hidden = !selectedRoom;
   $("group-send").hidden = !selectedRoom;
   if (!matchingRooms.length) {
@@ -353,6 +381,7 @@ function ensureGroupPanel(pane) {
           </button>
         </form>
         <button type="button" id="group-part">Leave room</button>
+        <p id="group-hub-details" class="muted"></p>
       </details>
       <p id="group-status" role="status"></p>
       <form id="group-join" class="group-controls">
@@ -364,9 +393,10 @@ function ensureGroupPanel(pane) {
         <button type="button" id="group-refresh">Refresh rooms</button>
         <div id="group-rooms"></div>
       </section>
+      <details id="group-members" hidden><summary id="group-member-count">Reported members</summary><ul id="group-member-list"></ul></details>
       <div id="group-messages" role="log" aria-label="Room messages"></div>
       <form id="group-send" class="group-controls">
-        <input id="group-text" aria-label="Group message" placeholder="Message" required>
+        <input id="group-text" aria-label="Group message" placeholder="Message" title="Use /me for an action or /notice for a notice" required>
         <button>Send</button>
       </form>
     </div>`;

@@ -154,6 +154,11 @@ def main(
                 messaging.announce(profile["id"])
             last_gateway_announce[0] = now
 
+    def radio_connected(radio):
+        for owner in list(messaging.routers):
+            messaging.announce(owner, attached_interface=radio)
+
+    application.auto_lora.on_connected = radio_connected
     application.fallback.on_connected = gateway_connected
     if internet is not None:
         application.fallback.internet = internet

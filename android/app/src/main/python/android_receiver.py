@@ -55,6 +55,22 @@ class AndroidInternet:
             raise OSError("Cellular gateway connection failed") from error
 
 
+class AndroidRadioLocation:
+    def __init__(self, service):
+        self.native = service.radioLocation()
+
+    def start(self):
+        self.native.start()
+
+    def stop(self):
+        self.native.stop()
+
+    def sample(self):
+        import json
+
+        return json.loads(str(self.native.sample()))
+
+
 def run(service, directory, ui):
     import android_bluetooth
     import android_crypto
@@ -72,6 +88,10 @@ def run(service, directory, ui):
     _stop.clear()
 
     def ready(server):
+        automatic = server.application.auto_lora
+        automatic.location_provider = AndroidRadioLocation(service)
+        if automatic.mode:
+            automatic.location_provider.start()
         service.receiverReady(server.server_address[1], server.application.access_key)
 
     def received(owner, peer, ident):

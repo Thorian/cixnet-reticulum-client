@@ -26,7 +26,7 @@ def message_kind(kind, body):
 
 
 def confirm_echo(db, session, event, room, body):
-    if event[1] not in (20, 22) or event[4] != session.identity.hash:
+    if event[1] not in (20, 21, 22) or event[4] != session.identity.hash:
         return False
     # ID-preserving hubs already use the normal primary-key confirmation path.
     if db.execute(
