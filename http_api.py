@@ -111,6 +111,15 @@ class Application:
 
     def post(self, path, body):
         """Apply local UI operations, enforcing identity locks before private access."""
+        if path == "/api/network/changes":
+            return {
+                **self.get("/api/network/status"),
+                "discovery": self.network.changes(body.get("cursor")),
+            }
+        if path == "/api/debug/memory":
+            from memory_info import memory_info
+
+            return memory_info(self)
         if path == "/api/updates/check":
             import threading
 

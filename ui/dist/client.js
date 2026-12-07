@@ -12036,6 +12036,396 @@
     });
   }
 
+  // ui/downloads.js
+  var nativePort;
+  var activeDialog;
+  var pending = /* @__PURE__ */ new Map();
+  function progress(name, received, total, phase = "Downloading") {
+    if (!activeDialog) {
+      activeDialog = document.createElement("dialog");
+      const title = document.createElement("p");
+      const bar2 = document.createElement("progress");
+      const close = document.createElement("button");
+      close.textContent = "Hide";
+      close.onclick = () => activeDialog.close();
+      activeDialog.append(title, bar2, close);
+      document.body.append(activeDialog);
+      activeDialog.showModal();
+    }
+    activeDialog.querySelector("p").textContent = `${phase}: ${name}${total ? ` \xB7 ${Math.min(100, Math.floor(received / total * 100))}%` : "\u2026"}`;
+    const bar = activeDialog.querySelector("progress");
+    bar.max = total || 1;
+    if (total) bar.value = received;
+    else bar.removeAttribute("value");
+  }
+  function downloadProgress(name, received, total) {
+    progress(name || "File", received || 0, total || 0);
+  }
+  function finishDownload(error) {
+    activeDialog?.remove();
+    activeDialog = null;
+    if (error) showToast(error);
+  }
+  function nativeRequest(message) {
+    return new Promise((resolve, reject) => {
+      const request = crypto.randomUUID();
+      const timeout = setTimeout(() => {
+        pending.delete(request);
+        reject(new Error("Android did not finish saving the file"));
+      }, 3e4);
+      pending.set(request, (reply) => {
+        clearTimeout(timeout);
+        reply.error ? reject(new Error(reply.error)) : resolve(reply);
+      });
+      nativePort.postMessage(JSON.stringify({ ...message, request }));
+    });
+  }
+  function initDownloads() {
+    addEventListener("message", (event) => {
+      const token = document.documentElement.dataset.downloadToken;
+      if (!token || event.data !== token || !event.ports?.length) return;
+      nativePort?.close();
+      nativePort = event.ports[0];
+      delete document.documentElement.dataset.downloadToken;
+      nativePort.onmessage = ({ data }) => {
+        const reply = JSON.parse(data);
+        pending.get(reply.request)?.(reply);
+        pending.delete(reply.request);
+      };
+      nativePort.start();
+    });
+  }
+  async function saveBlob(blob, name = "download") {
+    const id = crypto.randomUUID();
+    try {
+      if (nativePort) {
+        progress(name, 0, blob.size, "Saving to Downloads/ciXnet");
+        await nativeRequest({
+          action: "begin",
+          id,
+          name,
+          mime: blob.type,
+          size: blob.size
+        });
+        for (let offset = 0; offset < blob.size; offset += 32768) {
+          const bytes = new Uint8Array(
+            await blob.slice(offset, offset + 32768).arrayBuffer()
+          );
+          await nativeRequest({
+            action: "chunk",
+            id,
+            data: btoa(String.fromCharCode(...bytes))
+          });
+          progress(
+            name,
+            offset + bytes.length,
+            blob.size,
+            "Saving to Downloads/ciXnet"
+          );
+        }
+        await nativeRequest({ action: "finish", id });
+        showToast("Saved to Downloads/ciXnet");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 3e4);
+      }
+    } catch (error) {
+      if (nativePort)
+        await nativeRequest({ action: "cancel", id }).catch(() => {
+        });
+      showToast(error.message);
+      throw error;
+    } finally {
+      finishDownload();
+    }
+  }
+  function offerPhotoSave(image, load, name) {
+    image.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      const dialog2 = document.createElement("dialog");
+      const save = document.createElement("button");
+      save.textContent = "Save photo";
+      const cancel = document.createElement("button");
+      cancel.textContent = "Cancel";
+      cancel.onclick = () => dialog2.close();
+      save.onclick = async () => {
+        dialog2.close();
+        try {
+          await saveBlob(await load(), name);
+        } catch {
+        }
+      };
+      dialog2.onclose = () => dialog2.remove();
+      dialog2.append(save, cancel);
+      document.body.append(dialog2);
+      dialog2.showModal();
+    });
+  }
+
+  // ui/codec2-format.js
+  var codec2Modes = Object.freeze({
+    1: { name: "450PWB", bytes: 3, samples: 640, rate: 16e3 },
+    2: { name: "450", bytes: 3, samples: 320, rate: 8e3 },
+    3: { name: "700C", bytes: 4, samples: 320, rate: 8e3 },
+    4: { name: "1200", bytes: 6, samples: 320, rate: 8e3 },
+    5: { name: "1300", bytes: 7, samples: 320, rate: 8e3 },
+    6: { name: "1400", bytes: 7, samples: 320, rate: 8e3 },
+    7: { name: "1600", bytes: 8, samples: 320, rate: 8e3 },
+    8: { name: "2400", bytes: 6, samples: 160, rate: 8e3 },
+    9: { name: "3200", bytes: 8, samples: 160, rate: 8e3 }
+  });
+  function codec2Format(mode, length) {
+    const format = codec2Modes[mode];
+    if (!format) throw new Error("Unknown Codec2 audio mode");
+    if (!Number.isInteger(length) || length <= 0 || length % format.bytes)
+      throw new Error("The Codec2 recording has an incomplete frame");
+    const samples = length / format.bytes * format.samples;
+    if (samples > format.rate * 300)
+      throw new Error("Codec2 playback supports recordings up to five minutes");
+    return { ...format, samples };
+  }
+  function pcmWave(pcm, rate) {
+    const bytes = new Uint8Array(44 + pcm.byteLength);
+    const view = new DataView(bytes.buffer);
+    const text = (offset, value) => bytes.set(new TextEncoder().encode(value), offset);
+    text(0, "RIFF");
+    view.setUint32(4, 36 + pcm.byteLength, true);
+    text(8, "WAVEfmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, "data");
+    view.setUint32(40, pcm.byteLength, true);
+    bytes.set(pcm, 44);
+    return new Blob([bytes], { type: "audio/wav" });
+  }
+
+  // ui/codec2-audio.js
+  async function decodeCodec2(blob, mode, signal) {
+    const format = codec2Format(mode, blob.size);
+    const buffer = await blob.arrayBuffer();
+    if (signal?.aborted) throw new Error("Voice loading cancelled");
+    return new Promise((resolve, reject) => {
+      const worker = new Worker("codec2-worker.js");
+      let settled = false;
+      const finish = (error, pcm) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer3);
+        signal?.removeEventListener("abort", abort);
+        worker.terminate();
+        if (error) reject(new Error(error));
+        else resolve(pcmWave(new Uint8Array(pcm), format.rate));
+      };
+      const abort = () => finish("Voice loading cancelled");
+      const timer3 = setTimeout(() => finish("Codec2 decoding timed out"), 3e4);
+      signal?.addEventListener("abort", abort, { once: true });
+      worker.onerror = () => finish("Could not load the Codec2 decoder");
+      worker.onmessage = ({ data }) => finish(data.error, data.pcm);
+      worker.postMessage({ buffer, mode: format.name, samples: format.samples }, [
+        buffer
+      ]);
+    });
+  }
+
+  // ui/attachments-ui.js
+  var MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+  function fittedDimensions(width, height, maxEdge) {
+    const scale = Math.min(1, maxEdge / Math.max(width, height));
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale))
+    };
+  }
+  async function reduceImage(file, maxEdge) {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const size = fittedDimensions(bitmap.width, bitmap.height, maxEdge);
+      const canvas = document.createElement("canvas");
+      canvas.width = size.width;
+      canvas.height = size.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, size.width, size.height);
+      const blob = await new Promise(
+        (resolve) => canvas.toBlob(resolve, "image/webp", 0.8)
+      );
+      if (!blob) throw new Error("This image could not be reduced.");
+      const extension = blob.type === "image/webp" ? "webp" : "png";
+      if (blob.size >= file.size) return file;
+      return new File(
+        [blob],
+        `${file.name.replace(/\.[^.]+$/, "")}.${extension}`,
+        { type: blob.type }
+      );
+    } finally {
+      bitmap.close();
+    }
+  }
+  function formatSize(bytes) {
+    return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  }
+  function validateSelection(files) {
+    if (files.length > 8) throw new Error("Choose at most 8 attachments.");
+    if (files.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES)
+      throw new Error("Attachments must total at most 8 MiB per message.");
+  }
+  function encodeFile(file, image, audio) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+      reader.onload = () => resolve({
+        name: file.name,
+        data: reader.result.split(",")[1],
+        image,
+        ...audio != null ? { audio } : {}
+      });
+      reader.readAsDataURL(file);
+    });
+  }
+  async function fetchAttachment(owner, message, position) {
+    const response = await apiResponse("messaging/attachment", {
+      owner,
+      message,
+      position
+    });
+    if (!response.ok)
+      throw new Error((await response.json()).error || "Attachment unavailable");
+    return response.blob();
+  }
+  var previewURLs = [];
+  var audioPlayers = [];
+  var audioLoads = /* @__PURE__ */ new Map();
+  function clearAttachmentPreviews(root = null) {
+    const belongs = (row) => !root || root === row || root.contains(row);
+    for (const [row, controller] of audioLoads) {
+      if (belongs(row)) {
+        controller.abort();
+        audioLoads.delete(row);
+      }
+    }
+    audioPlayers = audioPlayers.filter((player) => {
+      if (!belongs(player)) return true;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      return false;
+    });
+    previewURLs = previewURLs.filter(({ url, row }) => {
+      if (!belongs(row)) return true;
+      URL.revokeObjectURL(url);
+      return false;
+    });
+  }
+  function attachmentView(owner, message, item) {
+    const row = document.createElement("div");
+    row.className = "attachment";
+    const label = document.createElement("span");
+    label.textContent = `${item.name} \xB7 ${formatSize(item.size)}`;
+    const download = document.createElement("button");
+    download.type = "button";
+    download.textContent = "Download";
+    const error = document.createElement("small");
+    error.className = "error";
+    async function load(button, preview) {
+      button.disabled = true;
+      error.textContent = "";
+      try {
+        const blob = await fetchAttachment(owner, message, item.position);
+        if (!row.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        if (preview) {
+          previewURLs.push({ url, row });
+          const image = document.createElement("img");
+          image.alt = item.name;
+          image.className = "message-image";
+          image.src = url;
+          offerPhotoSave(image, async () => blob, item.name);
+          row.append(image);
+          button.remove();
+        } else {
+          URL.revokeObjectURL(url);
+          await saveBlob(blob, item.name);
+        }
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    download.onclick = () => load(download, false);
+    row.append(label, download);
+    if (item.image) {
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.textContent = "Show image";
+      preview.onclick = () => load(preview, true);
+      row.append(preview);
+    }
+    if (item.audio === 16 || codec2Modes[item.audio]) {
+      const play = document.createElement("button");
+      play.type = "button";
+      play.textContent = "Load voice message";
+      play.onclick = async () => {
+        if (play.disabled) return;
+        play.disabled = true;
+        play.textContent = "Loading voice message\u2026";
+        error.textContent = "";
+        const controller = new AbortController();
+        audioLoads.set(row, controller);
+        try {
+          let blob = await fetchAttachment(owner, message, item.position);
+          if (!row.isConnected || controller.signal.aborted) return;
+          if (codec2Modes[item.audio]) {
+            play.textContent = "Decoding voice message\u2026";
+            blob = await decodeCodec2(blob, item.audio, controller.signal);
+          }
+          if (!row.isConnected || controller.signal.aborted) return;
+          const player = document.createElement("audio");
+          player.controls = true;
+          player.preload = "metadata";
+          player.setAttribute("aria-label", "Voice message");
+          player.onplay = () => {
+            audioPlayers.forEach((other) => {
+              if (other !== player) other.pause();
+            });
+          };
+          player.onerror = () => {
+            if (row.isConnected)
+              error.textContent = "This device could not play the voice message. You can still download it.";
+          };
+          const url = URL.createObjectURL(blob);
+          previewURLs.push({ url, row });
+          audioPlayers.push(player);
+          player.src = url;
+          row.append(player);
+          play.remove();
+        } catch (failure) {
+          if (row.isConnected) error.textContent = failure.message;
+          play.textContent = "Load voice message";
+          play.disabled = false;
+        } finally {
+          audioLoads.delete(row);
+        }
+      };
+      row.append(play);
+    } else if (item.audio != null) {
+      const format = document.createElement("small");
+      format.textContent = `LXMF audio mode ${item.audio} \xB7 download to play in a compatible client`;
+      row.append(format);
+    }
+    row.append(error);
+    return row;
+  }
+
   // ui/updates-ui.js
   var dialog;
   var shownVersion = "";
@@ -12623,138 +13013,6 @@
   }
   function showGroupContent() {
     document.querySelector(".app-body").classList.add("mobile-content");
-  }
-
-  // ui/downloads.js
-  var nativePort;
-  var activeDialog;
-  var pending = /* @__PURE__ */ new Map();
-  function progress(name, received, total, phase = "Downloading") {
-    if (!activeDialog) {
-      activeDialog = document.createElement("dialog");
-      const title = document.createElement("p");
-      const bar2 = document.createElement("progress");
-      const close = document.createElement("button");
-      close.textContent = "Hide";
-      close.onclick = () => activeDialog.close();
-      activeDialog.append(title, bar2, close);
-      document.body.append(activeDialog);
-      activeDialog.showModal();
-    }
-    activeDialog.querySelector("p").textContent = `${phase}: ${name}${total ? ` \xB7 ${Math.min(100, Math.floor(received / total * 100))}%` : "\u2026"}`;
-    const bar = activeDialog.querySelector("progress");
-    bar.max = total || 1;
-    if (total) bar.value = received;
-    else bar.removeAttribute("value");
-  }
-  function downloadProgress(name, received, total) {
-    progress(name || "File", received || 0, total || 0);
-  }
-  function finishDownload(error) {
-    activeDialog?.remove();
-    activeDialog = null;
-    if (error) showToast(error);
-  }
-  function nativeRequest(message) {
-    return new Promise((resolve, reject) => {
-      const request = crypto.randomUUID();
-      const timeout = setTimeout(() => {
-        pending.delete(request);
-        reject(new Error("Android did not finish saving the file"));
-      }, 3e4);
-      pending.set(request, (reply) => {
-        clearTimeout(timeout);
-        reply.error ? reject(new Error(reply.error)) : resolve(reply);
-      });
-      nativePort.postMessage(JSON.stringify({ ...message, request }));
-    });
-  }
-  function initDownloads() {
-    addEventListener("message", (event) => {
-      const token = document.documentElement.dataset.downloadToken;
-      if (!token || event.data !== token || !event.ports?.length) return;
-      nativePort?.close();
-      nativePort = event.ports[0];
-      delete document.documentElement.dataset.downloadToken;
-      nativePort.onmessage = ({ data }) => {
-        const reply = JSON.parse(data);
-        pending.get(reply.request)?.(reply);
-        pending.delete(reply.request);
-      };
-      nativePort.start();
-    });
-  }
-  async function saveBlob(blob, name = "download") {
-    const id = crypto.randomUUID();
-    try {
-      if (nativePort) {
-        progress(name, 0, blob.size, "Saving to Downloads/ciXnet");
-        await nativeRequest({
-          action: "begin",
-          id,
-          name,
-          mime: blob.type,
-          size: blob.size
-        });
-        for (let offset = 0; offset < blob.size; offset += 32768) {
-          const bytes = new Uint8Array(
-            await blob.slice(offset, offset + 32768).arrayBuffer()
-          );
-          await nativeRequest({
-            action: "chunk",
-            id,
-            data: btoa(String.fromCharCode(...bytes))
-          });
-          progress(
-            name,
-            offset + bytes.length,
-            blob.size,
-            "Saving to Downloads/ciXnet"
-          );
-        }
-        await nativeRequest({ action: "finish", id });
-        showToast("Saved to Downloads/ciXnet");
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 3e4);
-      }
-    } catch (error) {
-      if (nativePort)
-        await nativeRequest({ action: "cancel", id }).catch(() => {
-        });
-      showToast(error.message);
-      throw error;
-    } finally {
-      finishDownload();
-    }
-  }
-  function offerPhotoSave(image, load, name) {
-    image.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      const dialog2 = document.createElement("dialog");
-      const save = document.createElement("button");
-      save.textContent = "Save photo";
-      const cancel = document.createElement("button");
-      cancel.textContent = "Cancel";
-      cancel.onclick = () => dialog2.close();
-      save.onclick = async () => {
-        dialog2.close();
-        try {
-          await saveBlob(await load(), name);
-        } catch {
-        }
-      };
-      dialog2.onclose = () => dialog2.remove();
-      dialog2.append(save, cancel);
-      document.body.append(dialog2);
-      dialog2.showModal();
-    });
   }
 
   // ui/icons.js
@@ -13445,6 +13703,1798 @@
     }
   }
 
+  // ui/micron-anchors.js
+  function jumpMicronAnchor(root, anchor, origin = null) {
+    try {
+      anchor = decodeURIComponent(anchor);
+    } catch {
+    }
+    let target = [...root.querySelectorAll("[data-micron-anchor]")].find(
+      (item) => item.dataset.micronAnchor === anchor
+    );
+    if (!anchor)
+      target = [...root.querySelectorAll("h1,h2,h3,h4,h5,h6,summary")].find(
+        (heading) => origin ? !!(origin.compareDocumentPosition(heading) & 4) : heading.getBoundingClientRect().top > root.getBoundingClientRect().top
+      );
+    if (target) {
+      let fold = target.closest("details");
+      while (fold) {
+        fold.open = true;
+        fold = fold.parentElement?.closest("details");
+      }
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+
+  // ui/micron-partials.js
+  var assetQueue = Promise.resolve();
+  function queueNativeAsset(operation) {
+    const result = assetQueue.catch(() => {
+    }).then(operation);
+    assetQueue = result;
+    return result;
+  }
+  var MicronPartials = class {
+    constructor({ request, render, visible, fields, changed = () => {
+    } }) {
+      Object.assign(this, { request, render, visible, fields, changed });
+      this.entries = [];
+      this.closed = false;
+      this.running = false;
+      this.resume = () => this.sync();
+      document.addEventListener("visibilitychange", this.resume);
+      document.addEventListener("cixnet-tab-change", this.resume);
+    }
+    add(block, element, base, depth = 0) {
+      this.entries = this.entries.filter((entry) => entry.element.isConnected);
+      if (depth >= 4 || this.entries.length >= 32) {
+        element.textContent = "Embedded page limit reached";
+        return;
+      }
+      const id = block.fields.find((field) => field.startsWith("pid="))?.slice(4);
+      this.entries.push({ block, element, base, depth, id, due: Date.now() });
+      this.sync();
+    }
+    refresh(ids) {
+      for (const entry of this.entries) {
+        if (ids.includes(entry.id)) {
+          entry.due = Date.now();
+          entry.revision = (entry.revision || 0) + 1;
+        }
+      }
+      this.sync();
+    }
+    sync() {
+      clearTimeout(this.timer);
+      if (this.closed || !this.visible()) {
+        this.abort?.abort();
+        return;
+      }
+      if (!this.running) this.pump();
+    }
+    async pump() {
+      if (this.closed || this.running || !this.visible()) return;
+      this.entries = this.entries.filter((entry2) => entry2.element.isConnected);
+      const entry = this.entries.filter((item) => Number.isFinite(item.due)).sort((a, b) => a.due - b.due)[0];
+      if (!entry) return;
+      if (entry.due > Date.now()) {
+        this.timer = setTimeout(() => this.pump(), entry.due - Date.now());
+        return;
+      }
+      this.running = true;
+      const revision = entry.revision;
+      const abort = new AbortController();
+      this.abort = abort;
+      try {
+        const result = await this.request(
+          entry.block.target,
+          entry.base,
+          this.fields(entry.block.fields),
+          abort.signal
+        );
+        if (abort.signal.aborted || this.closed || !entry.element.isConnected)
+          return;
+        this.render(entry.element, result.source, result.url, entry.depth + 1);
+        this.changed();
+        if (entry.revision === revision)
+          entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
+      } catch (error) {
+        if (!abort.signal.aborted && entry.element.isConnected) {
+          entry.element.textContent = "Embedded page: " + error.message;
+          if (entry.revision === revision)
+            entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
+        }
+      } finally {
+        this.running = false;
+        this.abort = null;
+        this.sync();
+      }
+    }
+    close() {
+      this.closed = true;
+      clearTimeout(this.timer);
+      this.abort?.abort();
+      this.entries = [];
+      document.removeEventListener("visibilitychange", this.resume);
+      document.removeEventListener("cixnet-tab-change", this.resume);
+    }
+  };
+  async function requestPartial(api2, owner, identify, url, base, data, signal) {
+    if (signal.aborted) throw new Error("Cancelled");
+    const job = await api2("browser/open", { owner, identify, url, base, data });
+    const cancel = () => api2("browser/cancel", { owner, id: job.id }).catch(() => {
+    });
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const deadline = Date.now() + 13e4;
+      while (!signal.aborted && Date.now() < deadline) {
+        const result = await api2("browser/status", { owner, id: job.id });
+        if (result.phase === "done") {
+          if (result.frame || result.download || typeof result.source !== "string")
+            throw new Error("Expected a Micron page");
+          return result;
+        }
+        if (["error", "cancelled"].includes(result.phase))
+          throw new Error(result.error || "Cancelled");
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer3);
+            signal.removeEventListener("abort", done);
+            resolve();
+          };
+          const timer3 = setTimeout(done, 700);
+          signal.addEventListener("abort", done, { once: true });
+          if (signal.aborted) done();
+        });
+      }
+      throw new Error(signal.aborted ? "Cancelled" : "Embedded page timed out");
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      await cancel();
+    }
+  }
+
+  // ui/announce-freshness.js
+  function freshness(received, now = Date.now() / 1e3) {
+    const age = Math.max(0, now - Number(received));
+    if (!Number.isFinite(age)) return 4;
+    return [15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60].filter(
+      (limit) => age >= limit
+    ).length;
+  }
+  function applyFreshness(element, received) {
+    element.dataset.freshness = String(freshness(received));
+    if (received)
+      element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
+  }
+
+  // ui/lxmf-links.js
+  function lxmfAddress(value) {
+    if (typeof value !== "string" || value.length > 2048) return null;
+    const link = value.trim();
+    const match = link.match(/^lxmf(?:\.delivery)?@([0-9a-f]{32})$/i) || link.match(/^lxmf:(?:\/\/)?([0-9a-f]{32})\/?(?:[?#].*)?$/i);
+    return match ? match[1].toLowerCase() : null;
+  }
+
+  // ui/nomadnet-links.js
+  function nomadnetLink(value) {
+    if (typeof value !== "string" || !/^nomadnet:\/\//i.test(value)) return null;
+    if (value.length > 2048) throw new Error("NomadNet link is too long");
+    const parsed = new URL(value);
+    if (!/^[a-f0-9]{32}$/i.test(parsed.hostname) || parsed.username || parsed.password || parsed.port)
+      throw new Error("Invalid NomadNet destination");
+    const path = decodeURIComponent(
+      parsed.pathname === "/" || !parsed.pathname ? "/page/index.mu" : parsed.pathname
+    );
+    if (/[\x00-\x20\\:?`]/.test(path) || !(/^\/page\/.+\.mu$/.test(path) || /^\/(file|media)\//.test(path)))
+      throw new Error("Invalid NomadNet page path");
+    const data = {};
+    const entries = [...parsed.searchParams];
+    if (entries.length > 8) throw new Error("Too many NomadNet link variables");
+    for (const [name, text] of entries) {
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(name) || text.length > 512 || /[\x00-\x1f\x7f]/.test(text) || Object.prototype.hasOwnProperty.call(data, "var_" + name))
+        throw new Error("Invalid NomadNet link variable");
+      data["var_" + name] = text;
+    }
+    return {
+      url: parsed.hostname.toLowerCase() + ":" + path + parsed.hash,
+      data: entries.length ? data : null
+    };
+  }
+
+  // ui/browse-filters.js
+  var browseKinds = [
+    { kind: "lxmf", label: "Stations", icon: "account" },
+    { kind: "node", label: "NomadNet", icon: "text-box-outline" },
+    { kind: "nomadpl", label: "NomadPL", icon: "web" }
+  ];
+  var storageKey = "cixnet-browse-kinds";
+  function bookmarkName(bookmark, announces) {
+    if (bookmark.name && bookmark.name !== bookmark.url) return bookmark.name;
+    const address = bookmark.url.match(
+      /^(?:nomadpl:\/\/|nomadnet:\/\/)?([0-9a-f]{32})(?=[:/]|$)/i
+    )?.[1];
+    return announces.find((item) => item.address === address?.toLowerCase())?.display_name || bookmark.name || bookmark.url;
+  }
+  function loadBrowseKinds(storage) {
+    try {
+      const saved = JSON.parse(storage.getItem(storageKey));
+      if (Array.isArray(saved))
+        return new Set(
+          saved.filter((kind) => browseKinds.some((item) => item.kind === kind))
+        );
+    } catch {
+    }
+    return new Set(browseKinds.map((item) => item.kind));
+  }
+  function saveBrowseKinds(storage, selected) {
+    try {
+      storage.setItem(storageKey, JSON.stringify([...selected]));
+    } catch {
+    }
+  }
+  var nodeNames = new Intl.Collator(void 0, {
+    sensitivity: "base",
+    numeric: true
+  });
+  var discoveryCache;
+  function discoveredNodes(announces, selected) {
+    const kinds = [...selected].sort().join(",");
+    if (discoveryCache?.announces === announces && discoveryCache.kinds === kinds)
+      return discoveryCache.nodes;
+    const nodes = announces.filter((item) => selected.has(item.kind)).sort(
+      (a, b) => nodeNames.compare(
+        a.display_name || "Unnamed station",
+        b.display_name || "Unnamed station"
+      ) || nodeNames.compare(a.address, b.address)
+    );
+    discoveryCache = { announces, kinds, nodes };
+    return nodes;
+  }
+
+  // ui/micron-images.js
+  function imageMime(bytes) {
+    const starts = (values) => values.every((value, index) => bytes[index] === value);
+    if (starts([137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
+    if (starts([255, 216, 255])) return "image/jpeg";
+    const text = (start2, end) => String.fromCharCode(...bytes.slice(start2, end));
+    if (["GIF87a", "GIF89a"].includes(text(0, 6))) return "image/gif";
+    if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
+    return null;
+  }
+  var AUTO_IMAGE_BYTES = 64 * 1024;
+  function trimImageCaches(pages, limit = 16 * 1024 * 1024) {
+    let retained = 0;
+    for (const page of [...pages].reverse()) {
+      if (!page.images) continue;
+      for (const [target, blob] of page.images) {
+        if (retained + blob.size > limit) page.images.delete(target);
+        else retained += blob.size;
+      }
+    }
+  }
+  function loadMicronImage(page, target, image, trimCache = () => {
+  }) {
+    if (target.startsWith(":/")) target = target.slice(1);
+    const owner = model.active.id;
+    const active = () => image.isConnected && model.active?.id === owner;
+    page.images || (page.images = /* @__PURE__ */ new Map());
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Load image";
+    image.after(button);
+    const load = async (automatic = false) => {
+      if (!active()) return;
+      button.disabled = true;
+      button.textContent = "Loading image\u2026";
+      let request;
+      try {
+        if (!/^(?:[0-9a-f]{32}:)?\/(?:file|media)\//i.test(target))
+          throw new Error("Image must use a native /media/ or /file/ address");
+        let blob = page.images.get(target);
+        if (!blob) {
+          if (page.images.size >= 8) throw new Error("Page image limit reached");
+          const job = await api("browser/open", {
+            owner,
+            url: target,
+            base: page.resolved || page.url,
+            identify: page.identify,
+            max_bytes: automatic ? AUTO_IMAGE_BYTES : null
+          });
+          request = { owner, id: job.id };
+          for (; ; ) {
+            if (!active()) return;
+            const result = await api("browser/status", request);
+            if (result.phase === "done") {
+              if (!result.download)
+                throw new Error("The image did not return a file");
+              const response = await apiResponse("browser/download", request);
+              if (!response.ok) throw new Error("Could not retrieve image");
+              const bytes = new Uint8Array(await response.arrayBuffer());
+              const mime = imageMime(bytes);
+              if (!mime) throw new Error("Unsupported image format");
+              const total = [...page.images.values()].reduce(
+                (sum, item) => sum + item.size,
+                0
+              );
+              if (total + bytes.length > 8 * 1024 * 1024 || page.images.size >= 8)
+                throw new Error("Page image limit reached");
+              blob = new Blob([bytes], { type: mime });
+              page.images.set(target, blob);
+              trimCache();
+              break;
+            }
+            if (["error", "cancelled"].includes(result.phase))
+              throw new Error(result.error || "Image request cancelled");
+            await new Promise((resolve) => setTimeout(resolve, 700));
+          }
+        }
+        if (!active()) return;
+        const url = URL.createObjectURL(blob);
+        image.onload = () => URL.revokeObjectURL(url);
+        image.onerror = () => {
+          URL.revokeObjectURL(url);
+          button.hidden = false;
+          button.textContent = "Image could not be decoded";
+        };
+        image.src = url;
+        offerPhotoSave(
+          image,
+          async () => blob,
+          target.split("/").pop() || "photo"
+        );
+        button.hidden = true;
+      } catch (error) {
+        if (active()) {
+          button.textContent = automatic ? "Load image (larger or unavailable)" : error.message;
+          button.disabled = false;
+        }
+      } finally {
+        if (request) api("browser/cancel", request).catch(() => {
+        });
+      }
+    };
+    const enqueue = (automatic) => {
+      button.disabled = true;
+      queueNativeAsset(() => load(automatic));
+    };
+    button.onclick = () => enqueue(false);
+    enqueue(!page.images.has(target));
+  }
+
+  // ui/micron.js
+  function micronColor(value) {
+    if (/^g[0-9]{2}$/.test(value || "")) {
+      const shade = Math.round(Number(value.slice(1)) * 255 / 100);
+      return `rgb(${shade}, ${shade}, ${shade})`;
+    }
+    return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || "") ? `#${value}` : null;
+  }
+  function inline(text, state) {
+    const result = [];
+    let buffer = "";
+    const flush = () => {
+      if (buffer)
+        result.push({ type: "text", text: buffer, style: { ...state.style } });
+      buffer = "";
+    };
+    for (let i = 0; i < text.length; ) {
+      if (text[i] === "\\" && i + 1 < text.length) {
+        buffer += text[i + 1];
+        i += 2;
+        continue;
+      }
+      const bareLink = text[i] === "[" && /^\[[^`\]\n]+`(?::?\/(?:page|file)\/)[^`\]\n]+\]/.test(text.slice(i));
+      if (!bareLink && (text[i] !== "`" || i + 1 >= text.length)) {
+        buffer += text[i++];
+        continue;
+      }
+      flush();
+      const command = bareLink ? "[" : text[i + 1];
+      i += bareLink ? 1 : 2;
+      const toggle = { "!": "bold", "*": "italic", _: "underline" }[command];
+      if (toggle) state.style[toggle] = !state.style[toggle];
+      else if (command === "`") {
+        state.style = {};
+        state.align = "left";
+      } else if (["c", "l", "r", "a"].includes(command))
+        state.align = { c: "center", l: "left", r: "right", a: "left" }[command];
+      else if (command === "f" || command === "b")
+        delete state.style[command === "f" ? "fg" : "bg"];
+      else if (command === "F" || command === "B") {
+        const truecolor = text[i] === "T";
+        const count = truecolor ? 6 : 3;
+        const value = text.slice(
+          i + (truecolor ? 1 : 0),
+          i + (truecolor ? 1 : 0) + count
+        );
+        const color = micronColor(value);
+        if (color) {
+          state.style[command === "F" ? "fg" : "bg"] = color;
+          i += count + (truecolor ? 1 : 0);
+        }
+      } else if (command === ":") {
+        const match = text.slice(i).match(/^[A-Za-z0-9_-]+/);
+        if (match) {
+          result.push({ type: "anchor", name: match[0] });
+          i += match[0].length;
+        }
+      } else if (command === "[") {
+        const end = text.indexOf("]", i);
+        if (end < 0) {
+          buffer += "`[";
+          continue;
+        }
+        const parts = text.slice(i, end).split("`");
+        const target = parts.length === 1 ? parts[0] : parts[1];
+        result.push({
+          type: "link",
+          label: parts.length === 1 ? target : parts[0] || target,
+          target,
+          fields: (parts[2] || "").split("|").filter(Boolean),
+          style: { ...state.style }
+        });
+        i = end + 1;
+      } else if (command === "<") {
+        const middle = text.indexOf("`", i);
+        const end = middle < 0 ? -1 : text.indexOf(">", middle + 1);
+        if (end < 0) {
+          buffer += "`<";
+          continue;
+        }
+        const spec = text.slice(i, middle).split("|");
+        const flags = spec.length > 1 ? spec[0] : "";
+        const name = spec.length > 1 ? spec[1] : spec[0];
+        const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
+        result.push({
+          type: "field",
+          style: { ...state.style },
+          kind: flags.includes("^") ? "radio" : flags.includes("?") ? "checkbox" : flags.includes("!") ? "password" : "text",
+          name,
+          value: text.slice(middle + 1, end),
+          choice: spec[2],
+          checked: spec[3] === "*",
+          width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
+          rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1)))
+        });
+        i = end + 1;
+      } else buffer += "`" + command;
+    }
+    flush();
+    if (result.length > 1e4)
+      throw new Error("This Micron line has too many elements to render.");
+    return result;
+  }
+  function tableCells(line) {
+    const cells = [];
+    let cell = "", construct = null;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "\\" && i + 1 < line.length) {
+        cell += line[i] + line[++i];
+        continue;
+      }
+      if (line[i] === "`" && ["[", "<"].includes(line[i + 1]))
+        construct = line[i + 1] === "[" ? "]" : ">";
+      if (construct && line[i] === construct) construct = null;
+      if (line[i] === "|" && !construct) {
+        cells.push(cell.trim());
+        cell = "";
+      } else cell += line[i];
+    }
+    cells.push(cell.trim());
+    if (!cells[0]) cells.shift();
+    if (!cells[cells.length - 1]) cells.pop();
+    return cells;
+  }
+  function parseMicron(source) {
+    if (typeof source !== "string" || source.length > 1024 * 1024)
+      throw new Error("Micron page exceeds the 1 MiB rendering limit.");
+    source = source.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+    const document2 = { blocks: [], fg: null, bg: null, foldGlyphs: null };
+    const state = { style: {}, align: "left", depth: 0 };
+    let literal = null, table = null;
+    for (let line of source.split("\n")) {
+      if (line === "`=") {
+        if (literal) literal = null;
+        else {
+          literal = { type: "pre", text: "", depth: state.depth };
+          document2.blocks.push(literal);
+        }
+        continue;
+      }
+      if (literal) {
+        literal.text += (line === "\\`=" ? "`=" : line) + "\n";
+        continue;
+      }
+      if (line.startsWith("#")) {
+        const color = line.match(
+          /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|g[0-9]{2})$/
+        );
+        if (color) document2[color[1]] = micronColor(color[2]);
+        const fold = line.match(/^#!fold\s+(\S+)(?:\s+(\S+))?/);
+        if (fold) document2.foldGlyphs = [fold[1], fold[2] || fold[1]];
+        continue;
+      }
+      if (/^`t(?:[lcr])?\d*$/.test(line)) {
+        if (table) table = null;
+        else {
+          const options = line.match(/^`t([lcr])?(\d*)$/);
+          table = {
+            type: "table",
+            rows: [],
+            depth: state.depth,
+            align: { l: "left", c: "center", r: "right" }[options[1]] || state.align,
+            maxWidth: Math.max(1, Math.min(1e3, Number(options[2]) || 100))
+          };
+          document2.blocks.push(table);
+        }
+        continue;
+      }
+      if (table) {
+        const cells = tableCells(line);
+        if (cells.length && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) {
+          table.header = true;
+          table.columns = cells.map(
+            (cell) => cell.endsWith(":") ? cell.startsWith(":") ? "center" : "right" : "left"
+          );
+          continue;
+        }
+        table.rows.push(cells.map((cell) => inline(cell, state)));
+        continue;
+      }
+      let escaped = line.startsWith("\\"), folded = null;
+      if (escaped) {
+        line = line.slice(1);
+        if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
+      }
+      if (!escaped && /^`[+-]>/.test(line)) {
+        folded = line[1] === "-";
+        line = line.slice(2);
+      }
+      if (!escaped && line.startsWith("<")) {
+        state.depth = 0;
+        line = line.slice(1);
+      }
+      const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
+      if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
+        line = line.replace(/^>+/, "");
+      if (heading) {
+        state.depth = Math.min(20, heading[1].length);
+        line = heading[2];
+      }
+      if (heading && !line) continue;
+      if (!escaped && line.startsWith("-")) {
+        const divider = Array.from(line.trimEnd());
+        document2.blocks.push({
+          type: "rule",
+          depth: state.depth,
+          marker: divider.length === 2 ? divider[1] : null,
+          style: { ...state.style }
+        });
+        continue;
+      }
+      if (!escaped && line.startsWith("`(")) {
+        const parts = line.slice(2, line.lastIndexOf(")")).split("`");
+        if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
+          const properties = Object.fromEntries(
+            parts.slice(1, -1).map((value) => value.split("="))
+          );
+          document2.blocks.push({
+            type: "image",
+            alt: parts[0].trim(),
+            target: parts.at(-1).trim(),
+            width: properties.w,
+            height: properties.h,
+            align: {
+              c: "center",
+              l: "left",
+              r: "right",
+              center: "center",
+              left: "left",
+              right: "right"
+            }[properties.a] || state.align,
+            depth: state.depth
+          });
+        }
+        continue;
+      }
+      if (!escaped && line.startsWith("`{")) {
+        const parts = line.slice(2, line.lastIndexOf("}")).split("`");
+        const interval = Number(parts[1]);
+        document2.blocks.push({
+          type: "partial",
+          target: parts[0],
+          interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
+          fields: (parts[2] || "").split("|").filter(Boolean),
+          depth: state.depth,
+          align: state.align
+        });
+        continue;
+      }
+      const previousStyle = heading ? { ...state.style } : null;
+      const tokens = inline(line, state);
+      if (heading) state.style = previousStyle;
+      const block = {
+        type: heading ? "heading" : "line",
+        depth: state.depth,
+        align: state.align,
+        inlines: tokens
+      };
+      if (heading) {
+        block.anchor = tokens.map((token) => token.text || token.label || "").join("").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+        block.folded = folded;
+      }
+      document2.blocks.push(block);
+      if (document2.blocks.length > 1e4)
+        throw new Error("This page has too many lines to render.");
+    }
+    return document2;
+  }
+  function styleElement(element, style = {}) {
+    if (style.bold) element.style.fontWeight = "bold";
+    if (style.italic) element.style.fontStyle = "italic";
+    if (style.underline) element.style.textDecoration = "underline";
+    if (style.fg) element.style.color = style.fg;
+    if (style.bg) element.style.backgroundColor = style.bg;
+  }
+  function appendTokens(element, tokens, onLink) {
+    for (const token of tokens) {
+      let node;
+      if (token.type === "anchor") {
+        node = document.createElement("span");
+        node.dataset.micronAnchor = token.name;
+      } else if (token.type === "link") {
+        if (/^https?:\/\//i.test(token.target)) {
+          node = document.createElement("a");
+          node.href = token.target;
+          node.target = "_blank";
+          node.rel = "noopener noreferrer";
+        } else {
+          node = document.createElement("button");
+          node.type = "button";
+          node.onclick = () => onLink(token.target, token.fields, node);
+        }
+        node.textContent = token.label;
+        node.className = "micron-link";
+      } else if (token.type === "field") {
+        node = document.createElement("label");
+        const input = document.createElement(
+          token.kind === "text" && token.rows > 1 ? "textarea" : "input"
+        );
+        input.dataset.micronField = token.name;
+        input.setAttribute("aria-label", token.name);
+        if (input.tagName === "INPUT") input.type = token.kind;
+        if (["radio", "checkbox"].includes(token.kind)) {
+          input.name = "micron-" + token.name;
+          input.value = token.choice || token.value || "1";
+          input.checked = token.checked;
+          node.append(input, document.createTextNode(token.value));
+        } else {
+          input.value = token.value;
+          input.style.width = `${token.width}ch`;
+          input.style.maxWidth = "100%";
+          if (input.tagName === "TEXTAREA") input.rows = Math.min(20, token.rows);
+          node.append(input);
+        }
+      } else {
+        node = document.createElement("span");
+        node.textContent = token.text;
+      }
+      styleElement(node, token.style);
+      element.append(node);
+    }
+  }
+  function micronArtBlocks(blocks) {
+    const result = [];
+    for (const block of blocks) {
+      const text = block.inlines?.every(
+        (token) => ["text", "link"].includes(token.type)
+      ) ? block.inlines.map((token) => token.text ?? token.label).join("") : "";
+      const previous = result.at(-1);
+      const firstRow = previous?.type === "art" ? previous.lines[0].map((token) => token.text ?? token.label ?? "").join("") : "";
+      const framedRow = /^[║│┃].*[║│┃]$/.test(text) && /^[╔┌┏]/.test(firstRow) && text.length === firstRow.length;
+      const ink = text.replace(/\s/g, "");
+      const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
+      const boxRow = pixels >= 2 && pixels >= ink.length / 2;
+      const asciiRow = text.length >= 16 && ink.length >= 6 && /^[_/\\|()[\]`'^~+\-= .,]+$/.test(text);
+      const paintedSpace = !ink && block.inlines?.some((token) => token.style?.bg) && result.at(-1)?.type === "art";
+      if (block.type === "line" && (boxRow || asciiRow || paintedSpace || framedRow)) {
+        if (previous?.type === "art" && previous.depth === block.depth && previous.align === block.align)
+          previous.lines.push(block.inlines);
+        else
+          result.push({
+            ...block,
+            type: "art",
+            ascii: asciiRow,
+            lines: [block.inlines]
+          });
+      } else result.push(block);
+    }
+    return result;
+  }
+  var artLayouts = /* @__PURE__ */ new WeakMap();
+  function fitMicronArt(root) {
+    const frames = [...root.querySelectorAll(".micron-art")];
+    if (!frames.length) return;
+    const fit = () => {
+      for (const frame of frames) {
+        const grid = frame.firstElementChild;
+        const width = frame.clientWidth;
+        if (!width || !grid.offsetWidth) continue;
+        const scale = Math.min(1, width / grid.offsetWidth);
+        grid.style.transform = `scale(${scale})`;
+        const height = `${Math.ceil(grid.offsetHeight * scale)}px`;
+        if (frame.style.height !== height) frame.style.height = height;
+        const remaining = Math.max(0, width - grid.offsetWidth * scale);
+        grid.style.marginLeft = `${frame.style.textAlign === "center" ? remaining / 2 : frame.style.textAlign === "right" ? remaining : 0}px`;
+      }
+    };
+    fit();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(fit);
+      for (const frame of frames) {
+        observer.observe(frame);
+        observer.observe(frame.firstElementChild);
+      }
+      artLayouts.set(root, observer);
+    }
+  }
+  function disposeMicron(root) {
+    if (!root) return;
+    for (const element of [root, ...root.querySelectorAll("*")]) {
+      artLayouts.get(element)?.disconnect();
+      artLayouts.delete(element);
+    }
+  }
+  function renderMicron(root, source, onLink, onImage = null, onPartial = null) {
+    const page = parseMicron(source);
+    disposeMicron(root);
+    root.replaceChildren();
+    root.style.color = page.fg || "";
+    root.style.backgroundColor = page.bg || "";
+    const folds = [];
+    for (const block of micronArtBlocks(page.blocks)) {
+      if (block.type === "heading")
+        while (folds.length && block.depth <= folds[folds.length - 1].depth)
+          folds.pop();
+      let parent = folds.length ? folds[folds.length - 1].node : root;
+      let element;
+      if (block.type === "art") {
+        element = document.createElement("div");
+        const grid = document.createElement("div");
+        grid.className = "micron-art-grid";
+        if (block.ascii) grid.classList.add("micron-ascii-grid");
+        for (const tokens of block.lines) {
+          const row = document.createElement("div");
+          appendTokens(row, tokens, onLink);
+          for (const span of row.querySelectorAll("span")) {
+            if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
+              continue;
+            const parts = span.textContent.split(/([\u2800-\u28ff])/);
+            span.replaceChildren();
+            for (const part of parts) {
+              if (!part) continue;
+              if (/^[\u2800-\u28ff]$/.test(part)) {
+                const cell = document.createElement("span");
+                cell.className = "micron-braille-cell";
+                cell.textContent = part;
+                span.append(cell);
+              } else span.append(document.createTextNode(part));
+            }
+          }
+          grid.append(row);
+        }
+        element.append(grid);
+        parent.append(element);
+      } else if (block.type === "partial") {
+        element = document.createElement("div");
+        element.textContent = "Loading embedded page\u2026";
+        parent.append(element);
+        if (onPartial) onPartial(block, element);
+        else element.textContent = "Embedded page loading is unavailable";
+      } else if (block.type === "image") {
+        element = document.createElement("div");
+        const image = document.createElement("img");
+        image.alt = block.alt;
+        image.style.maxWidth = "100%";
+        image.style.objectFit = "contain";
+        for (const dimension of ["width", "height"]) {
+          const value = block[dimension];
+          if (value === "n") image.style[dimension] = "auto";
+          else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
+            image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
+          else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
+            image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
+        }
+        element.append(image);
+        parent.append(element);
+        if (onImage) onImage(block.target, image);
+      } else if (block.type === "heading" && block.folded !== null) {
+        const details = document.createElement("details");
+        details.open = !block.folded;
+        if (page.foldGlyphs) {
+          details.classList.add("micron-custom-fold");
+          details.style.setProperty(
+            "--fold-open",
+            JSON.stringify(page.foldGlyphs[0])
+          );
+          details.style.setProperty(
+            "--fold-closed",
+            JSON.stringify(page.foldGlyphs[1])
+          );
+        }
+        parent.append(details);
+        element = document.createElement("summary");
+        details.append(element);
+        folds.push({ depth: block.depth, node: details });
+        appendTokens(element, block.inlines, onLink);
+      } else if (block.type === "rule" && block.marker) {
+        element = document.createElement("div");
+        element.className = "micron-character-rule";
+        element.setAttribute("role", "separator");
+        styleElement(element, block.style);
+        element.textContent = block.marker.repeat(512);
+        parent.append(element);
+      } else if (block.type === "table") {
+        element = document.createElement("table");
+        element.style.maxWidth = `${block.maxWidth}ch`;
+        element.style.width = "100%";
+        element.style.tableLayout = "fixed";
+        if (block.align === "center") element.style.marginInline = "auto";
+        else if (block.align === "right") element.style.marginLeft = "auto";
+        block.rows.forEach((row, index) => {
+          const tr = document.createElement("tr");
+          row.forEach((tokens, column) => {
+            const td = document.createElement(
+              block.header && index === 0 ? "th" : "td"
+            );
+            td.style.textAlign = block.columns?.[column] || "left";
+            appendTokens(td, tokens, onLink);
+            tr.append(td);
+          });
+          element.append(tr);
+        });
+        parent.append(element);
+      } else {
+        element = document.createElement(
+          block.type === "pre" ? "pre" : block.type === "rule" ? "hr" : block.type === "heading" ? `h${Math.max(1, Math.min(6, block.depth))}` : "div"
+        );
+        if (block.inlines) appendTokens(element, block.inlines, onLink);
+        else if (block.text) element.textContent = block.text;
+        parent.append(element);
+      }
+      if (block.type === "rule") styleElement(element, block.style);
+      element.classList.add("micron-" + block.type);
+      element.style.textAlign = block.align || "left";
+      element.style.marginInline = `${Math.max(0, block.depth - 1) * 2}ch`;
+      if (block.type === "table") {
+        if (block.align === "center") element.style.marginInline = "auto";
+        else if (block.align === "right") element.style.marginLeft = "auto";
+      }
+      if (block.anchor) element.dataset.micronAnchor = block.anchor;
+    }
+    fitMicronArt(root);
+  }
+  function collectMicronFields(root, selectors) {
+    const data = /* @__PURE__ */ Object.create(null);
+    for (const entry of selectors) {
+      const split = entry.indexOf("=");
+      if (split > 0)
+        data["var_" + entry.slice(0, split)] = entry.slice(split + 1);
+    }
+    for (const input of root.querySelectorAll("[data-micron-field]")) {
+      const name = input.dataset.micronField;
+      if (!selectors.includes("*") && !selectors.includes(name)) continue;
+      if (["checkbox", "radio"].includes(input.type) && !input.checked) continue;
+      const key = "field_" + name;
+      data[key] = input.type === "checkbox" && data[key] ? data[key] + "," + input.value : input.value;
+    }
+    return data;
+  }
+
+  // ui/browser-ui.js
+  var sessions = /* @__PURE__ */ new Map();
+  var generation = 0;
+  var timer2 = null;
+  var currentJob = null;
+  var finishLoading = () => {
+  };
+  var pendingNavigation = null;
+  var onMessage;
+  var nodeSignature = "";
+  var selectedBrowseKinds;
+  var discoveredPage = 0;
+  var discoveredQuery = "";
+  function browseSelection() {
+    if (!selectedBrowseKinds) {
+      try {
+        selectedBrowseKinds = loadBrowseKinds(localStorage);
+      } catch {
+        selectedBrowseKinds = new Set(browseKinds.map((item) => item.kind));
+      }
+    }
+    return selectedBrowseKinds;
+  }
+  var frameContext = null;
+  var mountedOwner = null;
+  var pagePartials = null;
+  function resetBrowser() {
+    leaveBrowser();
+    frameContext = null;
+    mountedOwner = null;
+    disposeMicron($("browser-document"));
+    $("browse-detail").replaceChildren();
+  }
+  function session() {
+    const owner = model.active.id;
+    if (!sessions.has(owner))
+      sessions.set(owner, {
+        history: [],
+        index: -1,
+        bookmarks: []
+      });
+    return sessions.get(owner);
+  }
+  function initBrowser(callbacks) {
+    onMessage = callbacks.onMessage;
+    window.addEventListener("message", receiveFrameNavigation);
+    const body = document.querySelector(".app-body");
+    const resize = $("sidebar-resize");
+    const saveWidth = (value) => {
+      const width = Math.max(180, Math.min(430, value));
+      body.style.setProperty("--sidebar-width", width + "px");
+      resize.setAttribute("aria-valuenow", String(width));
+      try {
+        localStorage.setItem("cixnet-sidebar-width", String(width));
+      } catch {
+      }
+    };
+    try {
+      saveWidth(Number(localStorage.getItem("cixnet-sidebar-width")) || 260);
+      body.classList.toggle(
+        "sidebar-collapsed",
+        localStorage.getItem("cixnet-sidebar-hidden") === "true"
+      );
+    } catch {
+      saveWidth(260);
+    }
+    $("sidebar-toggle").onclick = toggleSidebar;
+    resize.onpointerdown = (event) => {
+      resize.setPointerCapture(event.pointerId);
+      resize.onpointermove = (move) => saveWidth(move.clientX - body.getBoundingClientRect().left);
+      resize.onpointerup = () => {
+        resize.onpointermove = null;
+      };
+      resize.onlostpointercapture = () => {
+        resize.onpointermove = null;
+      };
+    };
+    resize.onkeydown = (event) => {
+      if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+        event.preventDefault();
+        saveWidth(
+          Number(resize.getAttribute("aria-valuenow")) + (event.key === "ArrowLeft" ? -10 : 10)
+        );
+      }
+    };
+  }
+  function leaveBrowser() {
+    pagePartials?.close();
+    pagePartials = null;
+    finishLoading();
+    frameContext?.finishActivity?.();
+    pendingNavigation = null;
+    generation++;
+    clearTimeout(timer2);
+    if (currentJob)
+      api("browser/cancel", currentJob).catch(() => {
+      });
+    currentJob = null;
+  }
+  function renderBrowse() {
+    if (mountedOwner === model.active.id) {
+      renderBrowseNodes();
+      updateButtons();
+      return;
+    }
+    resetBrowser();
+    mountedOwner = model.active.id;
+    const state = session();
+    $("browse-detail").innerHTML = `<section class="nomad-browser"><header class="browser-toolbar">
+    <div class="browser-topline"><button type="button" id="browser-nodes" title="Show sites" aria-label="Show sites">\u2630</button><button type="button" id="browser-back" title="Back" aria-label="Previous page">\u2190</button><button type="button" id="browser-forward" title="Forward" aria-label="Next page">\u2192</button><button type="button" id="browser-reload" title="Refresh" aria-label="Reload page">\u21BB</button>
+    <form id="browser-address-form" class="address-bar"><input id="browser-address" aria-label="Network address" placeholder="Enter a name or address" autocomplete="off" required><button type="button" id="browser-identify" aria-label="Identify to site" aria-pressed="false" title="Identify to site as ${escapeHTML(model.active.nickname)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg></button><button type="button" id="browser-bookmark" aria-label="Bookmark page" title="Bookmark page">\u2606</button></form>
+    <button type="button" id="browser-external" title="Open in external browser" aria-label="Open in external browser">\u2197</button><button type="button" id="browser-dns" title="Name servers">DNS</button><button type="button" id="browser-source" title="View source" aria-label="View source">&lt;/&gt;</button><button type="button" id="browser-stop" hidden aria-label="Stop loading">\xD7</button></div><p id="browser-status" role="status"></p></header>
+    <div id="browser-document" class="micron-document"><h1>Browse the network</h1><p>Choose a discovered node or enter its page destination address.</p><p>Use the node address, not its identity hash or messaging address.</p></div></section>`;
+    $("browser-dns").onclick = () => renderDNS();
+    $("browser-external").onclick = async () => {
+      const page = state.history[state.index];
+      if (!page) return;
+      try {
+        const named = page.url.startsWith("nomadpl://") ? page.url : page.resolved;
+        const result = await api("browser/external", {
+          owner: model.active.id,
+          url: named,
+          identify: page.identify,
+          launch: true
+        });
+        if (result.launched) {
+          showToast("External browser bridge opened. Keep ciXnet running.");
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = result.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Open local browser bridge";
+        $("browser-status").replaceChildren(link);
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+    $("browser-identify").setAttribute(
+      "aria-pressed",
+      String(state.history[state.index]?.identify || false)
+    );
+    $("browser-identify").onclick = async () => {
+      const page = state.history[state.index];
+      if (!page) return;
+      try {
+        const choice = await api("browser/identify", {
+          owner: model.active.id,
+          url: page.identityURL || page.url,
+          identify: !page.identify
+        });
+        page.identify = choice.identify;
+        $("browser-identify").setAttribute("aria-pressed", String(page.identify));
+        showToast(
+          page.identify ? "Identify enabled for this node" : "Identify disabled for this node"
+        );
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+    $("browser-address-form").onsubmit = (event) => {
+      event.preventDefault();
+      openBrowserURL($("browser-address").value);
+    };
+    $("browser-nodes").onclick = toggleSidebar;
+    $("browser-back").onclick = () => showHistory(state.index - 1);
+    $("browser-forward").onclick = () => showHistory(state.index + 1);
+    $("browser-reload").onclick = () => {
+      if (state.index >= 0)
+        openBrowserURL(state.history[state.index].url, null, true);
+    };
+    $("browser-stop").onclick = () => {
+      if (frameContext?.frame.isConnected && frameContext.channel) {
+        frameContext.frame.contentWindow.postMessage(
+          { type: "cixnet-stop", channel: frameContext.channel },
+          frameContext.origin
+        );
+      }
+      leaveBrowser();
+      $("browser-status").textContent = "Request cancelled";
+      $("browser-stop").hidden = true;
+    };
+    $("browser-bookmark").onclick = bookmarkCurrent;
+    $("browser-source").onclick = async () => {
+      if (state.index < 0) return;
+      const page = state.history[state.index];
+      const owner2 = model.active.id;
+      try {
+        const source = page.frame ? (await api("browser/source", {
+          owner: owner2,
+          url: page.sourceResolved || page.resolved,
+          source_id: page.sourceId,
+          identify: page.identify
+        })).source : page.source;
+        if (model.active?.id !== owner2 || model.tab !== "browse") return;
+        const dialog2 = document.createElement("dialog");
+        dialog2.className = "source-dialog";
+        const close = document.createElement("button");
+        close.textContent = "Close source";
+        const pre = document.createElement("pre");
+        pre.textContent = source;
+        close.onclick = () => dialog2.close();
+        dialog2.onclose = () => dialog2.remove();
+        dialog2.append(close, pre);
+        document.body.append(dialog2);
+        dialog2.showModal();
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+    renderBrowseNodes();
+    if (state.index >= 0) paint2(state.history[state.index]);
+    updateButtons();
+    const owner = model.active.id;
+    api("browser/bookmarks", { owner }).then((result) => {
+      if (model.active?.id !== owner) return;
+      state.bookmarks = result.bookmarks;
+      if (model.tab === "browse") {
+        renderBrowseNodes();
+        updateButtons();
+      }
+    }).catch((error) => showToast(error.message));
+  }
+  function updateButtons() {
+    if (!$("browser-back")) return;
+    const state = session();
+    const unsynced = Boolean(
+      state.history[state.index]?.frame && frameContext?.frame.isConnected && frameContext.unsynced
+    );
+    $("browser-source").disabled = state.index < 0 || unsynced;
+    $("browser-external").disabled = state.index < 0 || unsynced;
+    $("browser-back").disabled = state.index <= 0;
+    $("browser-forward").disabled = state.index >= state.history.length - 1;
+    $("browser-reload").disabled = state.index < 0;
+    $("browser-bookmark").disabled = state.index < 0;
+    const marked = state.index >= 0 && state.bookmarks.some((item) => item.url === state.history[state.index].url);
+    $("browser-bookmark").textContent = marked ? "\u2605" : "\u2606";
+    $("browser-bookmark").title = marked ? "Remove bookmark" : unsynced ? "Bookmark address shown" : "Bookmark page";
+    $("browser-bookmark").setAttribute(
+      "aria-label",
+      marked ? "Remove bookmark" : unsynced ? "Bookmark address shown" : "Bookmark page"
+    );
+  }
+  function renderBrowseNodes() {
+    if (model.tab !== "browse" || !model.active) return;
+    const state = session();
+    const query = $("search").value.toLowerCase();
+    const selectedKinds = browseSelection();
+    const pageQuery = JSON.stringify([
+      query,
+      [...selectedKinds],
+      model.active.id
+    ]);
+    if (pageQuery !== discoveredQuery) {
+      discoveredQuery = pageQuery;
+      discoveredPage = 0;
+    }
+    const nodes = discoveredNodes(model.network.announces, selectedKinds);
+    const signature2 = JSON.stringify([
+      state.bookmarks,
+      [...selectedKinds],
+      state.history[state.index]?.url,
+      nodes.map(
+        /** Index announced display names by their destination address. */
+        ({
+          address,
+          display_name,
+          kind,
+          received
+        }) => ({ address, display_name, kind, freshness: freshness(received) })
+      ),
+      query,
+      model.active.id,
+      discoveredPage
+    ]);
+    if (signature2 === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
+      return;
+    nodeSignature = signature2;
+    $("list-content").dataset.browserNodes = "true";
+    $("list-content").replaceChildren();
+    for (const [title, entries] of [
+      [
+        "Bookmarks",
+        state.bookmarks.map((item) => ({
+          ...item,
+          name: bookmarkName(item, model.network.announces)
+        }))
+      ],
+      [
+        "Discovered nodes",
+        nodes.map((item) => ({
+          name: item.display_name || "Unnamed station",
+          kind: item.kind,
+          received: item.received,
+          address: item.address,
+          url: item.kind === "nomadpl" ? `nomadpl://${item.address}/` : `${item.address}:/page/index.mu`
+        }))
+      ]
+    ]) {
+      const heading = document.createElement("h3");
+      heading.className = "browser-list-heading";
+      heading.textContent = title;
+      $("list-content").append(heading);
+      if (title === "Discovered nodes") {
+        const filters = document.createElement("div");
+        filters.className = "browse-kind-filters";
+        filters.setAttribute("role", "group");
+        filters.setAttribute("aria-label", "Show discovered services");
+        for (const item of browseKinds) {
+          const toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.className = "browse-kind-filter entry-" + { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
+          const enabled = selectedKinds.has(item.kind);
+          toggle.setAttribute("aria-label", item.label);
+          toggle.setAttribute("aria-pressed", String(enabled));
+          toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
+          toggle.innerHTML = serviceIcon(item.icon);
+          toggle.onclick = () => {
+            if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
+            else selectedKinds.add(item.kind);
+            try {
+              saveBrowseKinds(localStorage, selectedKinds);
+            } catch {
+            }
+            renderBrowseNodes();
+            $("list-content").querySelector(`[aria-label="${item.label}"]`)?.focus();
+          };
+          filters.append(toggle);
+        }
+        heading.classList.add("browser-discovered-heading");
+        heading.append(filters);
+      }
+      let count = 0;
+      let matching = entries.filter(
+        (item) => `${item.name} ${item.url}`.toLowerCase().includes(query)
+      );
+      if (title === "Discovered nodes") {
+        const pages = Math.max(1, Math.ceil(matching.length / 100));
+        discoveredPage = Math.min(discoveredPage, pages - 1);
+        const navigation = document.createElement("div");
+        navigation.className = "announce-page";
+        navigation.setAttribute("aria-label", "Discovered node pages");
+        const count2 = document.createElement("span");
+        count2.textContent = `${discoveredPage + 1} / ${pages} \xB7 ${matching.length}`;
+        for (const [label, direction] of [
+          ["Previous", -1],
+          ["Next", 1]
+        ]) {
+          const button = document.createElement("button");
+          button.textContent = label;
+          button.disabled = direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
+          button.onclick = () => {
+            discoveredPage += direction;
+            renderBrowseNodes();
+            $("list-content").scrollTop = 0;
+          };
+          navigation.append(button);
+        }
+        navigation.insertBefore(count2, navigation.lastChild);
+        $("list-content").append(navigation);
+        matching = matching.slice(
+          discoveredPage * 100,
+          (discoveredPage + 1) * 100
+        );
+      }
+      for (const entry of matching) {
+        const button = document.createElement("button");
+        button.className = "browser-site";
+        button.title = entry.url;
+        if (entry.received) applyFreshness(button, entry.received);
+        const name = document.createElement("strong");
+        name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
+        const address = document.createElement("small");
+        const kind = entry.kind === "lxmf" ? "station" : entry.url.startsWith("nomadpl://") ? "nomadpl" : "nomadnet";
+        button.classList.add("entry-" + kind);
+        const selected = entry.url === state.history[state.index]?.url;
+        button.classList.toggle("entry-selected", selected);
+        button.setAttribute("aria-current", selected ? "page" : "false");
+        address.className = "entry-kind";
+        address.textContent = {
+          station: "Station",
+          nomadpl: "NomadPL",
+          nomadnet: "NomadNet"
+        }[kind];
+        button.append(name, address);
+        button.onclick = () => kind === "station" ? onMessage(entry.address) : openBrowserURL(entry.url);
+        $("list-content").append(button);
+        count++;
+      }
+      if (!count) {
+        const empty = document.createElement("p");
+        empty.className = "browser-list-empty";
+        empty.textContent = query ? "No matches" : title === "Bookmarks" ? "Use \u2606 to save a page." : !selectedKinds.size ? "All service types are hidden." : "No matching services discovered yet.";
+        $("list-content").append(empty);
+      }
+    }
+  }
+  function paint2(page) {
+    disposeMicron($("browser-document"));
+    pagePartials?.close();
+    pagePartials = null;
+    $("browser-address").value = page.url;
+    $("browser-identify").setAttribute(
+      "aria-pressed",
+      String(page.identify || false)
+    );
+    $("browser-document").dataset.source = "false";
+    if (page.sourceView) {
+      const pre = document.createElement("pre");
+      pre.textContent = page.source;
+      $("browser-document").replaceChildren(pre);
+      $("browser-status").textContent = "Page source";
+      updateButtons();
+      return;
+    }
+    if (page.frame) {
+      const frame = document.createElement("iframe");
+      frame.title = "NomadPL page";
+      frame.className = "nomadpl-frame";
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-forms allow-same-origin allow-downloads"
+      );
+      frameContext = {
+        frame,
+        owner: model.active.id,
+        origin: new URL(page.frame).origin,
+        id: crypto.randomUUID(),
+        logicalHost: new URL(page.url).hostname,
+        destination: new URL(page.resolved || page.url).hostname
+      };
+      const context = frameContext;
+      context.finishActivity = beginActivity("Loading NomadPL page");
+      finishLoading = () => context.finishActivity();
+      frame.onload = () => {
+        if (frameContext !== context || !frame.isConnected) return;
+        context.finishActivity();
+        context.loading = false;
+        $("browser-stop").hidden = true;
+        const loaded = Date.now();
+        setTimeout(() => {
+          if (frameContext !== context || !frame.isConnected || context.reportAt && context.reportAt >= loaded - 1e3)
+            return;
+          context.unsynced = true;
+          $("browser-status").textContent = "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
+          updateButtons();
+        }, 1200);
+      };
+      page.frameRun = frameContext.id;
+      page.navId = null;
+      frame.src = page.frame;
+      $("browser-document").replaceChildren(frame);
+      $("browser-status").textContent = "Loading NomadPL page\u2026";
+      $("browser-stop").hidden = false;
+      updateButtons();
+      renderBrowseNodes();
+      return;
+    }
+    try {
+      const root = $("browser-document");
+      const owner = model.active.id;
+      const trimImages = () => {
+        const older = [...sessions.values()].flatMap((state) => state.history).filter((item) => item !== page);
+        trimImageCaches([...older, page]);
+      };
+      const renderFragment = (element, source, base, depth) => renderMicron(
+        element,
+        source,
+        (target, fields, origin) => navigateLink(target, fields, base, origin),
+        (target, image) => {
+          const absolute = target.startsWith(":/") ? base.split(":")[0] + target : target.startsWith("/") ? base.split(":")[0] + ":" + target : target;
+          loadMicronImage(page, absolute, image, trimImages);
+        },
+        (block, node) => pagePartials.add(block, node, base, depth)
+      );
+      pagePartials = new MicronPartials({
+        request: (url, base, data, signal) => queueNativeAsset(
+          () => requestPartial(api, owner, page.identify, url, base, data, signal)
+        ),
+        render: renderFragment,
+        visible: () => !document.hidden && model.tab === "browse" && model.active?.id === owner,
+        fields: (selectors) => collectMicronFields(root, selectors)
+      });
+      renderMicron(
+        root,
+        page.source,
+        (target, fields, origin) => navigateLink(target, fields, null, origin),
+        (target, image) => loadMicronImage(page, target, image, trimImages),
+        (block, node) => pagePartials.add(block, node, page.resolved || page.url)
+      );
+    } catch (error) {
+      $("browser-document").textContent = error.message;
+      $("browser-status").textContent = "This page could not be rendered. View source is still available.";
+      updateButtons();
+      return;
+    }
+    $("browser-status").textContent = "";
+    updateButtons();
+    renderBrowseNodes();
+  }
+  function showHistory(index) {
+    const state = session();
+    if (index < 0 || index >= state.history.length) return;
+    leaveBrowser();
+    const target = state.history[index];
+    if (frameContext?.frame.isConnected && target.frameRun === frameContext.id && target.navId) {
+      frameContext.frame.contentWindow.postMessage(
+        {
+          type: "cixnet-history",
+          channel: frameContext.channel,
+          delta: index - state.index
+        },
+        frameContext.origin
+      );
+      return;
+    }
+    state.index = index;
+    paint2(target);
+  }
+  function jump(anchor, origin = null) {
+    jumpMicronAnchor($("browser-document"), anchor, origin);
+  }
+  function navigateLink(target, fields = [], base = null, origin = null) {
+    if (target.startsWith("p:")) {
+      pagePartials?.refresh(target.slice(2).split(/[,|]/));
+      return;
+    }
+    if (target.startsWith("#")) {
+      jump(target.slice(1), origin);
+      return;
+    }
+    const message = lxmfAddress(target);
+    if (message) {
+      onMessage(message);
+      return;
+    }
+    const data = fields.length ? collectMicronFields($("browser-document"), fields) : null;
+    openBrowserURL(target, data, false, false, base);
+  }
+  async function openBrowserURL(url, data = null, replace = false, sourceView = false, requestBase = null) {
+    if (model.tab !== "browse" || !$("browser-document")) return;
+    try {
+      const native = nomadnetLink(url);
+      if (native) {
+        if (native.data && data)
+          throw new Error("Conflicting NomadNet link variables");
+        url = native.url;
+        data = native.data || data;
+      }
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
+    const recipient = lxmfAddress(url);
+    if (recipient) {
+      onMessage(recipient);
+      return;
+    }
+    const navigationKey = JSON.stringify([
+      model.active.id,
+      url,
+      data,
+      sourceView
+    ]);
+    if (pendingNavigation === navigationKey) return;
+    leaveBrowser();
+    pendingNavigation = navigationKey;
+    const ticket = generation;
+    const owner = model.active.id;
+    const state = session();
+    const base = requestBase || state.history[state.index]?.resolved || state.history[state.index]?.url;
+    const anchor = url.includes("#") ? url.slice(url.indexOf("#") + 1) : data?.var_anchor ?? null;
+    document.querySelector(".app-body").classList.add("mobile-content");
+    $("browser-stop").hidden = false;
+    $("browser-status").textContent = "Finding node\u2026";
+    const endActivity = beginActivity("Loading page");
+    const finish = () => {
+      endActivity();
+      if (ticket === generation) pendingNavigation = null;
+    };
+    finishLoading = finish;
+    const active = () => ticket === generation && model.active?.id === owner;
+    try {
+      const choice = await api("browser/identify", { owner, url, base });
+      if (!active()) return;
+      const identify = choice.identify;
+      $("browser-identify").setAttribute("aria-pressed", String(identify));
+      const job = await api("browser/open", {
+        owner,
+        url,
+        base,
+        data,
+        identify,
+        source: sourceView
+      });
+      if (!active()) {
+        api("browser/cancel", { owner, id: job.id }).catch(() => {
+        });
+        return;
+      }
+      currentJob = { owner, id: job.id };
+      const poll2 = async () => {
+        if (!active()) return;
+        try {
+          const result = await api("browser/status", { owner, id: job.id });
+          if (!active()) return;
+          if (result.phase === "done") {
+            if (result.download) {
+              const response = await apiResponse("browser/download", {
+                owner,
+                id: job.id
+              });
+              if (!response.ok)
+                throw new Error("Could not retrieve the downloaded file");
+              if (!active()) return;
+              const blob = await response.blob();
+              api("browser/cancel", { owner, id: job.id }).catch(() => {
+              });
+              await saveBlob(blob, result.download.name);
+              currentJob = null;
+              $("browser-stop").hidden = true;
+              finish();
+              $("browser-status").textContent = `Downloaded ${result.download.name} \xB7 ${result.download.size.toLocaleString()} bytes`;
+              return;
+            }
+            const page = {
+              url: result.requested_url || result.url,
+              resolved: result.url,
+              source: result.source,
+              frame: result.frame,
+              sourceView,
+              identify,
+              identityURL: choice.url
+            };
+            api("browser/cancel", { owner, id: job.id }).catch(() => {
+            });
+            if (replace && state.index >= 0) state.history[state.index] = page;
+            else {
+              state.history.splice(state.index + 1);
+              state.history.push(page);
+              if (state.history.length > 30) state.history.shift();
+              state.index = state.history.length - 1;
+            }
+            currentJob = null;
+            $("browser-stop").hidden = true;
+            finish();
+            paint2(page);
+            if (anchor !== null) jump(anchor);
+            return;
+          }
+          if (["error", "cancelled"].includes(result.phase))
+            throw new Error(result.error || "Request cancelled");
+          $("browser-status").textContent = `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}\u2026 ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
+          timer2 = setTimeout(poll2, 700);
+        } catch (error) {
+          if (active()) {
+            $("browser-status").textContent = error.message;
+            $("browser-stop").hidden = true;
+            finish();
+            currentJob = null;
+          }
+        }
+      };
+      await poll2();
+    } catch (error) {
+      if (active()) {
+        $("browser-status").textContent = error.message;
+        $("browser-stop").hidden = true;
+        finish();
+      }
+    }
+  }
+  async function bookmarkCurrent() {
+    const state = session();
+    const page = state.history[state.index];
+    if (!page) return;
+    const owner = model.active.id;
+    const existing = state.bookmarks.find((item) => item.url === page.url);
+    const button = $("browser-bookmark");
+    if (button.disabled) return;
+    button.disabled = true;
+    const suggested = bookmarkName({ url: page.url }, model.network.announces);
+    const name = existing?.name || page.title?.slice(0, 100) || (suggested !== page.url ? suggested.slice(0, 100) : "") || $("browser-document").querySelector("h1,h2,h3,summary")?.textContent.slice(0, 100) || page.url.slice(0, 100);
+    try {
+      const result = await api("browser/bookmark", {
+        owner,
+        url: page.url,
+        name,
+        remove: Boolean(existing)
+      });
+      state.bookmarks = result.bookmarks;
+      showToast(existing ? "Removed from favourites" : "Saved to favourites");
+      if (model.active?.id === owner && model.tab === "browse") {
+        renderBrowseNodes();
+        updateButtons();
+      }
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      if (model.active?.id === owner && model.tab === "browse") updateButtons();
+    }
+  }
+  async function renderDNS(address = null) {
+    leaveBrowser();
+    $("browser-stop").hidden = true;
+    const owner = model.active.id;
+    try {
+      const result = await api("dns/list", { owner });
+      if (owner !== model.active?.id || model.tab !== "browse") return;
+      const root = $("browser-document");
+      root.innerHTML = `<h1>Name servers</h1><p>Saved servers apply to all identities on this client and survive restarts. A local suffix selects a server: home.cix asks the .cix server for home. For a record named home.ret, use home.ret.cix.</p><form id="dns-form"><label>Server destination<input id="dns-address" required pattern="[a-fA-F0-9]{32}" maxlength="32"></label><label>Local suffix<input id="dns-suffix" value=".cix" required maxlength="33"></label><button class="primary">Save DNS server</button></form><h2>Saved servers</h2><div id="dns-saved"></div><h2>Discovered servers</h2><div id="dns-discovered"></div><p>Discovery listens for announcements; servers are never selected automatically.</p>`;
+      if (address) {
+        $("dns-address").value = address;
+        $("dns-suffix").focus();
+      }
+      for (const server of result.saved) {
+        const row = document.createElement("p");
+        const remove = document.createElement("button");
+        row.textContent = `.${server.suffix} \u2192 ${server.address} `;
+        remove.textContent = "Remove";
+        remove.onclick = async () => {
+          try {
+            await api("dns/save", { owner, suffix: server.suffix, remove: true });
+            await renderDNS();
+          } catch (error) {
+            showToast(error.message);
+          }
+        };
+        row.append(remove);
+        $("dns-saved").append(row);
+      }
+      for (const server of result.discovered) {
+        const button = document.createElement("button");
+        button.textContent = `${server.name} \xB7 ${server.address}`;
+        button.onclick = () => {
+          $("dns-address").value = server.address;
+          $("dns-suffix").focus();
+        };
+        $("dns-discovered").append(button);
+      }
+      if (!result.discovered.length)
+        $("dns-discovered").textContent = "No DNS announcements yet. You can add a known server address.";
+      $("dns-form").onsubmit = async (event) => {
+        event.preventDefault();
+        try {
+          await api("dns/save", {
+            owner,
+            address: $("dns-address").value.trim(),
+            suffix: $("dns-suffix").value.trim()
+          });
+          await renderDNS();
+          showToast("DNS server saved");
+        } catch (error) {
+          showToast(error.message);
+        }
+      };
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+  function toggleSidebar() {
+    const body = document.querySelector(".app-body");
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      body.classList.remove("sidebar-collapsed");
+      body.classList.toggle("mobile-content");
+    } else {
+      body.classList.toggle("sidebar-collapsed");
+      try {
+        localStorage.setItem(
+          "cixnet-sidebar-hidden",
+          String(body.classList.contains("sidebar-collapsed"))
+        );
+      } catch {
+      }
+    }
+  }
+  function receiveFrameNavigation(event) {
+    const context = frameContext;
+    if (!context || !context.frame.isConnected || event.source !== context.frame.contentWindow || event.origin !== context.origin || model.active?.id !== context.owner)
+      return;
+    const data = event.data;
+    if (!data || typeof data !== "object" || typeof data.channel !== "string" || !/^\/\.cixnet-navigation-[a-f0-9]{32}\.js$/.test(data.channel))
+      return;
+    if (context.channel && context.channel !== data.channel) return;
+    context.channel = data.channel;
+    if (data.type === "cixnet-download-progress") {
+      downloadProgress(
+        String(data.name || "File").slice(0, 180),
+        Number(data.received),
+        Number(data.total)
+      );
+      return;
+    }
+    if (data.type === "cixnet-download-ready") {
+      if (data.blob instanceof Blob && data.blob.size <= 64 * 1024 * 1024)
+        saveBlob(data.blob, String(data.name || "download").slice(0, 180)).catch(
+          () => {
+          }
+        );
+      return;
+    }
+    if (data.type === "cixnet-download-error") {
+      finishDownload(String(data.error || "Download failed").slice(0, 250));
+      return;
+    }
+    if (data.type === "cixnet-loading") {
+      if (!context.loading) {
+        context.finishActivity();
+        context.finishActivity = beginActivity("Loading NomadPL page");
+        context.loading = true;
+      }
+      $("browser-status").textContent = "Waiting for NomadPL page\u2026";
+      $("browser-stop").hidden = false;
+      return;
+    }
+    if (data.type === "cixnet-loaded") {
+      context.finishActivity();
+      context.loading = false;
+      $("browser-status").textContent = "";
+      $("browser-stop").hidden = true;
+      return;
+    }
+    if (data.type === "cixnet-open") {
+      if (typeof data.href !== "string" || data.href.length > 2048) return;
+      const recipient = lxmfAddress(data.href);
+      if (recipient) onMessage(recipient);
+      else if (/^(nomadpl|nomadnet):\/\//i.test(data.href))
+        openBrowserURL(data.href);
+      return;
+    }
+    if (data.type !== "cixnet-navigation" || typeof data.href !== "string" || data.href.length > 8192 || typeof data.id !== "string" || data.id.length > 100)
+      return;
+    let actual;
+    try {
+      actual = new URL(data.href);
+    } catch {
+      return;
+    }
+    if (actual.origin !== context.origin) return;
+    context.reportAt = Date.now();
+    context.unsynced = false;
+    let sourceURL;
+    try {
+      sourceURL = new URL(data.sourceHref || data.href);
+    } catch {
+      return;
+    }
+    if (sourceURL.origin !== context.origin) return;
+    const sourceResolved = `nomadpl://${context.destination}${sourceURL.pathname}${sourceURL.search}`;
+    const path = actual.pathname + actual.search + actual.hash;
+    const resolved = `nomadpl://${context.destination}${path}`;
+    const state = session();
+    const current = state.history[state.index];
+    if (!current?.frame || current.frameRun !== context.id) return;
+    const page = {
+      ...current,
+      url: `nomadpl://${context.logicalHost}${path}`,
+      resolved,
+      frame: actual.href,
+      navId: data.id,
+      sourceResolved,
+      sourceId: typeof data.sourceId === "string" && /^[a-f0-9]{32}$/.test(data.sourceId) ? data.sourceId : void 0,
+      title: typeof data.title === "string" ? data.title.slice(0, 100) : ""
+    };
+    const prior = state.history.findIndex(
+      (entry) => entry.frameRun === context.id && entry.navId === data.id && entry.resolved === resolved
+    );
+    if (data.mode === "replace") {
+      state.history[state.index] = page;
+    } else if (prior >= 0) {
+      state.index = prior;
+      state.history[prior] = page;
+    } else if (!current.navId || current.navId === data.id && current.resolved === resolved)
+      state.history[state.index] = page;
+    else {
+      state.history.splice(state.index + 1);
+      state.history.push(page);
+      if (state.history.length > 30) state.history.shift();
+      state.index = state.history.length - 1;
+    }
+    $("browser-address").value = page.url;
+    $("browser-status").textContent = "";
+    updateButtons();
+    renderBrowseNodes();
+  }
+  function browserMemoryInfo() {
+    const images = /* @__PURE__ */ new Set();
+    let pages = 0, sourceBytes = 0;
+    for (const state of sessions.values()) {
+      pages += state.history.length;
+      for (const page of state.history) {
+        sourceBytes += new TextEncoder().encode(page.source || "").length;
+        for (const blob of page.images?.values() || []) images.add(blob);
+      }
+    }
+    return {
+      pages,
+      sourceBytes,
+      imageBytes: [...images].reduce((sum, blob) => sum + blob.size, 0)
+    };
+  }
+
   // ui/chat-settings.js
   var chatColors = [
     ["sage", "Sage", "#88ad91"],
@@ -13568,7 +15618,10 @@
     const content = modal.querySelector(".chat-debug-info");
     showDialog("compose-dialog");
     try {
-      const info = await api("messaging/info", { owner, peer });
+      const [info, memory] = await Promise.all([
+        api("messaging/info", { owner, peer }),
+        api("debug/memory", {})
+      ]);
       if (model.active?.id !== owner || !modal.open || modal.querySelector(".chat-debug-info") !== content)
         return;
       const until = model.chatPreferences?.[peer]?.muted_until || 0;
@@ -13596,6 +15649,28 @@
           ["Attachments", message.attachments?.length || 0]
         );
       content.innerHTML = `<dl>${entries.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
+      const cached = browserMemoryInfo();
+      const mib = (bytes) => bytes == null ? "Unavailable" : `${(bytes / 1048576).toFixed(2)} MiB`;
+      const stats = [
+        ["Discovered destinations", memory.discovered],
+        [
+          "Site connections / active requests",
+          `${memory.site_connections} / ${memory.active_bridge_requests}`
+        ],
+        [
+          "Native links / browser jobs",
+          `${memory.native_links} / ${memory.browser_jobs}`
+        ],
+        ["Receiver saved source", mib(memory.source_bytes)],
+        ["Receiver download buffers", mib(memory.download_bytes)],
+        ["Browser history pages", cached.pages],
+        [
+          "Browser source / image cache",
+          `${mib(cached.sourceBytes)} / ${mib(cached.imageBytes)}`
+        ],
+        ["Receiver resident memory", mib(memory.receiver_rss)]
+      ];
+      content.innerHTML += `<details><summary>Memory and caches</summary><dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl></details>`;
     } catch (error) {
       if (model.active?.id === owner && modal.querySelector(".chat-debug-info") === content)
         content.textContent = error.message;
@@ -14357,264 +16432,6 @@
     await start2();
   }
 
-  // ui/codec2-format.js
-  var codec2Modes = Object.freeze({
-    1: { name: "450PWB", bytes: 3, samples: 640, rate: 16e3 },
-    2: { name: "450", bytes: 3, samples: 320, rate: 8e3 },
-    3: { name: "700C", bytes: 4, samples: 320, rate: 8e3 },
-    4: { name: "1200", bytes: 6, samples: 320, rate: 8e3 },
-    5: { name: "1300", bytes: 7, samples: 320, rate: 8e3 },
-    6: { name: "1400", bytes: 7, samples: 320, rate: 8e3 },
-    7: { name: "1600", bytes: 8, samples: 320, rate: 8e3 },
-    8: { name: "2400", bytes: 6, samples: 160, rate: 8e3 },
-    9: { name: "3200", bytes: 8, samples: 160, rate: 8e3 }
-  });
-  function codec2Format(mode, length) {
-    const format = codec2Modes[mode];
-    if (!format) throw new Error("Unknown Codec2 audio mode");
-    if (!Number.isInteger(length) || length <= 0 || length % format.bytes)
-      throw new Error("The Codec2 recording has an incomplete frame");
-    const samples = length / format.bytes * format.samples;
-    if (samples > format.rate * 300)
-      throw new Error("Codec2 playback supports recordings up to five minutes");
-    return { ...format, samples };
-  }
-  function pcmWave(pcm, rate) {
-    const bytes = new Uint8Array(44 + pcm.byteLength);
-    const view = new DataView(bytes.buffer);
-    const text = (offset, value) => bytes.set(new TextEncoder().encode(value), offset);
-    text(0, "RIFF");
-    view.setUint32(4, 36 + pcm.byteLength, true);
-    text(8, "WAVEfmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, rate, true);
-    view.setUint32(28, rate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    text(36, "data");
-    view.setUint32(40, pcm.byteLength, true);
-    bytes.set(pcm, 44);
-    return new Blob([bytes], { type: "audio/wav" });
-  }
-
-  // ui/codec2-audio.js
-  async function decodeCodec2(blob, mode, signal) {
-    const format = codec2Format(mode, blob.size);
-    const buffer = await blob.arrayBuffer();
-    if (signal?.aborted) throw new Error("Voice loading cancelled");
-    return new Promise((resolve, reject) => {
-      const worker = new Worker("codec2-worker.js");
-      let settled = false;
-      const finish = (error, pcm) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer3);
-        signal?.removeEventListener("abort", abort);
-        worker.terminate();
-        if (error) reject(new Error(error));
-        else resolve(pcmWave(new Uint8Array(pcm), format.rate));
-      };
-      const abort = () => finish("Voice loading cancelled");
-      const timer3 = setTimeout(() => finish("Codec2 decoding timed out"), 3e4);
-      signal?.addEventListener("abort", abort, { once: true });
-      worker.onerror = () => finish("Could not load the Codec2 decoder");
-      worker.onmessage = ({ data }) => finish(data.error, data.pcm);
-      worker.postMessage({ buffer, mode: format.name, samples: format.samples }, [
-        buffer
-      ]);
-    });
-  }
-
-  // ui/attachments-ui.js
-  var MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
-  function fittedDimensions(width, height, maxEdge) {
-    const scale = Math.min(1, maxEdge / Math.max(width, height));
-    return {
-      width: Math.max(1, Math.round(width * scale)),
-      height: Math.max(1, Math.round(height * scale))
-    };
-  }
-  async function reduceImage(file, maxEdge) {
-    const bitmap = await createImageBitmap(file);
-    try {
-      const size = fittedDimensions(bitmap.width, bitmap.height, maxEdge);
-      const canvas = document.createElement("canvas");
-      canvas.width = size.width;
-      canvas.height = size.height;
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, size.width, size.height);
-      const blob = await new Promise(
-        (resolve) => canvas.toBlob(resolve, "image/webp", 0.8)
-      );
-      if (!blob) throw new Error("This image could not be reduced.");
-      const extension = blob.type === "image/webp" ? "webp" : "png";
-      if (blob.size >= file.size) return file;
-      return new File(
-        [blob],
-        `${file.name.replace(/\.[^.]+$/, "")}.${extension}`,
-        { type: blob.type }
-      );
-    } finally {
-      bitmap.close();
-    }
-  }
-  function formatSize(bytes) {
-    return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-  }
-  function validateSelection(files) {
-    if (files.length > 8) throw new Error("Choose at most 8 attachments.");
-    if (files.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES)
-      throw new Error("Attachments must total at most 8 MiB per message.");
-  }
-  function encodeFile(file, image, audio) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-      reader.onload = () => resolve({
-        name: file.name,
-        data: reader.result.split(",")[1],
-        image,
-        ...audio != null ? { audio } : {}
-      });
-      reader.readAsDataURL(file);
-    });
-  }
-  async function fetchAttachment(owner, message, position) {
-    const response = await apiResponse("messaging/attachment", {
-      owner,
-      message,
-      position
-    });
-    if (!response.ok)
-      throw new Error((await response.json()).error || "Attachment unavailable");
-    return response.blob();
-  }
-  var previewURLs = [];
-  var audioPlayers = [];
-  var audioLoads = /* @__PURE__ */ new Map();
-  function clearAttachmentPreviews(root = null) {
-    const belongs = (row) => !root || root === row || root.contains(row);
-    for (const [row, controller] of audioLoads) {
-      if (belongs(row)) {
-        controller.abort();
-        audioLoads.delete(row);
-      }
-    }
-    audioPlayers = audioPlayers.filter((player) => {
-      if (!belongs(player)) return true;
-      player.pause();
-      player.removeAttribute("src");
-      player.load();
-      return false;
-    });
-    previewURLs = previewURLs.filter(({ url, row }) => {
-      if (!belongs(row)) return true;
-      URL.revokeObjectURL(url);
-      return false;
-    });
-  }
-  function attachmentView(owner, message, item) {
-    const row = document.createElement("div");
-    row.className = "attachment";
-    const label = document.createElement("span");
-    label.textContent = `${item.name} \xB7 ${formatSize(item.size)}`;
-    const download = document.createElement("button");
-    download.type = "button";
-    download.textContent = "Download";
-    const error = document.createElement("small");
-    error.className = "error";
-    async function load(button, preview) {
-      button.disabled = true;
-      error.textContent = "";
-      try {
-        const blob = await fetchAttachment(owner, message, item.position);
-        if (!row.isConnected) return;
-        const url = URL.createObjectURL(blob);
-        if (preview) {
-          previewURLs.push({ url, row });
-          const image = document.createElement("img");
-          image.alt = item.name;
-          image.className = "message-image";
-          image.src = url;
-          offerPhotoSave(image, async () => blob, item.name);
-          row.append(image);
-          button.remove();
-        } else {
-          URL.revokeObjectURL(url);
-          await saveBlob(blob, item.name);
-        }
-      } catch (failure) {
-        error.textContent = failure.message;
-      } finally {
-        button.disabled = false;
-      }
-    }
-    download.onclick = () => load(download, false);
-    row.append(label, download);
-    if (item.image) {
-      const preview = document.createElement("button");
-      preview.type = "button";
-      preview.textContent = "Show image";
-      preview.onclick = () => load(preview, true);
-      row.append(preview);
-    }
-    if (item.audio === 16 || codec2Modes[item.audio]) {
-      const play = document.createElement("button");
-      play.type = "button";
-      play.textContent = "Load voice message";
-      play.onclick = async () => {
-        if (play.disabled) return;
-        play.disabled = true;
-        play.textContent = "Loading voice message\u2026";
-        error.textContent = "";
-        const controller = new AbortController();
-        audioLoads.set(row, controller);
-        try {
-          let blob = await fetchAttachment(owner, message, item.position);
-          if (!row.isConnected || controller.signal.aborted) return;
-          if (codec2Modes[item.audio]) {
-            play.textContent = "Decoding voice message\u2026";
-            blob = await decodeCodec2(blob, item.audio, controller.signal);
-          }
-          if (!row.isConnected || controller.signal.aborted) return;
-          const player = document.createElement("audio");
-          player.controls = true;
-          player.preload = "metadata";
-          player.setAttribute("aria-label", "Voice message");
-          player.onplay = () => {
-            audioPlayers.forEach((other) => {
-              if (other !== player) other.pause();
-            });
-          };
-          player.onerror = () => {
-            if (row.isConnected)
-              error.textContent = "This device could not play the voice message. You can still download it.";
-          };
-          const url = URL.createObjectURL(blob);
-          previewURLs.push({ url, row });
-          audioPlayers.push(player);
-          player.src = url;
-          row.append(player);
-          play.remove();
-        } catch (failure) {
-          if (row.isConnected) error.textContent = failure.message;
-          play.textContent = "Load voice message";
-          play.disabled = false;
-        } finally {
-          audioLoads.delete(row);
-        }
-      };
-      row.append(play);
-    } else if (item.audio != null) {
-      const format = document.createElement("small");
-      format.textContent = `LXMF audio mode ${item.audio} \xB7 download to play in a compatible client`;
-      row.append(format);
-    }
-    row.append(error);
-    return row;
-  }
-
   // ui/messaging-ui.js
   var onBack;
   var listSignature = "";
@@ -15373,1761 +17190,16 @@
     clearAttachmentPreviews();
   }
 
-  // ui/micron-anchors.js
-  function jumpMicronAnchor(root, anchor, origin = null) {
-    try {
-      anchor = decodeURIComponent(anchor);
-    } catch {
-    }
-    let target = [...root.querySelectorAll("[data-micron-anchor]")].find(
-      (item) => item.dataset.micronAnchor === anchor
+  // ui/discovery-updates.js
+  function applyDiscovery(previous, change) {
+    if (!change.reset && !change.updated.length && !change.removed.length)
+      return previous;
+    const entries = new Map(
+      change.reset ? [] : previous.map((entry) => [entry.address, entry])
     );
-    if (!anchor)
-      target = [...root.querySelectorAll("h1,h2,h3,h4,h5,h6,summary")].find(
-        (heading) => origin ? !!(origin.compareDocumentPosition(heading) & 4) : heading.getBoundingClientRect().top > root.getBoundingClientRect().top
-      );
-    if (target) {
-      let fold = target.closest("details");
-      while (fold) {
-        fold.open = true;
-        fold = fold.parentElement?.closest("details");
-      }
-      target.scrollIntoView({ block: "start" });
-    }
-  }
-
-  // ui/micron-partials.js
-  var assetQueue = Promise.resolve();
-  function queueNativeAsset(operation) {
-    const result = assetQueue.catch(() => {
-    }).then(operation);
-    assetQueue = result;
-    return result;
-  }
-  var MicronPartials = class {
-    constructor({ request, render, visible, fields, changed = () => {
-    } }) {
-      Object.assign(this, { request, render, visible, fields, changed });
-      this.entries = [];
-      this.closed = false;
-      this.running = false;
-      this.resume = () => this.sync();
-      document.addEventListener("visibilitychange", this.resume);
-      document.addEventListener("cixnet-tab-change", this.resume);
-    }
-    add(block, element, base, depth = 0) {
-      this.entries = this.entries.filter((entry) => entry.element.isConnected);
-      if (depth >= 4 || this.entries.length >= 32) {
-        element.textContent = "Embedded page limit reached";
-        return;
-      }
-      const id = block.fields.find((field) => field.startsWith("pid="))?.slice(4);
-      this.entries.push({ block, element, base, depth, id, due: Date.now() });
-      this.sync();
-    }
-    refresh(ids) {
-      for (const entry of this.entries) {
-        if (ids.includes(entry.id)) {
-          entry.due = Date.now();
-          entry.revision = (entry.revision || 0) + 1;
-        }
-      }
-      this.sync();
-    }
-    sync() {
-      clearTimeout(this.timer);
-      if (this.closed || !this.visible()) {
-        this.abort?.abort();
-        return;
-      }
-      if (!this.running) this.pump();
-    }
-    async pump() {
-      if (this.closed || this.running || !this.visible()) return;
-      this.entries = this.entries.filter((entry2) => entry2.element.isConnected);
-      const entry = this.entries.filter((item) => Number.isFinite(item.due)).sort((a, b) => a.due - b.due)[0];
-      if (!entry) return;
-      if (entry.due > Date.now()) {
-        this.timer = setTimeout(() => this.pump(), entry.due - Date.now());
-        return;
-      }
-      this.running = true;
-      const revision = entry.revision;
-      const abort = new AbortController();
-      this.abort = abort;
-      try {
-        const result = await this.request(
-          entry.block.target,
-          entry.base,
-          this.fields(entry.block.fields),
-          abort.signal
-        );
-        if (abort.signal.aborted || this.closed || !entry.element.isConnected)
-          return;
-        this.render(entry.element, result.source, result.url, entry.depth + 1);
-        this.changed();
-        if (entry.revision === revision)
-          entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
-      } catch (error) {
-        if (!abort.signal.aborted && entry.element.isConnected) {
-          entry.element.textContent = "Embedded page: " + error.message;
-          if (entry.revision === revision)
-            entry.due = entry.block.interval ? Date.now() + entry.block.interval * 1e3 : Infinity;
-        }
-      } finally {
-        this.running = false;
-        this.abort = null;
-        this.sync();
-      }
-    }
-    close() {
-      this.closed = true;
-      clearTimeout(this.timer);
-      this.abort?.abort();
-      this.entries = [];
-      document.removeEventListener("visibilitychange", this.resume);
-      document.removeEventListener("cixnet-tab-change", this.resume);
-    }
-  };
-  async function requestPartial(api2, owner, identify, url, base, data, signal) {
-    if (signal.aborted) throw new Error("Cancelled");
-    const job = await api2("browser/open", { owner, identify, url, base, data });
-    const cancel = () => api2("browser/cancel", { owner, id: job.id }).catch(() => {
-    });
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      const deadline = Date.now() + 13e4;
-      while (!signal.aborted && Date.now() < deadline) {
-        const result = await api2("browser/status", { owner, id: job.id });
-        if (result.phase === "done") {
-          if (result.frame || result.download || typeof result.source !== "string")
-            throw new Error("Expected a Micron page");
-          return result;
-        }
-        if (["error", "cancelled"].includes(result.phase))
-          throw new Error(result.error || "Cancelled");
-        await new Promise((resolve) => {
-          const done = () => {
-            clearTimeout(timer3);
-            signal.removeEventListener("abort", done);
-            resolve();
-          };
-          const timer3 = setTimeout(done, 700);
-          signal.addEventListener("abort", done, { once: true });
-          if (signal.aborted) done();
-        });
-      }
-      throw new Error(signal.aborted ? "Cancelled" : "Embedded page timed out");
-    } finally {
-      signal.removeEventListener("abort", cancel);
-      await cancel();
-    }
-  }
-
-  // ui/announce-freshness.js
-  function freshness(received, now = Date.now() / 1e3) {
-    const age = Math.max(0, now - Number(received));
-    if (!Number.isFinite(age)) return 4;
-    return [15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60].filter(
-      (limit) => age >= limit
-    ).length;
-  }
-  function applyFreshness(element, received) {
-    element.dataset.freshness = String(freshness(received));
-    if (received)
-      element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
-  }
-
-  // ui/lxmf-links.js
-  function lxmfAddress(value) {
-    if (typeof value !== "string" || value.length > 2048) return null;
-    const link = value.trim();
-    const match = link.match(/^lxmf(?:\.delivery)?@([0-9a-f]{32})$/i) || link.match(/^lxmf:(?:\/\/)?([0-9a-f]{32})\/?(?:[?#].*)?$/i);
-    return match ? match[1].toLowerCase() : null;
-  }
-
-  // ui/nomadnet-links.js
-  function nomadnetLink(value) {
-    if (typeof value !== "string" || !/^nomadnet:\/\//i.test(value)) return null;
-    if (value.length > 2048) throw new Error("NomadNet link is too long");
-    const parsed = new URL(value);
-    if (!/^[a-f0-9]{32}$/i.test(parsed.hostname) || parsed.username || parsed.password || parsed.port)
-      throw new Error("Invalid NomadNet destination");
-    const path = decodeURIComponent(
-      parsed.pathname === "/" || !parsed.pathname ? "/page/index.mu" : parsed.pathname
-    );
-    if (/[\x00-\x20\\:?`]/.test(path) || !(/^\/page\/.+\.mu$/.test(path) || /^\/(file|media)\//.test(path)))
-      throw new Error("Invalid NomadNet page path");
-    const data = {};
-    const entries = [...parsed.searchParams];
-    if (entries.length > 8) throw new Error("Too many NomadNet link variables");
-    for (const [name, text] of entries) {
-      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(name) || text.length > 512 || /[\x00-\x1f\x7f]/.test(text) || Object.prototype.hasOwnProperty.call(data, "var_" + name))
-        throw new Error("Invalid NomadNet link variable");
-      data["var_" + name] = text;
-    }
-    return {
-      url: parsed.hostname.toLowerCase() + ":" + path + parsed.hash,
-      data: entries.length ? data : null
-    };
-  }
-
-  // ui/browse-filters.js
-  var browseKinds = [
-    { kind: "lxmf", label: "Stations", icon: "account" },
-    { kind: "node", label: "NomadNet", icon: "text-box-outline" },
-    { kind: "nomadpl", label: "NomadPL", icon: "web" }
-  ];
-  var storageKey = "cixnet-browse-kinds";
-  function bookmarkName(bookmark, announces) {
-    if (bookmark.name && bookmark.name !== bookmark.url) return bookmark.name;
-    const address = bookmark.url.match(
-      /^(?:nomadpl:\/\/|nomadnet:\/\/)?([0-9a-f]{32})(?=[:/]|$)/i
-    )?.[1];
-    return announces.find((item) => item.address === address?.toLowerCase())?.display_name || bookmark.name || bookmark.url;
-  }
-  function loadBrowseKinds(storage) {
-    try {
-      const saved = JSON.parse(storage.getItem(storageKey));
-      if (Array.isArray(saved))
-        return new Set(
-          saved.filter((kind) => browseKinds.some((item) => item.kind === kind))
-        );
-    } catch {
-    }
-    return new Set(browseKinds.map((item) => item.kind));
-  }
-  function saveBrowseKinds(storage, selected) {
-    try {
-      storage.setItem(storageKey, JSON.stringify([...selected]));
-    } catch {
-    }
-  }
-  function discoveredNodes(announces, selected) {
-    return announces.filter((item) => selected.has(item.kind)).sort(
-      (a, b) => (a.display_name || "Unnamed station").localeCompare(
-        b.display_name || "Unnamed station",
-        void 0,
-        { sensitivity: "base", numeric: true }
-      ) || a.address.localeCompare(b.address)
-    );
-  }
-
-  // ui/micron-images.js
-  function imageMime(bytes) {
-    const starts = (values) => values.every((value, index) => bytes[index] === value);
-    if (starts([137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
-    if (starts([255, 216, 255])) return "image/jpeg";
-    const text = (start2, end) => String.fromCharCode(...bytes.slice(start2, end));
-    if (["GIF87a", "GIF89a"].includes(text(0, 6))) return "image/gif";
-    if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
-    return null;
-  }
-  var AUTO_IMAGE_BYTES = 64 * 1024;
-  function trimImageCaches(pages, limit = 16 * 1024 * 1024) {
-    let retained = 0;
-    for (const page of [...pages].reverse()) {
-      if (!page.images) continue;
-      for (const [target, blob] of page.images) {
-        if (retained + blob.size > limit) page.images.delete(target);
-        else retained += blob.size;
-      }
-    }
-  }
-  function loadMicronImage(page, target, image, trimCache = () => {
-  }) {
-    if (target.startsWith(":/")) target = target.slice(1);
-    const owner = model.active.id;
-    const active = () => image.isConnected && model.active?.id === owner;
-    page.images || (page.images = /* @__PURE__ */ new Map());
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Load image";
-    image.after(button);
-    const load = async (automatic = false) => {
-      if (!active()) return;
-      button.disabled = true;
-      button.textContent = "Loading image\u2026";
-      let request;
-      try {
-        if (!/^(?:[0-9a-f]{32}:)?\/(?:file|media)\//i.test(target))
-          throw new Error("Image must use a native /media/ or /file/ address");
-        let blob = page.images.get(target);
-        if (!blob) {
-          if (page.images.size >= 8) throw new Error("Page image limit reached");
-          const job = await api("browser/open", {
-            owner,
-            url: target,
-            base: page.resolved || page.url,
-            identify: page.identify,
-            max_bytes: automatic ? AUTO_IMAGE_BYTES : null
-          });
-          request = { owner, id: job.id };
-          for (; ; ) {
-            if (!active()) return;
-            const result = await api("browser/status", request);
-            if (result.phase === "done") {
-              if (!result.download)
-                throw new Error("The image did not return a file");
-              const response = await apiResponse("browser/download", request);
-              if (!response.ok) throw new Error("Could not retrieve image");
-              const bytes = new Uint8Array(await response.arrayBuffer());
-              const mime = imageMime(bytes);
-              if (!mime) throw new Error("Unsupported image format");
-              const total = [...page.images.values()].reduce(
-                (sum, item) => sum + item.size,
-                0
-              );
-              if (total + bytes.length > 8 * 1024 * 1024 || page.images.size >= 8)
-                throw new Error("Page image limit reached");
-              blob = new Blob([bytes], { type: mime });
-              page.images.set(target, blob);
-              trimCache();
-              break;
-            }
-            if (["error", "cancelled"].includes(result.phase))
-              throw new Error(result.error || "Image request cancelled");
-            await new Promise((resolve) => setTimeout(resolve, 700));
-          }
-        }
-        if (!active()) return;
-        const url = URL.createObjectURL(blob);
-        image.onload = () => URL.revokeObjectURL(url);
-        image.onerror = () => {
-          URL.revokeObjectURL(url);
-          button.hidden = false;
-          button.textContent = "Image could not be decoded";
-        };
-        image.src = url;
-        offerPhotoSave(
-          image,
-          async () => blob,
-          target.split("/").pop() || "photo"
-        );
-        button.hidden = true;
-      } catch (error) {
-        if (active()) {
-          button.textContent = automatic ? "Load image (larger or unavailable)" : error.message;
-          button.disabled = false;
-        }
-      } finally {
-        if (request) api("browser/cancel", request).catch(() => {
-        });
-      }
-    };
-    const enqueue = (automatic) => {
-      button.disabled = true;
-      queueNativeAsset(() => load(automatic));
-    };
-    button.onclick = () => enqueue(false);
-    enqueue(!page.images.has(target));
-  }
-
-  // ui/micron.js
-  function micronColor(value) {
-    if (/^g[0-9]{2}$/.test(value || "")) {
-      const shade = Math.round(Number(value.slice(1)) * 255 / 100);
-      return `rgb(${shade}, ${shade}, ${shade})`;
-    }
-    return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || "") ? `#${value}` : null;
-  }
-  function inline(text, state) {
-    const result = [];
-    let buffer = "";
-    const flush = () => {
-      if (buffer)
-        result.push({ type: "text", text: buffer, style: { ...state.style } });
-      buffer = "";
-    };
-    for (let i = 0; i < text.length; ) {
-      if (text[i] === "\\" && i + 1 < text.length) {
-        buffer += text[i + 1];
-        i += 2;
-        continue;
-      }
-      const bareLink = text[i] === "[" && /^\[[^`\]\n]+`(?::?\/(?:page|file)\/)[^`\]\n]+\]/.test(text.slice(i));
-      if (!bareLink && (text[i] !== "`" || i + 1 >= text.length)) {
-        buffer += text[i++];
-        continue;
-      }
-      flush();
-      const command = bareLink ? "[" : text[i + 1];
-      i += bareLink ? 1 : 2;
-      const toggle = { "!": "bold", "*": "italic", _: "underline" }[command];
-      if (toggle) state.style[toggle] = !state.style[toggle];
-      else if (command === "`") {
-        state.style = {};
-        state.align = "left";
-      } else if (["c", "l", "r", "a"].includes(command))
-        state.align = { c: "center", l: "left", r: "right", a: "left" }[command];
-      else if (command === "f" || command === "b")
-        delete state.style[command === "f" ? "fg" : "bg"];
-      else if (command === "F" || command === "B") {
-        const truecolor = text[i] === "T";
-        const count = truecolor ? 6 : 3;
-        const value = text.slice(
-          i + (truecolor ? 1 : 0),
-          i + (truecolor ? 1 : 0) + count
-        );
-        const color = micronColor(value);
-        if (color) {
-          state.style[command === "F" ? "fg" : "bg"] = color;
-          i += count + (truecolor ? 1 : 0);
-        }
-      } else if (command === ":") {
-        const match = text.slice(i).match(/^[A-Za-z0-9_-]+/);
-        if (match) {
-          result.push({ type: "anchor", name: match[0] });
-          i += match[0].length;
-        }
-      } else if (command === "[") {
-        const end = text.indexOf("]", i);
-        if (end < 0) {
-          buffer += "`[";
-          continue;
-        }
-        const parts = text.slice(i, end).split("`");
-        const target = parts.length === 1 ? parts[0] : parts[1];
-        result.push({
-          type: "link",
-          label: parts.length === 1 ? target : parts[0] || target,
-          target,
-          fields: (parts[2] || "").split("|").filter(Boolean),
-          style: { ...state.style }
-        });
-        i = end + 1;
-      } else if (command === "<") {
-        const middle = text.indexOf("`", i);
-        const end = middle < 0 ? -1 : text.indexOf(">", middle + 1);
-        if (end < 0) {
-          buffer += "`<";
-          continue;
-        }
-        const spec = text.slice(i, middle).split("|");
-        const flags = spec.length > 1 ? spec[0] : "";
-        const name = spec.length > 1 ? spec[1] : spec[0];
-        const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
-        result.push({
-          type: "field",
-          style: { ...state.style },
-          kind: flags.includes("^") ? "radio" : flags.includes("?") ? "checkbox" : flags.includes("!") ? "password" : "text",
-          name,
-          value: text.slice(middle + 1, end),
-          choice: spec[2],
-          checked: spec[3] === "*",
-          width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
-          rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1)))
-        });
-        i = end + 1;
-      } else buffer += "`" + command;
-    }
-    flush();
-    if (result.length > 1e4)
-      throw new Error("This Micron line has too many elements to render.");
-    return result;
-  }
-  function tableCells(line) {
-    const cells = [];
-    let cell = "", construct = null;
-    for (let i = 0; i < line.length; i++) {
-      if (line[i] === "\\" && i + 1 < line.length) {
-        cell += line[i] + line[++i];
-        continue;
-      }
-      if (line[i] === "`" && ["[", "<"].includes(line[i + 1]))
-        construct = line[i + 1] === "[" ? "]" : ">";
-      if (construct && line[i] === construct) construct = null;
-      if (line[i] === "|" && !construct) {
-        cells.push(cell.trim());
-        cell = "";
-      } else cell += line[i];
-    }
-    cells.push(cell.trim());
-    if (!cells[0]) cells.shift();
-    if (!cells[cells.length - 1]) cells.pop();
-    return cells;
-  }
-  function parseMicron(source) {
-    if (typeof source !== "string" || source.length > 1024 * 1024)
-      throw new Error("Micron page exceeds the 1 MiB rendering limit.");
-    source = source.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
-    const document2 = { blocks: [], fg: null, bg: null, foldGlyphs: null };
-    const state = { style: {}, align: "left", depth: 0 };
-    let literal = null, table = null;
-    for (let line of source.split("\n")) {
-      if (line === "`=") {
-        if (literal) literal = null;
-        else {
-          literal = { type: "pre", text: "", depth: state.depth };
-          document2.blocks.push(literal);
-        }
-        continue;
-      }
-      if (literal) {
-        literal.text += (line === "\\`=" ? "`=" : line) + "\n";
-        continue;
-      }
-      if (line.startsWith("#")) {
-        const color = line.match(
-          /^#!(fg|bg)=([0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|g[0-9]{2})$/
-        );
-        if (color) document2[color[1]] = micronColor(color[2]);
-        const fold = line.match(/^#!fold\s+(\S+)(?:\s+(\S+))?/);
-        if (fold) document2.foldGlyphs = [fold[1], fold[2] || fold[1]];
-        continue;
-      }
-      if (/^`t(?:[lcr])?\d*$/.test(line)) {
-        if (table) table = null;
-        else {
-          const options = line.match(/^`t([lcr])?(\d*)$/);
-          table = {
-            type: "table",
-            rows: [],
-            depth: state.depth,
-            align: { l: "left", c: "center", r: "right" }[options[1]] || state.align,
-            maxWidth: Math.max(1, Math.min(1e3, Number(options[2]) || 100))
-          };
-          document2.blocks.push(table);
-        }
-        continue;
-      }
-      if (table) {
-        const cells = tableCells(line);
-        if (cells.length && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) {
-          table.header = true;
-          table.columns = cells.map(
-            (cell) => cell.endsWith(":") ? cell.startsWith(":") ? "center" : "right" : "left"
-          );
-          continue;
-        }
-        table.rows.push(cells.map((cell) => inline(cell, state)));
-        continue;
-      }
-      let escaped = line.startsWith("\\"), folded = null;
-      if (escaped) {
-        line = line.slice(1);
-        if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
-      }
-      if (!escaped && /^`[+-]>/.test(line)) {
-        folded = line[1] === "-";
-        line = line.slice(2);
-      }
-      if (!escaped && line.startsWith("<")) {
-        state.depth = 0;
-        line = line.slice(1);
-      }
-      const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
-      if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
-        line = line.replace(/^>+/, "");
-      if (heading) {
-        state.depth = Math.min(20, heading[1].length);
-        line = heading[2];
-      }
-      if (heading && !line) continue;
-      if (!escaped && line.startsWith("-")) {
-        const divider = Array.from(line.trimEnd());
-        document2.blocks.push({
-          type: "rule",
-          depth: state.depth,
-          marker: divider.length === 2 ? divider[1] : null,
-          style: { ...state.style }
-        });
-        continue;
-      }
-      if (!escaped && line.startsWith("`(")) {
-        const parts = line.slice(2, line.lastIndexOf(")")).split("`");
-        if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
-          const properties = Object.fromEntries(
-            parts.slice(1, -1).map((value) => value.split("="))
-          );
-          document2.blocks.push({
-            type: "image",
-            alt: parts[0].trim(),
-            target: parts.at(-1).trim(),
-            width: properties.w,
-            height: properties.h,
-            align: {
-              c: "center",
-              l: "left",
-              r: "right",
-              center: "center",
-              left: "left",
-              right: "right"
-            }[properties.a] || state.align,
-            depth: state.depth
-          });
-        }
-        continue;
-      }
-      if (!escaped && line.startsWith("`{")) {
-        const parts = line.slice(2, line.lastIndexOf("}")).split("`");
-        const interval = Number(parts[1]);
-        document2.blocks.push({
-          type: "partial",
-          target: parts[0],
-          interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
-          fields: (parts[2] || "").split("|").filter(Boolean),
-          depth: state.depth,
-          align: state.align
-        });
-        continue;
-      }
-      const previousStyle = heading ? { ...state.style } : null;
-      const tokens = inline(line, state);
-      if (heading) state.style = previousStyle;
-      const block = {
-        type: heading ? "heading" : "line",
-        depth: state.depth,
-        align: state.align,
-        inlines: tokens
-      };
-      if (heading) {
-        block.anchor = tokens.map((token) => token.text || token.label || "").join("").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-        block.folded = folded;
-      }
-      document2.blocks.push(block);
-      if (document2.blocks.length > 1e4)
-        throw new Error("This page has too many lines to render.");
-    }
-    return document2;
-  }
-  function styleElement(element, style = {}) {
-    if (style.bold) element.style.fontWeight = "bold";
-    if (style.italic) element.style.fontStyle = "italic";
-    if (style.underline) element.style.textDecoration = "underline";
-    if (style.fg) element.style.color = style.fg;
-    if (style.bg) element.style.backgroundColor = style.bg;
-  }
-  function appendTokens(element, tokens, onLink) {
-    for (const token of tokens) {
-      let node;
-      if (token.type === "anchor") {
-        node = document.createElement("span");
-        node.dataset.micronAnchor = token.name;
-      } else if (token.type === "link") {
-        if (/^https?:\/\//i.test(token.target)) {
-          node = document.createElement("a");
-          node.href = token.target;
-          node.target = "_blank";
-          node.rel = "noopener noreferrer";
-        } else {
-          node = document.createElement("button");
-          node.type = "button";
-          node.onclick = () => onLink(token.target, token.fields, node);
-        }
-        node.textContent = token.label;
-        node.className = "micron-link";
-      } else if (token.type === "field") {
-        node = document.createElement("label");
-        const input = document.createElement(
-          token.kind === "text" && token.rows > 1 ? "textarea" : "input"
-        );
-        input.dataset.micronField = token.name;
-        input.setAttribute("aria-label", token.name);
-        if (input.tagName === "INPUT") input.type = token.kind;
-        if (["radio", "checkbox"].includes(token.kind)) {
-          input.name = "micron-" + token.name;
-          input.value = token.choice || token.value || "1";
-          input.checked = token.checked;
-          node.append(input, document.createTextNode(token.value));
-        } else {
-          input.value = token.value;
-          input.style.width = `${token.width}ch`;
-          input.style.maxWidth = "100%";
-          if (input.tagName === "TEXTAREA") input.rows = Math.min(20, token.rows);
-          node.append(input);
-        }
-      } else {
-        node = document.createElement("span");
-        node.textContent = token.text;
-      }
-      styleElement(node, token.style);
-      element.append(node);
-    }
-  }
-  function micronArtBlocks(blocks) {
-    const result = [];
-    for (const block of blocks) {
-      const text = block.inlines?.every((token) => ["text", "link"].includes(token.type)) ? block.inlines.map((token) => token.text ?? token.label).join("") : "";
-      const previous = result.at(-1);
-      const firstRow = previous?.type === "art" ? previous.lines[0].map((token) => token.text ?? token.label ?? "").join("") : "";
-      const framedRow = /^[║│┃].*[║│┃]$/.test(text) && /^[╔┌┏]/.test(firstRow) && text.length === firstRow.length;
-      const ink = text.replace(/\s/g, "");
-      const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
-      const boxRow = pixels >= 2 && pixels >= ink.length / 2;
-      const asciiRow = text.length >= 16 && ink.length >= 6 && /^[_/\\|()[\]`'^~+\-= .,]+$/.test(text);
-      const paintedSpace = !ink && block.inlines?.some((token) => token.style?.bg) && result.at(-1)?.type === "art";
-      if (block.type === "line" && (boxRow || asciiRow || paintedSpace || framedRow)) {
-        if (previous?.type === "art" && previous.depth === block.depth && previous.align === block.align)
-          previous.lines.push(block.inlines);
-        else
-          result.push({
-            ...block,
-            type: "art",
-            ascii: asciiRow,
-            lines: [block.inlines]
-          });
-      } else result.push(block);
-    }
-    return result;
-  }
-  var artLayouts = /* @__PURE__ */ new WeakMap();
-  function fitMicronArt(root) {
-    const frames = [...root.querySelectorAll(".micron-art")];
-    if (!frames.length) return;
-    const fit = () => {
-      for (const frame of frames) {
-        const grid = frame.firstElementChild;
-        const width = frame.clientWidth;
-        if (!width || !grid.offsetWidth) continue;
-        const scale = Math.min(1, width / grid.offsetWidth);
-        grid.style.transform = `scale(${scale})`;
-        const height = `${Math.ceil(grid.offsetHeight * scale)}px`;
-        if (frame.style.height !== height) frame.style.height = height;
-        const remaining = Math.max(0, width - grid.offsetWidth * scale);
-        grid.style.marginLeft = `${frame.style.textAlign === "center" ? remaining / 2 : frame.style.textAlign === "right" ? remaining : 0}px`;
-      }
-    };
-    fit();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(fit);
-      for (const frame of frames) {
-        observer.observe(frame);
-        observer.observe(frame.firstElementChild);
-      }
-      artLayouts.set(root, observer);
-    }
-  }
-  function renderMicron(root, source, onLink, onImage = null, onPartial = null) {
-    const page = parseMicron(source);
-    artLayouts.get(root)?.disconnect();
-    artLayouts.delete(root);
-    root.replaceChildren();
-    root.style.color = page.fg || "";
-    root.style.backgroundColor = page.bg || "";
-    const folds = [];
-    for (const block of micronArtBlocks(page.blocks)) {
-      if (block.type === "heading")
-        while (folds.length && block.depth <= folds[folds.length - 1].depth)
-          folds.pop();
-      let parent = folds.length ? folds[folds.length - 1].node : root;
-      let element;
-      if (block.type === "art") {
-        element = document.createElement("div");
-        const grid = document.createElement("div");
-        grid.className = "micron-art-grid";
-        if (block.ascii) grid.classList.add("micron-ascii-grid");
-        for (const tokens of block.lines) {
-          const row = document.createElement("div");
-          appendTokens(row, tokens, onLink);
-          for (const span of row.querySelectorAll("span")) {
-            if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
-              continue;
-            const parts = span.textContent.split(/([\u2800-\u28ff])/);
-            span.replaceChildren();
-            for (const part of parts) {
-              if (!part) continue;
-              if (/^[\u2800-\u28ff]$/.test(part)) {
-                const cell = document.createElement("span");
-                cell.className = "micron-braille-cell";
-                cell.textContent = part;
-                span.append(cell);
-              } else span.append(document.createTextNode(part));
-            }
-          }
-          grid.append(row);
-        }
-        element.append(grid);
-        parent.append(element);
-      } else if (block.type === "partial") {
-        element = document.createElement("div");
-        element.textContent = "Loading embedded page\u2026";
-        parent.append(element);
-        if (onPartial) onPartial(block, element);
-        else element.textContent = "Embedded page loading is unavailable";
-      } else if (block.type === "image") {
-        element = document.createElement("div");
-        const image = document.createElement("img");
-        image.alt = block.alt;
-        image.style.maxWidth = "100%";
-        image.style.objectFit = "contain";
-        for (const dimension of ["width", "height"]) {
-          const value = block[dimension];
-          if (value === "n") image.style[dimension] = "auto";
-          else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
-            image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
-          else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
-            image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
-        }
-        element.append(image);
-        parent.append(element);
-        if (onImage) onImage(block.target, image);
-      } else if (block.type === "heading" && block.folded !== null) {
-        const details = document.createElement("details");
-        details.open = !block.folded;
-        if (page.foldGlyphs) {
-          details.classList.add("micron-custom-fold");
-          details.style.setProperty(
-            "--fold-open",
-            JSON.stringify(page.foldGlyphs[0])
-          );
-          details.style.setProperty(
-            "--fold-closed",
-            JSON.stringify(page.foldGlyphs[1])
-          );
-        }
-        parent.append(details);
-        element = document.createElement("summary");
-        details.append(element);
-        folds.push({ depth: block.depth, node: details });
-        appendTokens(element, block.inlines, onLink);
-      } else if (block.type === "rule" && block.marker) {
-        element = document.createElement("div");
-        element.className = "micron-character-rule";
-        element.setAttribute("role", "separator");
-        styleElement(element, block.style);
-        element.textContent = block.marker.repeat(512);
-        parent.append(element);
-      } else if (block.type === "table") {
-        element = document.createElement("table");
-        element.style.maxWidth = `${block.maxWidth}ch`;
-        element.style.width = "100%";
-        element.style.tableLayout = "fixed";
-        if (block.align === "center") element.style.marginInline = "auto";
-        else if (block.align === "right") element.style.marginLeft = "auto";
-        block.rows.forEach((row, index) => {
-          const tr = document.createElement("tr");
-          row.forEach((tokens, column) => {
-            const td = document.createElement(
-              block.header && index === 0 ? "th" : "td"
-            );
-            td.style.textAlign = block.columns?.[column] || "left";
-            appendTokens(td, tokens, onLink);
-            tr.append(td);
-          });
-          element.append(tr);
-        });
-        parent.append(element);
-      } else {
-        element = document.createElement(
-          block.type === "pre" ? "pre" : block.type === "rule" ? "hr" : block.type === "heading" ? `h${Math.max(1, Math.min(6, block.depth))}` : "div"
-        );
-        if (block.inlines) appendTokens(element, block.inlines, onLink);
-        else if (block.text) element.textContent = block.text;
-        parent.append(element);
-      }
-      if (block.type === "rule") styleElement(element, block.style);
-      element.classList.add("micron-" + block.type);
-      element.style.textAlign = block.align || "left";
-      element.style.marginInline = `${Math.max(0, block.depth - 1) * 2}ch`;
-      if (block.type === "table") {
-        if (block.align === "center") element.style.marginInline = "auto";
-        else if (block.align === "right") element.style.marginLeft = "auto";
-      }
-      if (block.anchor) element.dataset.micronAnchor = block.anchor;
-    }
-    fitMicronArt(root);
-  }
-  function collectMicronFields(root, selectors) {
-    const data = /* @__PURE__ */ Object.create(null);
-    for (const entry of selectors) {
-      const split = entry.indexOf("=");
-      if (split > 0)
-        data["var_" + entry.slice(0, split)] = entry.slice(split + 1);
-    }
-    for (const input of root.querySelectorAll("[data-micron-field]")) {
-      const name = input.dataset.micronField;
-      if (!selectors.includes("*") && !selectors.includes(name)) continue;
-      if (["checkbox", "radio"].includes(input.type) && !input.checked) continue;
-      const key = "field_" + name;
-      data[key] = input.type === "checkbox" && data[key] ? data[key] + "," + input.value : input.value;
-    }
-    return data;
-  }
-
-  // ui/browser-ui.js
-  var sessions = /* @__PURE__ */ new Map();
-  var generation = 0;
-  var timer2 = null;
-  var currentJob = null;
-  var finishLoading = () => {
-  };
-  var pendingNavigation = null;
-  var onMessage;
-  var nodeSignature = "";
-  var selectedBrowseKinds;
-  var discoveredPage = 0;
-  var discoveredQuery = "";
-  function browseSelection() {
-    if (!selectedBrowseKinds) {
-      try {
-        selectedBrowseKinds = loadBrowseKinds(localStorage);
-      } catch {
-        selectedBrowseKinds = new Set(browseKinds.map((item) => item.kind));
-      }
-    }
-    return selectedBrowseKinds;
-  }
-  var frameContext = null;
-  var mountedOwner = null;
-  var pagePartials = null;
-  function resetBrowser() {
-    leaveBrowser();
-    frameContext = null;
-    mountedOwner = null;
-    $("browse-detail").replaceChildren();
-  }
-  function session() {
-    const owner = model.active.id;
-    if (!sessions.has(owner))
-      sessions.set(owner, {
-        history: [],
-        index: -1,
-        bookmarks: []
-      });
-    return sessions.get(owner);
-  }
-  function initBrowser(callbacks) {
-    onMessage = callbacks.onMessage;
-    window.addEventListener("message", receiveFrameNavigation);
-    const body = document.querySelector(".app-body");
-    const resize = $("sidebar-resize");
-    const saveWidth = (value) => {
-      const width = Math.max(180, Math.min(430, value));
-      body.style.setProperty("--sidebar-width", width + "px");
-      resize.setAttribute("aria-valuenow", String(width));
-      try {
-        localStorage.setItem("cixnet-sidebar-width", String(width));
-      } catch {
-      }
-    };
-    try {
-      saveWidth(Number(localStorage.getItem("cixnet-sidebar-width")) || 260);
-      body.classList.toggle(
-        "sidebar-collapsed",
-        localStorage.getItem("cixnet-sidebar-hidden") === "true"
-      );
-    } catch {
-      saveWidth(260);
-    }
-    $("sidebar-toggle").onclick = toggleSidebar;
-    resize.onpointerdown = (event) => {
-      resize.setPointerCapture(event.pointerId);
-      resize.onpointermove = (move) => saveWidth(move.clientX - body.getBoundingClientRect().left);
-      resize.onpointerup = () => {
-        resize.onpointermove = null;
-      };
-      resize.onlostpointercapture = () => {
-        resize.onpointermove = null;
-      };
-    };
-    resize.onkeydown = (event) => {
-      if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
-        event.preventDefault();
-        saveWidth(
-          Number(resize.getAttribute("aria-valuenow")) + (event.key === "ArrowLeft" ? -10 : 10)
-        );
-      }
-    };
-  }
-  function leaveBrowser() {
-    pagePartials?.close();
-    pagePartials = null;
-    finishLoading();
-    frameContext?.finishActivity?.();
-    pendingNavigation = null;
-    generation++;
-    clearTimeout(timer2);
-    if (currentJob)
-      api("browser/cancel", currentJob).catch(() => {
-      });
-    currentJob = null;
-  }
-  function renderBrowse() {
-    if (mountedOwner === model.active.id) {
-      renderBrowseNodes();
-      updateButtons();
-      return;
-    }
-    resetBrowser();
-    mountedOwner = model.active.id;
-    const state = session();
-    $("browse-detail").innerHTML = `<section class="nomad-browser"><header class="browser-toolbar">
-    <div class="browser-topline"><button type="button" id="browser-nodes" title="Show sites" aria-label="Show sites">\u2630</button><button type="button" id="browser-back" title="Back" aria-label="Previous page">\u2190</button><button type="button" id="browser-forward" title="Forward" aria-label="Next page">\u2192</button><button type="button" id="browser-reload" title="Refresh" aria-label="Reload page">\u21BB</button>
-    <form id="browser-address-form" class="address-bar"><input id="browser-address" aria-label="Network address" placeholder="Enter a name or address" autocomplete="off" required><button type="button" id="browser-identify" aria-label="Identify to site" aria-pressed="false" title="Identify to site as ${escapeHTML(model.active.nickname)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg></button><button type="button" id="browser-bookmark" aria-label="Bookmark page" title="Bookmark page">\u2606</button></form>
-    <button type="button" id="browser-external" title="Open in external browser" aria-label="Open in external browser">\u2197</button><button type="button" id="browser-dns" title="Name servers">DNS</button><button type="button" id="browser-source" title="View source" aria-label="View source">&lt;/&gt;</button><button type="button" id="browser-stop" hidden aria-label="Stop loading">\xD7</button></div><p id="browser-status" role="status"></p></header>
-    <div id="browser-document" class="micron-document"><h1>Browse the network</h1><p>Choose a discovered node or enter its page destination address.</p><p>Use the node address, not its identity hash or messaging address.</p></div></section>`;
-    $("browser-dns").onclick = () => renderDNS();
-    $("browser-external").onclick = async () => {
-      const page = state.history[state.index];
-      if (!page) return;
-      try {
-        const named = page.url.startsWith("nomadpl://") ? page.url : page.resolved;
-        const result = await api("browser/external", {
-          owner: model.active.id,
-          url: named,
-          identify: page.identify,
-          launch: true
-        });
-        if (result.launched) {
-          showToast("External browser bridge opened. Keep ciXnet running.");
-          return;
-        }
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = "Open local browser bridge";
-        $("browser-status").replaceChildren(link);
-      } catch (error) {
-        showToast(error.message);
-      }
-    };
-    $("browser-identify").setAttribute(
-      "aria-pressed",
-      String(state.history[state.index]?.identify || false)
-    );
-    $("browser-identify").onclick = async () => {
-      const page = state.history[state.index];
-      if (!page) return;
-      try {
-        const choice = await api("browser/identify", {
-          owner: model.active.id,
-          url: page.identityURL || page.url,
-          identify: !page.identify
-        });
-        page.identify = choice.identify;
-        $("browser-identify").setAttribute("aria-pressed", String(page.identify));
-        showToast(
-          page.identify ? "Identify enabled for this node" : "Identify disabled for this node"
-        );
-      } catch (error) {
-        showToast(error.message);
-      }
-    };
-    $("browser-address-form").onsubmit = (event) => {
-      event.preventDefault();
-      openBrowserURL($("browser-address").value);
-    };
-    $("browser-nodes").onclick = toggleSidebar;
-    $("browser-back").onclick = () => showHistory(state.index - 1);
-    $("browser-forward").onclick = () => showHistory(state.index + 1);
-    $("browser-reload").onclick = () => {
-      if (state.index >= 0)
-        openBrowserURL(state.history[state.index].url, null, true);
-    };
-    $("browser-stop").onclick = () => {
-      if (frameContext?.frame.isConnected && frameContext.channel) {
-        frameContext.frame.contentWindow.postMessage(
-          { type: "cixnet-stop", channel: frameContext.channel },
-          frameContext.origin
-        );
-      }
-      leaveBrowser();
-      $("browser-status").textContent = "Request cancelled";
-      $("browser-stop").hidden = true;
-    };
-    $("browser-bookmark").onclick = bookmarkCurrent;
-    $("browser-source").onclick = async () => {
-      if (state.index < 0) return;
-      const page = state.history[state.index];
-      const owner2 = model.active.id;
-      try {
-        const source = page.frame ? (await api("browser/source", {
-          owner: owner2,
-          url: page.sourceResolved || page.resolved,
-          source_id: page.sourceId,
-          identify: page.identify
-        })).source : page.source;
-        if (model.active?.id !== owner2 || model.tab !== "browse") return;
-        const dialog2 = document.createElement("dialog");
-        dialog2.className = "source-dialog";
-        const close = document.createElement("button");
-        close.textContent = "Close source";
-        const pre = document.createElement("pre");
-        pre.textContent = source;
-        close.onclick = () => dialog2.close();
-        dialog2.onclose = () => dialog2.remove();
-        dialog2.append(close, pre);
-        document.body.append(dialog2);
-        dialog2.showModal();
-      } catch (error) {
-        showToast(error.message);
-      }
-    };
-    renderBrowseNodes();
-    if (state.index >= 0) paint2(state.history[state.index]);
-    updateButtons();
-    const owner = model.active.id;
-    api("browser/bookmarks", { owner }).then((result) => {
-      if (model.active?.id !== owner) return;
-      state.bookmarks = result.bookmarks;
-      if (model.tab === "browse") {
-        renderBrowseNodes();
-        updateButtons();
-      }
-    }).catch((error) => showToast(error.message));
-  }
-  function updateButtons() {
-    if (!$("browser-back")) return;
-    const state = session();
-    const unsynced = Boolean(
-      state.history[state.index]?.frame && frameContext?.frame.isConnected && frameContext.unsynced
-    );
-    $("browser-source").disabled = state.index < 0 || unsynced;
-    $("browser-external").disabled = state.index < 0 || unsynced;
-    $("browser-back").disabled = state.index <= 0;
-    $("browser-forward").disabled = state.index >= state.history.length - 1;
-    $("browser-reload").disabled = state.index < 0;
-    $("browser-bookmark").disabled = state.index < 0;
-    const marked = state.index >= 0 && state.bookmarks.some((item) => item.url === state.history[state.index].url);
-    $("browser-bookmark").textContent = marked ? "\u2605" : "\u2606";
-    $("browser-bookmark").title = marked ? "Remove bookmark" : unsynced ? "Bookmark address shown" : "Bookmark page";
-    $("browser-bookmark").setAttribute(
-      "aria-label",
-      marked ? "Remove bookmark" : unsynced ? "Bookmark address shown" : "Bookmark page"
-    );
-  }
-  function renderBrowseNodes() {
-    if (model.tab !== "browse" || !model.active) return;
-    const state = session();
-    const query = $("search").value.toLowerCase();
-    const selectedKinds = browseSelection();
-    const pageQuery = JSON.stringify([
-      query,
-      [...selectedKinds],
-      model.active.id
-    ]);
-    if (pageQuery !== discoveredQuery) {
-      discoveredQuery = pageQuery;
-      discoveredPage = 0;
-    }
-    const nodes = discoveredNodes(model.network.announces, selectedKinds);
-    const signature2 = JSON.stringify([
-      state.bookmarks,
-      [...selectedKinds],
-      state.history[state.index]?.url,
-      nodes.map(
-        /** Index announced display names by their destination address. */
-        ({
-          address,
-          display_name,
-          kind,
-          received
-        }) => ({ address, display_name, kind, freshness: freshness(received) })
-      ),
-      query,
-      model.active.id,
-      discoveredPage
-    ]);
-    if (signature2 === nodeSignature && $("list-content").querySelector(".browser-list-heading"))
-      return;
-    nodeSignature = signature2;
-    $("list-content").dataset.browserNodes = "true";
-    $("list-content").replaceChildren();
-    for (const [title, entries] of [
-      [
-        "Bookmarks",
-        state.bookmarks.map((item) => ({
-          ...item,
-          name: bookmarkName(item, model.network.announces)
-        }))
-      ],
-      [
-        "Discovered nodes",
-        nodes.map((item) => ({
-          name: item.display_name || "Unnamed station",
-          kind: item.kind,
-          received: item.received,
-          address: item.address,
-          url: item.kind === "nomadpl" ? `nomadpl://${item.address}/` : `${item.address}:/page/index.mu`
-        }))
-      ]
-    ]) {
-      const heading = document.createElement("h3");
-      heading.className = "browser-list-heading";
-      heading.textContent = title;
-      $("list-content").append(heading);
-      if (title === "Discovered nodes") {
-        const filters = document.createElement("div");
-        filters.className = "browse-kind-filters";
-        filters.setAttribute("role", "group");
-        filters.setAttribute("aria-label", "Show discovered services");
-        for (const item of browseKinds) {
-          const toggle = document.createElement("button");
-          toggle.type = "button";
-          toggle.className = "browse-kind-filter entry-" + { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
-          const enabled = selectedKinds.has(item.kind);
-          toggle.setAttribute("aria-label", item.label);
-          toggle.setAttribute("aria-pressed", String(enabled));
-          toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
-          toggle.innerHTML = serviceIcon(item.icon);
-          toggle.onclick = () => {
-            if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
-            else selectedKinds.add(item.kind);
-            try {
-              saveBrowseKinds(localStorage, selectedKinds);
-            } catch {
-            }
-            renderBrowseNodes();
-            $("list-content").querySelector(`[aria-label="${item.label}"]`)?.focus();
-          };
-          filters.append(toggle);
-        }
-        heading.classList.add("browser-discovered-heading");
-        heading.append(filters);
-      }
-      let count = 0;
-      let matching = entries.filter(
-        (item) => `${item.name} ${item.url}`.toLowerCase().includes(query)
-      );
-      if (title === "Discovered nodes") {
-        const pages = Math.max(1, Math.ceil(matching.length / 100));
-        discoveredPage = Math.min(discoveredPage, pages - 1);
-        const navigation = document.createElement("div");
-        navigation.className = "announce-page";
-        navigation.setAttribute("aria-label", "Discovered node pages");
-        const count2 = document.createElement("span");
-        count2.textContent = `${discoveredPage + 1} / ${pages} \xB7 ${matching.length}`;
-        for (const [label, direction] of [
-          ["Previous", -1],
-          ["Next", 1]
-        ]) {
-          const button = document.createElement("button");
-          button.textContent = label;
-          button.disabled = direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
-          button.onclick = () => {
-            discoveredPage += direction;
-            renderBrowseNodes();
-            $("list-content").scrollTop = 0;
-          };
-          navigation.append(button);
-        }
-        navigation.insertBefore(count2, navigation.lastChild);
-        $("list-content").append(navigation);
-        matching = matching.slice(
-          discoveredPage * 100,
-          (discoveredPage + 1) * 100
-        );
-      }
-      for (const entry of matching) {
-        const button = document.createElement("button");
-        button.className = "browser-site";
-        button.title = entry.url;
-        if (entry.received) applyFreshness(button, entry.received);
-        const name = document.createElement("strong");
-        name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
-        const address = document.createElement("small");
-        const kind = entry.kind === "lxmf" ? "station" : entry.url.startsWith("nomadpl://") ? "nomadpl" : "nomadnet";
-        button.classList.add("entry-" + kind);
-        const selected = entry.url === state.history[state.index]?.url;
-        button.classList.toggle("entry-selected", selected);
-        button.setAttribute("aria-current", selected ? "page" : "false");
-        address.className = "entry-kind";
-        address.textContent = {
-          station: "Station",
-          nomadpl: "NomadPL",
-          nomadnet: "NomadNet"
-        }[kind];
-        button.append(name, address);
-        button.onclick = () => kind === "station" ? onMessage(entry.address) : openBrowserURL(entry.url);
-        $("list-content").append(button);
-        count++;
-      }
-      if (!count) {
-        const empty = document.createElement("p");
-        empty.className = "browser-list-empty";
-        empty.textContent = query ? "No matches" : title === "Bookmarks" ? "Use \u2606 to save a page." : !selectedKinds.size ? "All service types are hidden." : "No matching services discovered yet.";
-        $("list-content").append(empty);
-      }
-    }
-  }
-  function paint2(page) {
-    pagePartials?.close();
-    pagePartials = null;
-    $("browser-address").value = page.url;
-    $("browser-identify").setAttribute(
-      "aria-pressed",
-      String(page.identify || false)
-    );
-    $("browser-document").dataset.source = "false";
-    if (page.sourceView) {
-      const pre = document.createElement("pre");
-      pre.textContent = page.source;
-      $("browser-document").replaceChildren(pre);
-      $("browser-status").textContent = "Page source";
-      updateButtons();
-      return;
-    }
-    if (page.frame) {
-      const frame = document.createElement("iframe");
-      frame.title = "NomadPL page";
-      frame.className = "nomadpl-frame";
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-forms allow-same-origin allow-downloads"
-      );
-      frameContext = {
-        frame,
-        owner: model.active.id,
-        origin: new URL(page.frame).origin,
-        id: crypto.randomUUID(),
-        logicalHost: new URL(page.url).hostname,
-        destination: new URL(page.resolved || page.url).hostname
-      };
-      const context = frameContext;
-      context.finishActivity = beginActivity("Loading NomadPL page");
-      finishLoading = () => context.finishActivity();
-      frame.onload = () => {
-        if (frameContext !== context || !frame.isConnected) return;
-        context.finishActivity();
-        context.loading = false;
-        $("browser-stop").hidden = true;
-        const loaded = Date.now();
-        setTimeout(() => {
-          if (frameContext !== context || !frame.isConnected || context.reportAt && context.reportAt >= loaded - 1e3)
-            return;
-          context.unsynced = true;
-          $("browser-status").textContent = "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
-          updateButtons();
-        }, 1200);
-      };
-      page.frameRun = frameContext.id;
-      page.navId = null;
-      frame.src = page.frame;
-      $("browser-document").replaceChildren(frame);
-      $("browser-status").textContent = "Loading NomadPL page\u2026";
-      $("browser-stop").hidden = false;
-      updateButtons();
-      renderBrowseNodes();
-      return;
-    }
-    try {
-      const root = $("browser-document");
-      const owner = model.active.id;
-      const trimImages = () => {
-        const older = [...sessions.values()].flatMap((state) => state.history).filter((item) => item !== page);
-        trimImageCaches([...older, page]);
-      };
-      const renderFragment = (element, source, base, depth) => renderMicron(
-        element,
-        source,
-        (target, fields, origin) => navigateLink(target, fields, base, origin),
-        (target, image) => {
-          const absolute = target.startsWith(":/") ? base.split(":")[0] + target : target.startsWith("/") ? base.split(":")[0] + ":" + target : target;
-          loadMicronImage(page, absolute, image, trimImages);
-        },
-        (block, node) => pagePartials.add(block, node, base, depth)
-      );
-      pagePartials = new MicronPartials({
-        request: (url, base, data, signal) => queueNativeAsset(
-          () => requestPartial(api, owner, page.identify, url, base, data, signal)
-        ),
-        render: renderFragment,
-        visible: () => !document.hidden && model.tab === "browse" && model.active?.id === owner,
-        fields: (selectors) => collectMicronFields(root, selectors)
-      });
-      renderMicron(
-        root,
-        page.source,
-        (target, fields, origin) => navigateLink(target, fields, null, origin),
-        (target, image) => loadMicronImage(page, target, image, trimImages),
-        (block, node) => pagePartials.add(block, node, page.resolved || page.url)
-      );
-    } catch (error) {
-      $("browser-document").textContent = error.message;
-      $("browser-status").textContent = "This page could not be rendered. View source is still available.";
-      updateButtons();
-      return;
-    }
-    $("browser-status").textContent = "";
-    updateButtons();
-    renderBrowseNodes();
-  }
-  function showHistory(index) {
-    const state = session();
-    if (index < 0 || index >= state.history.length) return;
-    leaveBrowser();
-    const target = state.history[index];
-    if (frameContext?.frame.isConnected && target.frameRun === frameContext.id && target.navId) {
-      frameContext.frame.contentWindow.postMessage(
-        {
-          type: "cixnet-history",
-          channel: frameContext.channel,
-          delta: index - state.index
-        },
-        frameContext.origin
-      );
-      return;
-    }
-    state.index = index;
-    paint2(target);
-  }
-  function jump(anchor, origin = null) {
-    jumpMicronAnchor($("browser-document"), anchor, origin);
-  }
-  function navigateLink(target, fields = [], base = null, origin = null) {
-    if (target.startsWith("p:")) {
-      pagePartials?.refresh(target.slice(2).split(/[,|]/));
-      return;
-    }
-    if (target.startsWith("#")) {
-      jump(target.slice(1), origin);
-      return;
-    }
-    const message = lxmfAddress(target);
-    if (message) {
-      onMessage(message);
-      return;
-    }
-    const data = fields.length ? collectMicronFields($("browser-document"), fields) : null;
-    openBrowserURL(target, data, false, false, base);
-  }
-  async function openBrowserURL(url, data = null, replace = false, sourceView = false, requestBase = null) {
-    if (model.tab !== "browse" || !$("browser-document")) return;
-    try {
-      const native = nomadnetLink(url);
-      if (native) {
-        if (native.data && data)
-          throw new Error("Conflicting NomadNet link variables");
-        url = native.url;
-        data = native.data || data;
-      }
-    } catch (error) {
-      showToast(error.message);
-      return;
-    }
-    const recipient = lxmfAddress(url);
-    if (recipient) {
-      onMessage(recipient);
-      return;
-    }
-    const navigationKey = JSON.stringify([
-      model.active.id,
-      url,
-      data,
-      sourceView
-    ]);
-    if (pendingNavigation === navigationKey) return;
-    leaveBrowser();
-    pendingNavigation = navigationKey;
-    const ticket = generation;
-    const owner = model.active.id;
-    const state = session();
-    const base = requestBase || state.history[state.index]?.resolved || state.history[state.index]?.url;
-    const anchor = url.includes("#") ? url.slice(url.indexOf("#") + 1) : data?.var_anchor ?? null;
-    document.querySelector(".app-body").classList.add("mobile-content");
-    $("browser-stop").hidden = false;
-    $("browser-status").textContent = "Finding node\u2026";
-    const endActivity = beginActivity("Loading page");
-    const finish = () => {
-      endActivity();
-      if (ticket === generation) pendingNavigation = null;
-    };
-    finishLoading = finish;
-    const active = () => ticket === generation && model.active?.id === owner;
-    try {
-      const choice = await api("browser/identify", { owner, url, base });
-      if (!active()) return;
-      const identify = choice.identify;
-      $("browser-identify").setAttribute("aria-pressed", String(identify));
-      const job = await api("browser/open", {
-        owner,
-        url,
-        base,
-        data,
-        identify,
-        source: sourceView
-      });
-      if (!active()) {
-        api("browser/cancel", { owner, id: job.id }).catch(() => {
-        });
-        return;
-      }
-      currentJob = { owner, id: job.id };
-      const poll2 = async () => {
-        if (!active()) return;
-        try {
-          const result = await api("browser/status", { owner, id: job.id });
-          if (!active()) return;
-          if (result.phase === "done") {
-            if (result.download) {
-              const response = await apiResponse("browser/download", {
-                owner,
-                id: job.id
-              });
-              if (!response.ok)
-                throw new Error("Could not retrieve the downloaded file");
-              if (!active()) return;
-              const blob = await response.blob();
-              api("browser/cancel", { owner, id: job.id }).catch(() => {
-              });
-              await saveBlob(blob, result.download.name);
-              currentJob = null;
-              $("browser-stop").hidden = true;
-              finish();
-              $("browser-status").textContent = `Downloaded ${result.download.name} \xB7 ${result.download.size.toLocaleString()} bytes`;
-              return;
-            }
-            const page = {
-              url: result.requested_url || result.url,
-              resolved: result.url,
-              source: result.source,
-              frame: result.frame,
-              sourceView,
-              identify,
-              identityURL: choice.url
-            };
-            api("browser/cancel", { owner, id: job.id }).catch(() => {
-            });
-            if (replace && state.index >= 0) state.history[state.index] = page;
-            else {
-              state.history.splice(state.index + 1);
-              state.history.push(page);
-              if (state.history.length > 30) state.history.shift();
-              state.index = state.history.length - 1;
-            }
-            currentJob = null;
-            $("browser-stop").hidden = true;
-            finish();
-            paint2(page);
-            if (anchor !== null) jump(anchor);
-            return;
-          }
-          if (["error", "cancelled"].includes(result.phase))
-            throw new Error(result.error || "Request cancelled");
-          $("browser-status").textContent = `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}\u2026 ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
-          timer2 = setTimeout(poll2, 700);
-        } catch (error) {
-          if (active()) {
-            $("browser-status").textContent = error.message;
-            $("browser-stop").hidden = true;
-            finish();
-            currentJob = null;
-          }
-        }
-      };
-      await poll2();
-    } catch (error) {
-      if (active()) {
-        $("browser-status").textContent = error.message;
-        $("browser-stop").hidden = true;
-        finish();
-      }
-    }
-  }
-  async function bookmarkCurrent() {
-    const state = session();
-    const page = state.history[state.index];
-    if (!page) return;
-    const owner = model.active.id;
-    const existing = state.bookmarks.find((item) => item.url === page.url);
-    const button = $("browser-bookmark");
-    if (button.disabled) return;
-    button.disabled = true;
-    const suggested = bookmarkName({ url: page.url }, model.network.announces);
-    const name = existing?.name || page.title?.slice(0, 100) || (suggested !== page.url ? suggested.slice(0, 100) : "") || $("browser-document").querySelector("h1,h2,h3,summary")?.textContent.slice(0, 100) || page.url.slice(0, 100);
-    try {
-      const result = await api("browser/bookmark", {
-        owner,
-        url: page.url,
-        name,
-        remove: Boolean(existing)
-      });
-      state.bookmarks = result.bookmarks;
-      showToast(existing ? "Removed from favourites" : "Saved to favourites");
-      if (model.active?.id === owner && model.tab === "browse") {
-        renderBrowseNodes();
-        updateButtons();
-      }
-    } catch (error) {
-      showToast(error.message);
-    } finally {
-      if (model.active?.id === owner && model.tab === "browse") updateButtons();
-    }
-  }
-  async function renderDNS(address = null) {
-    leaveBrowser();
-    $("browser-stop").hidden = true;
-    const owner = model.active.id;
-    try {
-      const result = await api("dns/list", { owner });
-      if (owner !== model.active?.id || model.tab !== "browse") return;
-      const root = $("browser-document");
-      root.innerHTML = `<h1>Name servers</h1><p>Saved servers apply to all identities on this client and survive restarts. A local suffix selects a server: home.cix asks the .cix server for home. For a record named home.ret, use home.ret.cix.</p><form id="dns-form"><label>Server destination<input id="dns-address" required pattern="[a-fA-F0-9]{32}" maxlength="32"></label><label>Local suffix<input id="dns-suffix" value=".cix" required maxlength="33"></label><button class="primary">Save DNS server</button></form><h2>Saved servers</h2><div id="dns-saved"></div><h2>Discovered servers</h2><div id="dns-discovered"></div><p>Discovery listens for announcements; servers are never selected automatically.</p>`;
-      if (address) {
-        $("dns-address").value = address;
-        $("dns-suffix").focus();
-      }
-      for (const server of result.saved) {
-        const row = document.createElement("p");
-        const remove = document.createElement("button");
-        row.textContent = `.${server.suffix} \u2192 ${server.address} `;
-        remove.textContent = "Remove";
-        remove.onclick = async () => {
-          try {
-            await api("dns/save", { owner, suffix: server.suffix, remove: true });
-            await renderDNS();
-          } catch (error) {
-            showToast(error.message);
-          }
-        };
-        row.append(remove);
-        $("dns-saved").append(row);
-      }
-      for (const server of result.discovered) {
-        const button = document.createElement("button");
-        button.textContent = `${server.name} \xB7 ${server.address}`;
-        button.onclick = () => {
-          $("dns-address").value = server.address;
-          $("dns-suffix").focus();
-        };
-        $("dns-discovered").append(button);
-      }
-      if (!result.discovered.length)
-        $("dns-discovered").textContent = "No DNS announcements yet. You can add a known server address.";
-      $("dns-form").onsubmit = async (event) => {
-        event.preventDefault();
-        try {
-          await api("dns/save", {
-            owner,
-            address: $("dns-address").value.trim(),
-            suffix: $("dns-suffix").value.trim()
-          });
-          await renderDNS();
-          showToast("DNS server saved");
-        } catch (error) {
-          showToast(error.message);
-        }
-      };
-    } catch (error) {
-      showToast(error.message);
-    }
-  }
-  function toggleSidebar() {
-    const body = document.querySelector(".app-body");
-    if (window.matchMedia("(max-width: 760px)").matches) {
-      body.classList.remove("sidebar-collapsed");
-      body.classList.toggle("mobile-content");
-    } else {
-      body.classList.toggle("sidebar-collapsed");
-      try {
-        localStorage.setItem(
-          "cixnet-sidebar-hidden",
-          String(body.classList.contains("sidebar-collapsed"))
-        );
-      } catch {
-      }
-    }
-  }
-  function receiveFrameNavigation(event) {
-    const context = frameContext;
-    if (!context || !context.frame.isConnected || event.source !== context.frame.contentWindow || event.origin !== context.origin || model.active?.id !== context.owner)
-      return;
-    const data = event.data;
-    if (!data || typeof data !== "object" || typeof data.channel !== "string" || !/^\/\.cixnet-navigation-[a-f0-9]{32}\.js$/.test(data.channel))
-      return;
-    if (context.channel && context.channel !== data.channel) return;
-    context.channel = data.channel;
-    if (data.type === "cixnet-download-progress") {
-      downloadProgress(
-        String(data.name || "File").slice(0, 180),
-        Number(data.received),
-        Number(data.total)
-      );
-      return;
-    }
-    if (data.type === "cixnet-download-ready") {
-      if (data.blob instanceof Blob && data.blob.size <= 64 * 1024 * 1024)
-        saveBlob(data.blob, String(data.name || "download").slice(0, 180)).catch(
-          () => {
-          }
-        );
-      return;
-    }
-    if (data.type === "cixnet-download-error") {
-      finishDownload(String(data.error || "Download failed").slice(0, 250));
-      return;
-    }
-    if (data.type === "cixnet-loading") {
-      if (!context.loading) {
-        context.finishActivity();
-        context.finishActivity = beginActivity("Loading NomadPL page");
-        context.loading = true;
-      }
-      $("browser-status").textContent = "Waiting for NomadPL page\u2026";
-      $("browser-stop").hidden = false;
-      return;
-    }
-    if (data.type === "cixnet-loaded") {
-      context.finishActivity();
-      context.loading = false;
-      $("browser-status").textContent = "";
-      $("browser-stop").hidden = true;
-      return;
-    }
-    if (data.type === "cixnet-open") {
-      if (typeof data.href !== "string" || data.href.length > 2048) return;
-      const recipient = lxmfAddress(data.href);
-      if (recipient) onMessage(recipient);
-      else if (/^(nomadpl|nomadnet):\/\//i.test(data.href))
-        openBrowserURL(data.href);
-      return;
-    }
-    if (data.type !== "cixnet-navigation" || typeof data.href !== "string" || data.href.length > 8192 || typeof data.id !== "string" || data.id.length > 100)
-      return;
-    let actual;
-    try {
-      actual = new URL(data.href);
-    } catch {
-      return;
-    }
-    if (actual.origin !== context.origin) return;
-    context.reportAt = Date.now();
-    context.unsynced = false;
-    let sourceURL;
-    try {
-      sourceURL = new URL(data.sourceHref || data.href);
-    } catch {
-      return;
-    }
-    if (sourceURL.origin !== context.origin) return;
-    const sourceResolved = `nomadpl://${context.destination}${sourceURL.pathname}${sourceURL.search}`;
-    const path = actual.pathname + actual.search + actual.hash;
-    const resolved = `nomadpl://${context.destination}${path}`;
-    const state = session();
-    const current = state.history[state.index];
-    if (!current?.frame || current.frameRun !== context.id) return;
-    const page = {
-      ...current,
-      url: `nomadpl://${context.logicalHost}${path}`,
-      resolved,
-      frame: actual.href,
-      navId: data.id,
-      sourceResolved,
-      sourceId: typeof data.sourceId === "string" && /^[a-f0-9]{32}$/.test(data.sourceId) ? data.sourceId : void 0,
-      title: typeof data.title === "string" ? data.title.slice(0, 100) : ""
-    };
-    const prior = state.history.findIndex(
-      (entry) => entry.frameRun === context.id && entry.navId === data.id && entry.resolved === resolved
-    );
-    if (data.mode === "replace") {
-      state.history[state.index] = page;
-    } else if (prior >= 0) {
-      state.index = prior;
-      state.history[prior] = page;
-    } else if (!current.navId || current.navId === data.id && current.resolved === resolved)
-      state.history[state.index] = page;
-    else {
-      state.history.splice(state.index + 1);
-      state.history.push(page);
-      if (state.history.length > 30) state.history.shift();
-      state.index = state.history.length - 1;
-    }
-    $("browser-address").value = page.url;
-    $("browser-status").textContent = "";
-    updateButtons();
-    renderBrowseNodes();
+    for (const address of change.removed) entries.delete(address);
+    for (const entry of change.updated) entries.set(entry.address, entry);
+    return [...entries.values()].sort((a, b) => b.received - a.received);
   }
 
   // ui/automatic-location.js
@@ -17299,6 +17371,7 @@
   );
   var selectedAnnounce = null;
   var lastDiscoveryRefresh = 0;
+  var discoveryCursor = null;
   var actions;
   var announcePage = 0;
   var announceQuery = "";
@@ -17309,7 +17382,15 @@
   async function refreshNetwork() {
     const interval = ["browse", "announces"].includes(model.tab) ? 1e4 : 3e4;
     const refreshDiscovery = Date.now() - lastDiscoveryRefresh >= interval;
-    const snapshot = await api(refreshDiscovery ? "network" : "network/status");
+    const snapshot = refreshDiscovery ? await api("network/changes", { cursor: discoveryCursor }) : await api("network/status");
+    if (snapshot.discovery) {
+      model.network.announces = applyDiscovery(
+        model.network.announces,
+        snapshot.discovery
+      );
+      discoveryCursor = snapshot.discovery.cursor;
+      delete snapshot.discovery;
+    }
     model.network = { ...model.network, ...snapshot };
     if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
     renderNetworkStatus();
@@ -18287,6 +18368,7 @@
 
   // ui/shell.js
   function renderWelcome(onCompose) {
+    clearAttachmentPreviews();
     $("detail").innerHTML = `<div class="welcome"><div class="eyebrow small">WELCOME TO YOUR NETWORK</div>
     <h1>Good connections start here.</h1><p class="muted">A place for your people, wherever the network takes you.<br>
     Choose a contact to open a conversation.</p><button class="primary" id="welcome-compose">\uFF0B New conversation</button>
@@ -18302,6 +18384,7 @@
     ${running ? "LXMF direct messaging is enabled." : "Waiting for the local networking core."}`;
   }
   function renderAnnounceWelcome() {
+    clearAttachmentPreviews();
     $("detail").innerHTML = `<div class="welcome"><div class="eyebrow small">NETWORK DISCOVERY</div>
     <h1>See who\u2019s out there.</h1><p class="muted">Select a received announce to see its destination and identity.</p>
     <div class="welcome-note"><span>\u25CC</span><div>Live announces appear as they arrive.
@@ -18321,6 +18404,7 @@
     }
   }
   function showTab(tab) {
+    if (model.tab !== tab) clearAttachmentPreviews();
     if (model.tab === "groups" && tab !== "groups") leaveGroups();
     model.tab = tab;
     document.dispatchEvent(new Event("cixnet-tab-change"));

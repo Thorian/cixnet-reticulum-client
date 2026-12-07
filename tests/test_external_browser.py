@@ -95,7 +95,11 @@ class ExternalBrowserTests(unittest.TestCase):
                 return response.status, response.read()
 
             try:
-                self.assertEqual(request({}), (200, b"<h1>Local bridge</h1>"))
+                status, body = request({})
+                self.assertEqual(status, 200)
+                self.assertIn(b"<h1>Local bridge</h1>", body)
+                self.assertIn(b'src="/_cixnet/external-activity.js"', body)
+                self.assertIn(b'integrity="sha256-', body)
                 self.assertEqual(
                     request({"Origin": "https://unrelated.example"})[0], 403
                 )
@@ -120,7 +124,11 @@ class ExternalBrowserTests(unittest.TestCase):
                 connection = http.client.HTTPConnection(
                     "127.0.0.1", parts.port, timeout=5
                 )
-                self.assertEqual(request({}), (200, b"<h1>Local bridge</h1>"))
+                status, body = request({})
+                self.assertEqual(status, 200)
+                self.assertIn(b"<h1>Local bridge</h1>", body)
+                self.assertIn(b'src="/_cixnet/external-activity.js"', body)
+                self.assertIn(b'integrity="sha256-', body)
             finally:
                 connection.close()
                 restored.external_bridge.close()

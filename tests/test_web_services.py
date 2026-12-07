@@ -126,6 +126,31 @@ class WebServicesTests(unittest.TestCase):
 
 
 class SourceRecordingTests(unittest.TestCase):
+    def test_source_cache_budget_counts_shared_bodies_and_releases_on_close(self):
+        from unittest.mock import Mock
+
+        from nomadpl import Request, Response
+
+        from web_services import SourceRecordingClient
+
+        transport = Mock()
+        recorder = SourceRecordingClient(transport)
+        recorder.source_budget = 12
+        transport.request.side_effect = [
+            Response(200, [("Content-Type", "text/html")], body)
+            for body in (b"first123", b"last1234")
+        ]
+        recorder.request(Request("GET", "/first"))
+        self.assertEqual(recorder.source("/first"), "first123")
+        recorder.request(Request("GET", "/last"))
+        self.assertEqual(recorder.source("/last"), "last1234")
+        with self.assertRaises(ValueError):
+            recorder.source("/first")
+        self.assertEqual(transport.request.call_count, 2)
+        recorder.close()
+        self.assertEqual(recorder.sources, {})
+        self.assertEqual(recorder.source_versions, {})
+
     def test_close_revokes_requests_and_releases_transport_once(self):
         """Locking blocks new requests and closes the retained transport link."""
         import threading

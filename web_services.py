@@ -47,6 +47,7 @@ class SourceRecordingClient:
     def __init__(self, client):
         """Keep a bounded source snapshot alongside the wrapped web client."""
         self.client = client
+        self.source_budget = 2 * 1024 * 1024
         self.sources = {}
         self.source_versions = {}
         self.bridge_markup = None
@@ -60,6 +61,8 @@ class SourceRecordingClient:
             if self.closed.is_set():
                 return
             self.closed.set()
+            self.sources.clear()
+            self.source_versions.clear()
         # The transport waits for its current request. Revoke access immediately
         # while releasing that link in the background so locking stays responsive.
         threading.Thread(target=self.client.close, daemon=True).start()
@@ -94,6 +97,7 @@ class SourceRecordingClient:
                     self.source_versions.pop(next(iter(self.source_versions)))
                 while len(self.sources) > 8:
                     self.sources.pop(next(iter(self.sources)))
+                self._trim_sources()
         if (
             self.bridge_markup
             and request.method != "HEAD"
@@ -133,6 +137,29 @@ class SourceRecordingClient:
                 )
         return response
 
+    def _trim_sources(self):
+        """Bound retained HTML bytes, counting shared version bodies only once."""
+        bodies = list(self.sources.values()) + [
+            v[1] for v in self.source_versions.values()
+        ]
+        retained = 0
+        evicted = set()
+        seen = set()
+        for body in reversed(bodies):
+            if body is None or id(body) in seen:
+                continue
+            seen.add(id(body))
+            if retained + len(body) > self.source_budget:
+                evicted.add(id(body))
+            else:
+                retained += len(body)
+        for target, body in self.sources.items():
+            if id(body) in evicted:
+                self.sources[target] = None
+        for version, (target, body) in self.source_versions.items():
+            if id(body) in evicted:
+                self.source_versions[version] = (target, None)
+
     def source(self, target, source_id=None):
         """Return saved source bytes without making another network request."""
         with self.lock:
@@ -144,7 +171,9 @@ class SourceRecordingClient:
                     )
                 body = entry[1]
                 if body is None:
-                    raise ValueError("Source view is limited to 1 MiB")
+                    raise ValueError(
+                        "Saved source is unavailable or exceeds the cache limit"
+                    )
                 return body.decode("utf-8", errors="replace")
             if target not in self.sources:
                 raise ValueError(
@@ -152,7 +181,9 @@ class SourceRecordingClient:
                 )
             body = self.sources[target]
             if body is None:
-                raise ValueError("Source view is limited to 1 MiB")
+                raise ValueError(
+                    "Saved source is unavailable or exceeds the cache limit"
+                )
             return body.decode("utf-8", errors="replace")
 
 

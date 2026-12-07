@@ -20,7 +20,7 @@ import { saveBlob, downloadProgress, finishDownload } from "./downloads.js";
 import { loadMicronImage, trimImageCaches } from "./micron-images.js";
 /** Native NomadNet navigation. Requests are asynchronous jobs in the service. */
 import { $, model, api, apiResponse, escapeHTML, showToast } from "./core.js";
-import { renderMicron, collectMicronFields } from "./micron.js";
+import { renderMicron, disposeMicron, collectMicronFields } from "./micron.js";
 
 const sessions = new Map();
 let generation = 0;
@@ -52,6 +52,7 @@ export function resetBrowser() {
   leaveBrowser();
   frameContext = null;
   mountedOwner = null;
+  disposeMicron($("browser-document"));
   $("browse-detail").replaceChildren();
 }
 
@@ -506,6 +507,7 @@ export function renderBrowseNodes() {
 
 /** Display a stored page using the appropriate native renderer or isolated frame. */
 function paint(page) {
+  disposeMicron($("browser-document"));
   pagePartials?.close();
   pagePartials = null;
   $("browser-address").value = page.url;
@@ -1086,4 +1088,23 @@ function receiveFrameNavigation(event) {
   $("browser-status").textContent = "";
   updateButtons();
   renderBrowseNodes();
+}
+
+/** Count retained browser data only when debug information is opened. */
+export function browserMemoryInfo() {
+  const images = new Set();
+  let pages = 0,
+    sourceBytes = 0;
+  for (const state of sessions.values()) {
+    pages += state.history.length;
+    for (const page of state.history) {
+      sourceBytes += new TextEncoder().encode(page.source || "").length;
+      for (const blob of page.images?.values() || []) images.add(blob);
+    }
+  }
+  return {
+    pages,
+    sourceBytes,
+    imageBytes: [...images].reduce((sum, blob) => sum + blob.size, 0),
+  };
 }

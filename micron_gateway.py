@@ -13,11 +13,13 @@ ASSETS = {
     "micron-anchors.js",
     "micron-partials.js",
     "micron-external.js",
+    "external-activity.js",
     "style.css",
 }
 SHELL = b"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NomadNet - ciXnet</title><link rel="stylesheet" href="/_cixnet/style.css">
+<script defer src="/_cixnet/external-activity.js"></script>
 <script type="module" src="/_cixnet/micron-external.js"></script></head>
 <body style="display:block;overflow:auto"><p id="status" role="status">Loading page...</p>
 <main id="page" class="micron-document" style="min-height:100vh;overflow:visible"></main></body></html>"""

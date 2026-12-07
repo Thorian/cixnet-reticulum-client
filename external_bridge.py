@@ -1,5 +1,7 @@
 """Persistent localhost origins for browser bookmarks, with one listening port."""
 
+import base64
+import hashlib
 import os
 import socket
 import threading
@@ -181,6 +183,15 @@ class ExternalBridge:
                     client = SourceRecordingClient(
                         Client(destination, identity=identity, limits=LIMITS)
                     )
+                    script = (self.web.ui_root / "external-activity.js").read_bytes()
+                    digest = (
+                        "sha256-"
+                        + base64.b64encode(hashlib.sha256(script).digest()).decode()
+                    )
+                    client.bridge_source = "'" + digest + "'"
+                    client.bridge_markup = (
+                        f'<script defer src="/_cixnet/external-activity.js" integrity="{digest}"></script>'
+                    ).encode()
                 self.clients[host] = client
             self.clients.move_to_end(host)
             self.active[host] = self.active.get(host, 0) + 1
@@ -213,6 +224,19 @@ class ExternalBridge:
             self._allowed(owner, identify)
         except (ValueError, KeyError):
             return self.locked_page()
+        if (
+            request.method == "GET"
+            and urlsplit(request.target).path == "/_cixnet/external-activity.js"
+        ):
+            return Response(
+                200,
+                [
+                    ("Content-Type", "text/javascript; charset=utf-8"),
+                    ("Cache-Control", "no-store"),
+                    ("X-Content-Type-Options", "nosniff"),
+                ],
+                (self.web.ui_root / "external-activity.js").read_bytes(),
+            )
         try:
             client = self._client(host)
         except (ValueError, KeyError):

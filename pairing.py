@@ -23,6 +23,9 @@ import RNS
 MAX_BYTES = 16 * 1024 * 1024
 CHUNK = 48 * 1024
 READS = {
+    "/api/network/status",
+    "/api/network/changes",
+    "/api/debug/memory",
     "/api/radio/ports",
     "/api/groups/status",
     "/api/stations/list",
@@ -39,6 +42,7 @@ READS = {
     "/api/identity/protection/status",
 }
 WRITES = {
+
     "/api/groups/fetch",
     "/api/groups/fetch-cancel",
     "/api/groups/connect",
@@ -618,7 +622,7 @@ class Pairing:
         path, body = request.get("path"), request.get("body")
         if path not in READS | WRITES | {"/paired/asset"}:
             raise ValueError("This operation requires using the phone directly")
-        if path in ("/api/state", "/api/network"):
+        if path in ("/api/state", "/api/network", "/api/network/status"):
             result = self.app.get(path)
             if path == "/api/state":
                 result = {
@@ -629,6 +633,8 @@ class Pairing:
             return {"result": result}
         if not isinstance(body, dict):
             raise ValueError("Invalid paired request body")
+        if path in ("/api/network/changes", "/api/debug/memory"):
+            return {"result": self.app.post(path, body)}
         if path != "/api/settings":
             owner = body.get("owner", body.get("id"))
             if owner not in owners:

@@ -1,3 +1,4 @@
+import { clearAttachmentPreviews } from "./attachments-ui.js";
 import { initUpdates, renderUpdate } from "./updates-ui.js";
 import { initDialogs } from "./dialogs.js";
 import {
@@ -68,6 +69,7 @@ function syncAnnounceClock() {
 
 /** Switch views without removing the browser's live document from the DOM. */
 function showTab(tab) {
+  if (model.tab !== tab) clearAttachmentPreviews();
   if (model.tab === "groups" && tab !== "groups") leaveGroups();
   model.tab = tab;
   document.dispatchEvent(new Event("cixnet-tab-change"));

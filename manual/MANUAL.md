@@ -611,3 +611,14 @@ Choose one of twelve soft chat colors to highlight the conversation in Contacts 
 When you scroll up, the **↓** button returns to the newest unread message, or the latest message if everything is read. Its number shows how many incoming messages remain unread. Reaching the bottom of the visible chat marks received messages read locally. This does not send a read receipt to the other person.
 
 The message ⋯ menu includes **Info**, **Copy**, **Reply**, **Forward**, **Delete**, and **React**. Info shows the message ID, status, time and attachment count. Route details show the path currently known to Reticulum: hop count, interface and next hop. They describe the current route, which can change after a message was sent.
+
+### Memory and cache information
+
+Open a conversation’s **… → Info**, then expand **Memory and caches**. This shows
+retained discovery entries, site connections, active bridge requests, native links,
+browser jobs, saved source and image bytes, and receiver resident memory where
+available. Figures are sampled when the dialog opens. Receiver memory excludes
+the separate Android interface and WebView processes.
+
+Client discovery entries expire after 48 hours without a fresh announce. Unknown
+announces expire after five minutes. Saved bookmarks remain available.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.7 — 7 December 2026
+
+- Refresh discovery using bounded change sets instead of resending the whole directory.
+- Show cache sizes, browser connections and receiver memory in Chat info.
+- Expire client discovery entries after 48 hours without a fresh announce.
+
+- Release discarded chat media and Micron artwork observers; cap saved HTML source at 2 MiB per site connection.
+
+- Speed up Browse sorting on large discovery lists and reuse sorted snapshots between polls.
+
+- Show activity feedback on external NomadNet and NomadPL browser pages during navigation and requests.
+
 ## 0.2.6 — 5 December 2026
 
 - Play received Codec2 voice messages in all nine LXMF modes using a bundled offline decoder.
