@@ -385,9 +385,6 @@ class Network:
         """Expire unknown services after five minutes and other entries after 48 hours."""
         from discovery_store import RETENTION_SECONDS
 
-        if time.monotonic() < getattr(self, "next_discovery_expiry", 0):
-            return
-        self.next_discovery_expiry = time.monotonic() + 60
         now = time.time()
         with self.lock:
             expired = [
