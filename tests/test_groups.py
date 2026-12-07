@@ -2,6 +2,7 @@
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -490,13 +491,13 @@ class GroupsTests(unittest.TestCase):
         store = DiscoveryStore(self.directory, limit=2)
         for index in range(3):
             store.remember(
-                {"address": f"{index:032x}", "kind": "node", "received": index + 1}
+                {"address": f"{index:032x}", "kind": "node", "received": time.time() + index}
             )
         store.remember({"address": "f" * 32, "kind": "unknown", "received": 99})
         store = DiscoveryStore(self.directory, limit=2)
         entries = store.load()
         self.assertEqual(list(entries), [f"{i:032x}" for i in (1, 2)])
-        self.assertEqual(entries[f"{1:032x}"]["received"], 2)
+        self.assertGreater(entries[f"{1:032x}"]["received"], time.time() - 5)
 
     def test_outgoing_history_waits_for_the_hub_echo(self):
         event = wire.envelope(wire.MSG, self.identity.hash, "lobby", "pending", "Alice")

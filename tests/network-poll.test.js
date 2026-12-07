@@ -1,3 +1,4 @@
+import { applyDiscovery } from "../ui/discovery-updates.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,33 +15,44 @@ test("connection polling retains discovery data and refreshes it less often", as
   let now = 100000;
   const calls = [];
   const announces = [{ address: "saved node" }];
-  const model = { tab: "contacts", network: {} };
+  const model = { tab: "contacts", network: { announces: [] } };
   const context = vm.createContext({
     model,
+    applyDiscovery,
     Date: { now: () => now },
     api: async (path) => {
       calls.push(path);
-      return path === "network" ? { announces, peers: 1 } : { peers: 2 };
+      return path === "network/changes"
+        ? {
+            discovery: {
+              reset: true,
+              updated: announces,
+              removed: [],
+              cursor: {},
+            },
+            peers: 1,
+          }
+        : { peers: 2 };
     },
     renderNetworkStatus() {},
     renderAutomaticLoRa() {},
     syncRadioLocation() {},
   });
   vm.runInContext(
-    `let lastDiscoveryRefresh = 0; async function refreshNetwork() {${body}}`,
+    `let lastDiscoveryRefresh = 0; let discoveryCursor = null; async function refreshNetwork() {${body}}`,
     context,
   );
   await context.refreshNetwork();
   now += 2000;
   await context.refreshNetwork();
-  assert.deepEqual(calls, ["network", "network/status"]);
-  assert.equal(model.network.announces, announces);
+  assert.deepEqual(calls, ["network/changes", "network/status"]);
+  assert.deepEqual(model.network.announces, announces);
   assert.equal(model.network.peers, 2);
   now += 28000;
   await context.refreshNetwork();
-  assert.equal(calls.at(-1), "network");
+  assert.equal(calls.at(-1), "network/changes");
   model.tab = "browse";
   now += 10000;
   await context.refreshNetwork();
-  assert.equal(calls.at(-1), "network");
+  assert.equal(calls.at(-1), "network/changes");
 });

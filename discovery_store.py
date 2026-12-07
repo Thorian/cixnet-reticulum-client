@@ -4,7 +4,10 @@ import json
 import logging
 import re
 import sqlite3
+import time
 from contextlib import closing
+
+RETENTION_SECONDS = 48 * 60 * 60
 
 KINDS = {"node", "nomadpl", "lxmf", "dns", "group"}
 
@@ -24,7 +27,11 @@ class DiscoveryStore:
 
     def load(self):
         entries = {}
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "DELETE FROM services WHERE received < ?",
+                (time.time() - RETENTION_SECONDS,),
+            )
             rows = db.execute(
                 "SELECT address,entry FROM services ORDER BY received DESC LIMIT ?",
                 (self.limit,),
@@ -47,6 +54,10 @@ class DiscoveryStore:
         if entry["kind"] not in KINDS:
             return
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "DELETE FROM services WHERE received < ?",
+                (time.time() - RETENTION_SECONDS,),
+            )
             db.execute(
                 "INSERT OR REPLACE INTO services VALUES(?,?,?)",
                 (entry["address"], entry["received"], json.dumps(entry)),

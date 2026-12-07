@@ -38,15 +38,27 @@ export function saveBrowseKinds(storage, selected) {
     /* Filtering still works when browser storage is unavailable. */
   }
 }
+const nodeNames = new Intl.Collator(undefined, {
+  sensitivity: "base",
+  numeric: true,
+});
+
+let discoveryCache;
+
 export function discoveredNodes(announces, selected) {
-  return announces
+  const kinds = [...selected].sort().join(",");
+  if (discoveryCache?.announces === announces && discoveryCache.kinds === kinds)
+    return discoveryCache.nodes;
+  const nodes = announces
     .filter((item) => selected.has(item.kind))
     .sort(
       (a, b) =>
-        (a.display_name || "Unnamed station").localeCompare(
+        nodeNames.compare(
+          a.display_name || "Unnamed station",
           b.display_name || "Unnamed station",
-          undefined,
-          { sensitivity: "base", numeric: true },
-        ) || a.address.localeCompare(b.address),
+        ) || nodeNames.compare(a.address, b.address),
     );
+  // Only retain the current snapshot; polling replaces the previous array.
+  discoveryCache = { announces, kinds, nodes };
+  return nodes;
 }

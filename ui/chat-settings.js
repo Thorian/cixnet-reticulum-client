@@ -1,3 +1,4 @@
+import { browserMemoryInfo } from "./browser-ui.js";
 import { $, model, api, peerName, escapeHTML, showDialog } from "./core.js";
 
 export const chatColors = [
@@ -134,7 +135,10 @@ export async function chatInfo(peer, message = null) {
   const content = modal.querySelector(".chat-debug-info");
   showDialog("compose-dialog");
   try {
-    const info = await api("messaging/info", { owner, peer });
+    const [info, memory] = await Promise.all([
+      api("messaging/info", { owner, peer }),
+      api("debug/memory", {}),
+    ]);
     if (
       model.active?.id !== owner ||
       !modal.open ||
@@ -170,6 +174,29 @@ export async function chatInfo(peer, message = null) {
         ["Attachments", message.attachments?.length || 0],
       );
     content.innerHTML = `<dl>${entries.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
+    const cached = browserMemoryInfo();
+    const mib = (bytes) =>
+      bytes == null ? "Unavailable" : `${(bytes / 1048576).toFixed(2)} MiB`;
+    const stats = [
+      ["Discovered destinations", memory.discovered],
+      [
+        "Site connections / active requests",
+        `${memory.site_connections} / ${memory.active_bridge_requests}`,
+      ],
+      [
+        "Native links / browser jobs",
+        `${memory.native_links} / ${memory.browser_jobs}`,
+      ],
+      ["Receiver saved source", mib(memory.source_bytes)],
+      ["Receiver download buffers", mib(memory.download_bytes)],
+      ["Browser history pages", cached.pages],
+      [
+        "Browser source / image cache",
+        `${mib(cached.sourceBytes)} / ${mib(cached.imageBytes)}`,
+      ],
+      ["Receiver resident memory", mib(memory.receiver_rss)],
+    ];
+    content.innerHTML += `<details><summary>Memory and caches</summary><dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl></details>`;
   } catch (error) {
     if (
       model.active?.id === owner &&

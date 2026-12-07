@@ -80,6 +80,7 @@ function render(element, source, base, depth = 0) {
 }
 
 async function load(url, base, data, replace = false) {
+  document.dispatchEvent(new CustomEvent("cixnet-activity", { detail: true }));
   const version = ++generation;
   partials?.close();
   status.hidden = false;
@@ -120,6 +121,10 @@ async function load(url, base, data, replace = false) {
     status.hidden = true;
   } catch (error) {
     if (version === generation) status.textContent = error.message;
+  } finally {
+    document.dispatchEvent(
+      new CustomEvent("cixnet-activity", { detail: false }),
+    );
   }
 }
 window.addEventListener("popstate", () =>

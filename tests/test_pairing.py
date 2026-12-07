@@ -55,6 +55,14 @@ class PairingPolicyTests(unittest.TestCase):
             **changes,
         }
 
+    def test_discovery_and_memory_reads_do_not_fill_the_mutation_journal(self):
+        for path in ("/api/network/changes", "/api/debug/memory"):
+            self.pairing._dispatch("desktop", {"path": path, "body": {}})
+        self.assertEqual(
+            self.pairing.db.execute("SELECT count(*) FROM requests").fetchone()[0], 0
+        )
+        self.assertEqual(self.pairing.app.post.call_count, 2)
+
     def test_mutations_are_deduplicated_and_changed_payload_rejected(self):
         request = self.request()
         first = self.pairing._dispatch("desktop", request)

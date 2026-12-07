@@ -2,6 +2,7 @@
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -18,7 +19,7 @@ class InterfaceTests(unittest.TestCase):
     def test_lightweight_status_does_not_copy_the_discovery_list(self):
         with tempfile.TemporaryDirectory() as directory:
             network = Network(directory)
-            network.announces["a" * 32] = {"received": 1, "kind": "node"}
+            network.announces["a" * 32] = {"received": time.time(), "kind": "node"}
             self.assertNotIn("announces", network.status(include_announces=False))
             self.assertEqual(len(network.status()["announces"]), 1)
 

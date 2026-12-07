@@ -70,3 +70,12 @@ test("transport announces have their own visible label and colour", async () => 
   );
   assert.match(css, /\.entry-transport\s*\{/);
 });
+
+test("unchanged discovery snapshots reuse sorting without retaining older results", () => {
+  const nodes = [{ address: "1", kind: "node", display_name: "A" }];
+  const first = discoveredNodes(nodes, new Set(["node"]));
+  assert.equal(discoveredNodes(nodes, new Set(["node"])), first);
+  assert.deepEqual(discoveredNodes(nodes, new Set()), []);
+  const updated = [...nodes, { address: "2", kind: "node", display_name: "B" }];
+  assert.equal(discoveredNodes(updated, new Set(["node"])).length, 2);
+});

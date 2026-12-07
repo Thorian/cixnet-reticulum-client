@@ -822,6 +822,18 @@ class ClientIntegrationTests(unittest.TestCase):
             process.wait(timeout=10)
             log.close()
 
+    def test_discovery_delta_and_memory_endpoints(self):
+        first = self.post(0, "network/changes", {})
+        self.assertTrue(first["discovery"]["reset"])
+        next_snapshot = self.post(
+            0, "network/changes", {"cursor": first["discovery"]["cursor"]}
+        )
+        self.assertFalse(next_snapshot["discovery"]["reset"])
+        self.assertEqual(next_snapshot["discovery"]["updated"], [])
+        debug = self.post(0, "debug/memory", {})
+        self.assertIsInstance(debug["discovered"], int)
+        self.assertGreaterEqual(debug["source_bytes"], 0)
+
     def test_request_boundary_and_about_assets(self):
         """
         Enforce the local HTTP boundary while keeping bundled information accessible.

@@ -1,8 +1,10 @@
+import { clearAttachmentPreviews } from "./attachments-ui.js";
 /** Static client views. Planned services stay clearly labelled as unavailable. */
 import { $, model, escapeHTML } from "./core.js";
 
 /** Show the contacts welcome panel and its new-conversation action. */
 export function renderWelcome(onCompose) {
+  clearAttachmentPreviews();
   $("detail").innerHTML =
     `<div class="welcome"><div class="eyebrow small">WELCOME TO YOUR NETWORK</div>
     <h1>Good connections start here.</h1><p class="muted">A place for your people, wherever the network takes you.<br>
@@ -23,6 +25,7 @@ export function updateWelcomeStatus() {
 
 /** Explain discovery while the announcement list has no selected destination. */
 export function renderAnnounceWelcome() {
+  clearAttachmentPreviews();
   $("detail").innerHTML =
     `<div class="welcome"><div class="eyebrow small">NETWORK DISCOVERY</div>
     <h1>See who’s out there.</h1><p class="muted">Select a received announce to see its destination and identity.</p>

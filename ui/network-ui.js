@@ -1,3 +1,4 @@
+import { applyDiscovery } from "./discovery-updates.js";
 import { automaticLocation } from "./automatic-location.js";
 import { stationLocation } from "./station-location.js";
 import { automaticLoRaText, renderAutomaticLoRa } from "./automatic-lora.js";
@@ -18,6 +19,7 @@ globalThis.document?.addEventListener("visibilitychange", () =>
 
 let selectedAnnounce = null;
 let lastDiscoveryRefresh = 0;
+let discoveryCursor = null;
 let actions;
 let announcePage = 0;
 let announceQuery = "";
@@ -33,7 +35,17 @@ export async function refreshNetwork() {
   // Connection counters change quickly; the full discovery list can be megabytes.
   const interval = ["browse", "announces"].includes(model.tab) ? 10000 : 30000;
   const refreshDiscovery = Date.now() - lastDiscoveryRefresh >= interval;
-  const snapshot = await api(refreshDiscovery ? "network" : "network/status");
+  const snapshot = refreshDiscovery
+    ? await api("network/changes", { cursor: discoveryCursor })
+    : await api("network/status");
+  if (snapshot.discovery) {
+    model.network.announces = applyDiscovery(
+      model.network.announces,
+      snapshot.discovery,
+    );
+    discoveryCursor = snapshot.discovery.cursor;
+    delete snapshot.discovery;
+  }
   model.network = { ...model.network, ...snapshot };
   if (refreshDiscovery) lastDiscoveryRefresh = Date.now();
   renderNetworkStatus();

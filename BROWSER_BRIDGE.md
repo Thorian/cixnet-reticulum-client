@@ -20,3 +20,5 @@ HTML, without the embedded client's navigation script.
 The browser bridge does not make a remote page trustworthy. Ordinary browser
 site isolation applies, and an external browser's cookies/history are its own.
 Android browser support for `.localhost` names must be checked on a real device.
+
+A green activity banner appears while a bridged page is opening or submitting a request. It clears when the request completes or fails, and when returning with the browser’s Back button.

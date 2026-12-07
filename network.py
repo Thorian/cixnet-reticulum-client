@@ -58,6 +58,9 @@ class Network:
 
         self.discovery = DiscoveryStore(self.data)
         self.announces = self.discovery.load()
+        from discovery_updates import DiscoveryUpdates
+
+        self.discovery_updates = DiscoveryUpdates()
         self.lock = threading.RLock()
         self.local_enabled = False
         self.started = None
@@ -242,6 +245,7 @@ class Network:
                         "rx": stats.get("rxb", 0),
                         "tx": stats.get("txb", 0),
                     }
+                self._expire_other_announces()
                 self.stats_wake.wait(
                     2 if time.monotonic() - self.stats_requested < 15 else 30
                 )
@@ -357,6 +361,8 @@ class Network:
                 "data": decoded,
                 "dns": dns_info,
             }
+            if hasattr(self, "discovery_updates"):
+                self.discovery_updates.changed(address)
             store = getattr(self, "discovery", None)
             if store:
                 try:
@@ -366,23 +372,41 @@ class Network:
                         "Could not save discovery entry: " + str(error), RNS.LOG_ERROR
                     )
             if len(self.announces) > MAX_DISCOVERED_DESTINATIONS:
-                del self.announces[next(iter(self.announces))]
+                removed = next(iter(self.announces))
+                del self.announces[removed]
+                if hasattr(self, "discovery_updates"):
+                    self.discovery_updates.changed(removed)
 
         callback = getattr(self, "on_destination", None)
         if callback:
             callback(address)
 
     def _expire_other_announces(self):
-        """Discard unrecognised services five minutes after their last announce."""
-        cutoff = time.time() - OTHER_ANNOUNCE_RETENTION
+        """Expire unknown services after five minutes and other entries after 48 hours."""
+        from discovery_store import RETENTION_SECONDS
+
+        now = time.time()
         with self.lock:
             expired = [
                 address
                 for address, entry in self.announces.items()
-                if entry["kind"] == "unknown" and entry["received"] < cutoff
+                if entry["received"]
+                < now
+                - (
+                    OTHER_ANNOUNCE_RETENTION
+                    if entry["kind"] == "unknown"
+                    else RETENTION_SECONDS
+                )
             ]
             for address in expired:
                 del self.announces[address]
+                if hasattr(self, "discovery_updates"):
+                    self.discovery_updates.changed(address)
+
+    def changes(self, cursor=None):
+        self._expire_other_announces()
+        with self.lock:
+            return self.discovery_updates.snapshot(self.announces, cursor)
 
     def status(self, include_announces=True):
         """Build the client-visible snapshot of connectivity, peers and announces."""

@@ -368,17 +368,24 @@ function appendTokens(element, tokens, onLink) {
 export function micronArtBlocks(blocks) {
   const result = [];
   for (const block of blocks) {
-    const text = block.inlines?.every((token) => ["text", "link"].includes(token.type))
+    const text = block.inlines?.every((token) =>
+      ["text", "link"].includes(token.type),
+    )
       ? block.inlines.map((token) => token.text ?? token.label).join("")
       : "";
     const previous = result.at(-1);
-    const firstRow = previous?.type === "art"
-      ? previous.lines[0].map((token) => token.text ?? token.label ?? "").join("")
-      : "";
+    const firstRow =
+      previous?.type === "art"
+        ? previous.lines[0]
+            .map((token) => token.text ?? token.label ?? "")
+            .join("")
+        : "";
     // Captions and links inside an existing box are rows of the same grid.
     // Treating them as prose gives them extra height and independent wrapping.
-    const framedRow = /^[║│┃].*[║│┃]$/.test(text) &&
-      /^[╔┌┏]/.test(firstRow) && text.length === firstRow.length;
+    const framedRow =
+      /^[║│┃].*[║│┃]$/.test(text) &&
+      /^[╔┌┏]/.test(firstRow) &&
+      text.length === firstRow.length;
     const ink = text.replace(/\s/g, "");
     const pixels = ink.match(/[\u2500-\u259f\u2800-\u28ff]/g)?.length || 0;
     const boxRow = pixels >= 2 && pixels >= ink.length / 2;
@@ -390,7 +397,10 @@ export function micronArtBlocks(blocks) {
       !ink &&
       block.inlines?.some((token) => token.style?.bg) &&
       result.at(-1)?.type === "art";
-    if (block.type === "line" && (boxRow || asciiRow || paintedSpace || framedRow)) {
+    if (
+      block.type === "line" &&
+      (boxRow || asciiRow || paintedSpace || framedRow)
+    ) {
       if (
         previous?.type === "art" &&
         previous.depth === block.depth &&
@@ -439,6 +449,15 @@ function fitMicronArt(root) {
   }
 }
 
+/** Release artwork observers before removing a page or an embedded fragment. */
+export function disposeMicron(root) {
+  if (!root) return;
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    artLayouts.get(element)?.disconnect();
+    artLayouts.delete(element);
+  }
+}
+
 /** Render parsed page blocks into the selected document root. */
 export function renderMicron(
   root,
@@ -448,8 +467,7 @@ export function renderMicron(
   onPartial = null,
 ) {
   const page = parseMicron(source);
-  artLayouts.get(root)?.disconnect();
-  artLayouts.delete(root);
+  disposeMicron(root);
   root.replaceChildren();
   root.style.color = page.fg || "";
   root.style.backgroundColor = page.bg || "";
