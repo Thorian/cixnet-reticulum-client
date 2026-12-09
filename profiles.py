@@ -61,6 +61,10 @@ class ProfileStore:
             # Migrate early prototype profiles without replacing their key files.
             state["settings"].setdefault("fallback", True)
             state["settings"].setdefault("localOptions", {})
+            state["settings"].setdefault(
+                "discoverySchedule",
+                {"mode": "automatic", "scanMinutes": 5, "retryMinutes": 60},
+            )
             state["settings"].setdefault("transportEnabled", False)
             state["settings"].setdefault("checkUpdates", True)
             state["settings"].setdefault("fallbackHost", "gw.cixnet.org")
