@@ -51,8 +51,30 @@ class BrowserTests(unittest.TestCase):
         for field in ("source", "frame", "file_data", "link"):
             self.assertIsNone(job[field])
 
+    def test_cancelling_a_shared_request_preserves_the_other_tab(self):
+        browser = NomadBrowser.__new__(NomadBrowser)
+        link = Mock()
+        first = dict(stop=threading.Event(), phase="requesting", link=link)
+        second = dict(stop=threading.Event(), phase="receiving", link=link)
+        browser.jobs = {"first": first, "second": second}
+        browser._cancel(first)
+        link.teardown.assert_not_called()
+        self.assertEqual(second["phase"], "receiving")
+        browser._cancel(second)
+        link.teardown.assert_called_once()
+
+    def test_releasing_completed_page_preserves_cached_link(self):
+        browser = NomadBrowser.__new__(NomadBrowser)
+        link = Mock()
+        job = dict(stop=threading.Event(), phase="done", link=link)
+        browser.jobs = {"page": job}
+        browser._cancel(job)
+        link.teardown.assert_not_called()
+
     def test_failed_connection_closes_the_allocated_link(self):
         browser = NomadBrowser.__new__(NomadBrowser)
+        browser.jobs = {}
+        browser.lock = threading.RLock()
         browser._open_web_page = Mock(return_value=False)
         browser._update = Mock()
         link = Mock()

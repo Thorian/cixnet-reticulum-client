@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9 — 9 December 2026
+
+- Respect Reticulum’s route-dependent link establishment and stamp timeouts for NomadNet, groups and fallback probes.
+- Keep shared browser connections alive when another tab cancels a request, and evict idle connections before busy ones.
+- Include the automatic gateway in TCP peer counts.
+- Allow Scan now from a paired desktop.
+
 ## 0.2.8 — 9 December 2026
 
 - Enable Reticulum network stamps for route requests and connections to stamp-enforcing peers.

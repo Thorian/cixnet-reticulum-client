@@ -10,6 +10,8 @@ import time
 import RNS
 from RNS.Interfaces.TCPInterface import TCPClientInterface
 
+from link_timing import connection_timeout
+
 NAME = "ciXnet automatic gateway"
 
 
@@ -152,7 +154,10 @@ class FallbackGateway:
                 or link.status == RNS.Link.CLOSED
                 or (iface is not None and not getattr(iface, "online", True))
                 or self._via_fallback(iface)
-                or (link.status != RNS.Link.ACTIVE and now - created > 30)
+                or (
+                    link.status != RNS.Link.ACTIVE
+                    and now - created > connection_timeout(link)
+                )
             ):
                 link.teardown()
                 self.probes.pop(address, None)
