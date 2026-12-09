@@ -55,6 +55,15 @@ class PairingPolicyTests(unittest.TestCase):
             **changes,
         }
 
+    def test_paired_desktop_can_request_local_discovery_scan(self):
+        request = self.request("/api/settings/discovery/scan", body={})
+        self.pairing._dispatch("desktop", request)
+        self.pairing.app.post.assert_called_once_with(
+            "/api/settings/discovery/scan", {}
+        )
+        self.pairing._dispatch("desktop", request)
+        self.assertEqual(self.pairing.app.post.call_count, 1)
+
     def test_discovery_and_memory_reads_do_not_fill_the_mutation_journal(self):
         for path in ("/api/network/changes", "/api/debug/memory"):
             self.pairing._dispatch("desktop", {"path": path, "body": {}})

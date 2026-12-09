@@ -42,7 +42,6 @@ READS = {
     "/api/identity/protection/status",
 }
 WRITES = {
-
     "/api/groups/fetch",
     "/api/groups/fetch-cancel",
     "/api/groups/connect",
@@ -70,6 +69,7 @@ WRITES = {
     "/api/browser/external",
     "/api/dns/save",
     "/api/settings",
+    "/api/settings/discovery/scan",
     "/api/identity/update",
     "/api/identity/rename",
     "/api/identity/lock",
@@ -635,7 +635,7 @@ class Pairing:
             raise ValueError("Invalid paired request body")
         if path in ("/api/network/changes", "/api/debug/memory"):
             return {"result": self.app.post(path, body)}
-        if path != "/api/settings":
+        if path not in ("/api/settings", "/api/settings/discovery/scan"):
             owner = body.get("owner", body.get("id"))
             if owner not in owners:
                 raise ValueError("This identity was not shared with the desktop")

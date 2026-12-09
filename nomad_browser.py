@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import RNS
 
 from attachments import safe_name
+from link_timing import connection_timeout
 
 PAGE_LIMIT = 1024 * 1024
 
@@ -312,12 +313,21 @@ class NomadBrowser:
 
     def _cancel(self, job):
         """Mark a pending job cancelled and tear down its active link."""
+        was_active = job["phase"] not in ("done", "error", "cancelled")
         job["stop"].set()
         job["phase"] = "cancelled"
-        if job["link"]:
+        if was_active and job["link"] and not self._link_shared(job["link"], job):
             job["link"].teardown()
         # The caller has left the page or copied the download into its own cache.
         job.update(source=None, frame=None, file_data=None, link=None)
+
+    def _link_shared(self, link, job):
+        return any(
+            other is not job
+            and other.get("link") is link
+            and other["phase"] not in ("done", "error", "cancelled")
+            for other in self.jobs.values()
+        )
 
     def cancel(self, owner, ident):
         """Authorize a cancellation request before stopping the matching job."""
@@ -446,19 +456,28 @@ class NomadBrowser:
         key = (job["owner"], node, identify)
         with self.lock:
             link = self.links.get(key)
-            if link is None or link.status != RNS.Link.ACTIVE:
+            if link is None or link.status == RNS.Link.CLOSED:
                 link = RNS.Link(destination)
                 self.links[key] = link
             self.links.move_to_end(key)
             while len(self.links) > 8:
-                _, old = self.links.popitem(last=False)
-                old.teardown()
+                idle_key = next(
+                    (
+                        key
+                        for key, cached in self.links.items()
+                        if cached is not link and not self._link_shared(cached, job)
+                    ),
+                    None,
+                )
+                if idle_key is None:
+                    raise ValueError("All browser connections are busy")
+                self.links.pop(idle_key).teardown()
             job["link"] = link
         self._update(job, phase="connecting")
         if not self._wait(
             job,
             lambda: link.status in (RNS.Link.ACTIVE, RNS.Link.CLOSED),
-            45,
+            connection_timeout(link),
             "The node did not establish a link",
         ):
             return
@@ -532,4 +551,6 @@ class NomadBrowser:
             self._update(job, phase="error", error=str(error))
             link = link or job.get("link")
             if link:
-                link.teardown()
+                with self.lock:
+                    if not self._link_shared(link, job):
+                        link.teardown()

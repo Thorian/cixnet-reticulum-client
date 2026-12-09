@@ -219,7 +219,8 @@ class Network:
                             # An online TCP client has exactly one remote endpoint.
                             "peers": (
                                 int(bool(item.get("status")))
-                                if item.get("type") == "TCPClientInterface"
+                                if item.get("type")
+                                in ("TCPClientInterface", "ConnectedTCPInterface")
                                 else item.get("peers") or 0
                             ),
                             "rx": item.get("rxb", 0),

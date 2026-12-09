@@ -16,6 +16,7 @@ import RNS
 
 import rrc_protocol as wire
 from group_history import compact_echo_pairs, confirm_echo, message_kind
+from link_timing import connection_timeout
 from rrc_features import member_list, message_text, outgoing, welcome
 from updates import installed_version
 
@@ -503,7 +504,7 @@ class Session:
             if self.cancel.is_set():
                 link.teardown()
                 return
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + connection_timeout(link) + 30
             while self.phase not in ("connected", "failed", "disconnected"):
                 if self.cancel.wait(0.2):
                     return
