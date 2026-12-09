@@ -319,15 +319,33 @@ public final class BluetoothRadio {
 
     private void receive(byte[] bytes) {
       if (closed || bytes == null) return;
-      for (byte value : bytes)
-        if (!incoming.offer(value)) {
-          close();
-          return;
-        }
+      synchronized (incoming) {
+        for (byte value : bytes)
+          if (!incoming.offer(value)) {
+            close();
+            return;
+          }
+        incoming.notifyAll();
+      }
     }
 
     public boolean isOpen() {
       return open && !closed;
+    }
+
+    /** Wait for input; the timeout lets Reticulum check radio health once a second. */
+    public byte[] awaitRead(int limit) {
+      synchronized (incoming) {
+        if (incoming.isEmpty() && !closed) {
+          try {
+            incoming.wait(1000);
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new byte[0];
+          }
+        }
+        return read(limit);
+      }
     }
 
     public byte[] read(int limit) {
@@ -380,6 +398,9 @@ public final class BluetoothRadio {
     public void close() {
       if (closed) return;
       closed = true;
+      synchronized (incoming) {
+        incoming.notifyAll();
+      }
       open = false;
       ready.countDown();
       CountDownLatch latch = written;

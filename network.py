@@ -109,7 +109,9 @@ class Network:
                 self.test_connect,
                 self.transport_enabled,
             )
-            self.core = RNS.Reticulum(configdir=str(configdir), loglevel=3)
+            self.core = RNS.Reticulum(
+                configdir=str(configdir), loglevel=3, enable_stamping=True
+            )
             RNS.Transport.register_announce_handler(self)
             # Use upstream validation, including discovery stamps and encryption.
             # Learning never enables automatic connections or publishes location.

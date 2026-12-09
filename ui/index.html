@@ -460,8 +460,38 @@
                     >Look for Reticulum devices on the same Wi-Fi or wired
                     network.</small
                   ></span
-                ><input id="local-discovery" type="checkbox" /></label
-              ><label class="toggle"
+                ><input id="local-discovery" type="checkbox"
+              /></label>
+              <label
+                >Local discovery mode<select id="discovery-mode">
+                  <option value="automatic">Automatic</option>
+                  <option value="always">Always on</option>
+                </select></label
+              >
+              <div class="pairing-fields">
+                <label
+                  >Scan duration (minutes)<input
+                    id="discovery-window"
+                    type="number"
+                    min="1"
+                    max="60"
+                    value="5"
+                /></label>
+                <label
+                  >Retry interval (minutes)<input
+                    id="discovery-retry"
+                    type="number"
+                    min="5"
+                    max="1440"
+                    value="60"
+                /></label>
+              </div>
+              <p class="muted">
+                Android scans after joining Wi-Fi and stays active while local
+                peers are present. Desktop discovery stays active.
+              </p>
+              <button id="discovery-scan" type="button">Scan now</button>
+              <label class="toggle"
                 ><span
                   >Use the internet when needed<small
                     >Connect automatically when no relay or transport server is

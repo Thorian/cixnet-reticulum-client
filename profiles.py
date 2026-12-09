@@ -183,6 +183,9 @@ class ProfileStore:
             raise ValueError("Invalid media preference")
         interfaces = fields.get("interfaces", [])
         validate_interfaces(interfaces)
+        from local_discovery import validate_schedule
+
+        discovery_schedule = validate_schedule(fields.get("discoverySchedule", {}))
         local_options = fields.get("localOptions", {})
         validate_options(local_options)
         if type(fields.get("transportEnabled", False)) is not bool:
@@ -209,6 +212,7 @@ class ProfileStore:
                 "media": fields["media"],
                 "interfaces": interfaces,
                 "localOptions": local_options,
+                "discoverySchedule": discovery_schedule,
                 "transportEnabled": fields.get("transportEnabled", False),
                 "checkUpdates": fields.get("checkUpdates", True),
                 "localDiscovery": fields["localDiscovery"],

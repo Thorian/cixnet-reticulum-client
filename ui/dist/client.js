@@ -10,9 +10,9 @@
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+      for (let key2 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key2) && key2 !== except)
+          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
     }
     return to;
   };
@@ -1627,21 +1627,21 @@
             var _map = {};
             var _size = 0;
             var _this2 = {};
-            _this2.add = function(key) {
-              if (_this2.contains(key)) {
-                throw "dup key:" + key;
+            _this2.add = function(key2) {
+              if (_this2.contains(key2)) {
+                throw "dup key:" + key2;
               }
-              _map[key] = _size;
+              _map[key2] = _size;
               _size += 1;
             };
             _this2.size = function() {
               return _size;
             };
-            _this2.indexOf = function(key) {
-              return _map[key];
+            _this2.indexOf = function(key2) {
+              return _map[key2];
             };
-            _this2.contains = function(key) {
-              return typeof _map[key] != "undefined";
+            _this2.contains = function(key2) {
+              return typeof _map[key2] != "undefined";
             };
             return _this2;
           };
@@ -11731,6 +11731,39 @@
     }
   });
 
+  // ui/resume-state.js
+  var key = "cixnet-mobile-view";
+  var tabs = /* @__PURE__ */ new Set(["contacts", "browse", "announces", "groups"]);
+  function readView(storage) {
+    try {
+      const value = JSON.parse(storage.getItem(key));
+      if (!value || !/^[0-9a-f]{32}$/.test(value.owner) || !tabs.has(value.tab))
+        return null;
+      return {
+        owner: value.owner,
+        tab: value.tab,
+        peer: /^[0-9a-f]{32}$/.test(value.peer) ? value.peer : null
+      };
+    } catch {
+      return null;
+    }
+  }
+  function saveView(storage, model2) {
+    try {
+      if (!model2.active) storage.removeItem(key);
+      else
+        storage.setItem(
+          key,
+          JSON.stringify({
+            owner: model2.active.id,
+            tab: model2.tab,
+            peer: model2.conversation
+          })
+        );
+    } catch {
+    }
+  }
+
   // ui/dialogs.js
   var baselines = /* @__PURE__ */ new WeakMap();
   var guardedForms = /* @__PURE__ */ new Set([
@@ -11980,8 +12013,8 @@
   };
   function api(path, body) {
     const label = body === void 0 ? null : actionLabels[path];
-    const key = label ? JSON.stringify([path, body]) : null;
-    if (key && pendingActions.has(key)) return pendingActions.get(key);
+    const key2 = label ? JSON.stringify([path, body]) : null;
+    if (key2 && pendingActions.has(key2)) return pendingActions.get(key2);
     const finish = label ? beginActivity(label) : () => {
     };
     const request = (async () => {
@@ -11995,10 +12028,10 @@
         return result;
       } finally {
         finish();
-        if (key) pendingActions.delete(key);
+        if (key2) pendingActions.delete(key2);
       }
     })();
-    if (key) pendingActions.set(key, request);
+    if (key2) pendingActions.set(key2, request);
     return request;
   }
   var toastTimer;
@@ -12506,25 +12539,25 @@
       this.key = null;
       this.input = null;
     }
-    select(key, input) {
-      if (this.key === key && this.input === input) return;
+    select(key2, input) {
+      if (this.key === key2 && this.input === input) return;
       if (this.key && this.input) {
         if (this.input.value) this.saved.set(this.key, this.input.value);
         else this.saved.delete(this.key);
       }
-      this.key = key;
+      this.key = key2;
       this.input = input;
-      input.value = this.saved.get(key) || "";
+      input.value = this.saved.get(key2) || "";
     }
-    sent(key, text) {
-      if (this.key === key) {
+    sent(key2, text) {
+      if (this.key === key2) {
         if (this.input.value === text) this.input.value = "";
       }
-      if (this.saved.get(key) === text) this.saved.delete(key);
+      if (this.saved.get(key2) === text) this.saved.delete(key2);
     }
-    remove(key) {
-      this.saved.delete(key);
-      if (this.key === key && this.input) this.input.value = "";
+    remove(key2) {
+      this.saved.delete(key2);
+      if (this.key === key2 && this.input) this.input.value = "";
     }
     clear() {
       this.saved.clear();
@@ -12565,9 +12598,9 @@
     const seen = /* @__PURE__ */ new Set();
     return [...messages].reverse().filter((message) => {
       if (message.kind !== 21) return true;
-      const key = JSON.stringify([message.room, message.sender, message.body]);
-      if (seen.has(key)) return false;
-      seen.add(key);
+      const key2 = JSON.stringify([message.room, message.sender, message.body]);
+      if (seen.has(key2)) return false;
+      seen.add(key2);
       return true;
     }).reverse();
   }
@@ -12847,7 +12880,7 @@
     };
     $("group-hub-details").textContent = [
       ...Object.entries(hub?.limits || {}).map(
-        ([key, value]) => `${labels[key] || key}: ${value}`
+        ([key2, value]) => `${labels[key2] || key2}: ${value}`
       ),
       ...hub?.capabilities?.length ? [`Capabilities: ${hub.capabilities.join(", ")}`] : []
     ].join(" \xB7 ");
@@ -12984,14 +13017,14 @@
       const owner = model.active.id;
       const hub = selectedHub;
       const room = selectedRoom;
-      const key = JSON.stringify([owner, hub, room]);
+      const key2 = JSON.stringify([owner, hub, room]);
       const sent = await perform("action", {
         hub: selectedHub,
         room: selectedRoom,
         action: "send",
         text
       });
-      if (sent && model.active?.id === owner) roomDrafts.sent(key, text);
+      if (sent && model.active?.id === owner) roomDrafts.sent(key2, text);
     };
   }
   function confirmRoomFetch(count) {
@@ -14586,8 +14619,8 @@
       const name = input.dataset.micronField;
       if (!selectors.includes("*") && !selectors.includes(name)) continue;
       if (["checkbox", "radio"].includes(input.type) && !input.checked) continue;
-      const key = "field_" + name;
-      data[key] = input.type === "checkbox" && data[key] ? data[key] + "," + input.value : input.value;
+      const key2 = "field_" + name;
+      data[key2] = input.type === "checkbox" && data[key2] ? data[key2] + "," + input.value : input.value;
     }
     return data;
   }
@@ -16445,11 +16478,11 @@
   var contextVersion = 0;
   function scheduleSearch(query) {
     const owner = model.active?.id;
-    const key = `${owner}:${query}:${model.messages.length}:${model.messages[model.messages.length - 1]?.id}`;
-    if (searchState.key === key) return;
+    const key2 = `${owner}:${query}:${model.messages.length}:${model.messages[model.messages.length - 1]?.id}`;
+    if (searchState.key === key2) return;
     clearTimeout(searchTimer);
     const version = ++searchVersion;
-    searchState = { key, matches: [] };
+    searchState = { key: key2, matches: [] };
     if (!query || !owner) return;
     searchTimer = setTimeout(async () => {
       try {
@@ -17759,9 +17792,9 @@
         ...item
       };
       if (station)
-        for (const key of ["frequency", "bandwidth", "sf", "cr"])
-          radio[key] = station[key];
-      for (const [id, key] of [
+        for (const key2 of ["frequency", "bandwidth", "sf", "cr"])
+          radio[key2] = station[key2];
+      for (const [id, key2] of [
         ["name", "name"],
         ["transport", "transport"],
         ["port", "serialPort"],
@@ -17771,7 +17804,7 @@
         ["cr", "cr"],
         ["power", "txpower"]
       ])
-        $("rnode-" + id).value = radio[key];
+        $("rnode-" + id).value = radio[key2];
       $("rnode-frequency").value = radio.frequency / 1e6;
       bandLimits();
       $("rnode-receive").checked = radio.receiveOnly;
@@ -18136,6 +18169,10 @@
     $("theme-mode").value = document.documentElement.dataset.themePreference || "dark";
     $("check-updates").checked = model.settings.checkUpdates !== false;
     $("local-discovery").checked = model.settings.localDiscovery;
+    const discovery = model.settings.discoverySchedule || {};
+    $("discovery-mode").value = discovery.mode || "automatic";
+    $("discovery-window").value = discovery.scanMinutes || 5;
+    $("discovery-retry").value = discovery.retryMinutes || 60;
     $("transport-enabled").checked = model.settings.transportEnabled || false;
     $("local-options").value = JSON.stringify(
       model.settings.localOptions || {},
@@ -18189,6 +18226,11 @@
     }
     const settings = {
       localOptions,
+      discoverySchedule: {
+        mode: $("discovery-mode").value,
+        scanMinutes: Number($("discovery-window").value),
+        retryMinutes: Number($("discovery-retry").value)
+      },
       checkUpdates: $("check-updates").checked,
       transportEnabled: $("transport-enabled").checked,
       localDiscovery: $("local-discovery").checked,
@@ -18214,15 +18256,23 @@
     }
   }
   function initSettings({ onManageIdentity }) {
-    const tabs = [...document.querySelectorAll("[data-settings-tab]")];
+    $("discovery-scan").onclick = async () => {
+      try {
+        await api("settings/discovery/scan", {});
+        showToast("Local discovery scan requested");
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+    const tabs2 = [...document.querySelectorAll("[data-settings-tab]")];
     const sectionScroll = /* @__PURE__ */ new Map();
     function selectTab(tab, focus = false) {
       const content = $("settings-form").querySelector(".settings-content");
-      const previous = tabs.find(
+      const previous = tabs2.find(
         (item) => item.getAttribute("aria-selected") === "true"
       );
       if (previous) sectionScroll.set(previous.id, content.scrollTop);
-      for (const item of tabs) {
+      for (const item of tabs2) {
         const selected = item === tab;
         item.setAttribute("aria-selected", String(selected));
         item.tabIndex = selected ? 0 : -1;
@@ -18231,18 +18281,18 @@
       if (focus) tab.focus();
       content.scrollTop = sectionScroll.get(tab.id) || 0;
     }
-    tabs.forEach((tab, index) => {
+    tabs2.forEach((tab, index) => {
       tab.onclick = () => selectTab(tab);
       tab.onkeydown = (event) => {
         let next;
-        if (event.key === "ArrowDown") next = (index + 1) % tabs.length;
+        if (event.key === "ArrowDown") next = (index + 1) % tabs2.length;
         if (event.key === "ArrowUp")
-          next = (index + tabs.length - 1) % tabs.length;
+          next = (index + tabs2.length - 1) % tabs2.length;
         if (event.key === "Home") next = 0;
-        if (event.key === "End") next = tabs.length - 1;
+        if (event.key === "End") next = tabs2.length - 1;
         if (next !== void 0) {
           event.preventDefault();
-          selectTab(tabs[next], true);
+          selectTab(tabs2[next], true);
         }
       };
     });
@@ -18545,6 +18595,12 @@
     initMessaging({
       onBack: () => showTab("contacts")
     });
+    document.addEventListener("cixnet-back", (event) => {
+      if (model.tab === "contacts" && model.conversation) {
+        event.preventDefault();
+        showTab("contacts");
+      }
+    });
     const onMessage2 = (address) => {
       showTab("contacts");
       openConversation(address);
@@ -18571,6 +18627,8 @@
       );
     });
     document.addEventListener("visibilitychange", () => {
+      if (document.hidden && /Android/.test(navigator.userAgent))
+        saveView(localStorage, model);
       clearTimeout(pollTimer);
       syncAnnounceClock();
       if (!document.hidden) poll();
@@ -18592,6 +18650,10 @@
         renderGroups().catch((error) => showToast(error.message));
     };
     $("identity-switch").onclick = async () => {
+      try {
+        localStorage.removeItem("cixnet-mobile-view");
+      } catch {
+      }
       if (model.active) {
         try {
           await api("identity/lock", { owner: model.active.id });
@@ -18638,6 +18700,18 @@
       initPairing();
       await loadIcons();
       renderProfiles();
+      if (/Android/.test(navigator.userAgent) && !new URLSearchParams(location.hash.slice(1)).has("message")) {
+        const saved = readView(localStorage);
+        const profile = model.profiles.find((item) => item.id === saved?.owner);
+        if (profile) {
+          await selectIdentity(profile);
+          if (model.active?.id === profile.id) {
+            showTab(saved.tab);
+            if (saved.tab === "contacts" && saved.peer)
+              openConversation(saved.peer);
+          }
+        }
+      }
       poll();
     } catch (error) {
       $("profiles").textContent = `Could not start the client: ${error.message}`;

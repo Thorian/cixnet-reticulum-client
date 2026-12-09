@@ -54,14 +54,11 @@ class BluetoothSerial:
     def read(self, count=None):
         with self.lock:
             if not self.buffer:
-                self.buffer.extend(value & 0xFF for value in self.native.read(4096))
+                self.buffer.extend(value & 0xFF for value in self.native.awaitRead(4096))
             size = len(self.buffer) if count is None else count
             result = bytes(self.buffer[:size])
             del self.buffer[:size]
-        if not result:
-            # Android's driver expects a blocking-ish bulk read, unlike desktop pySerial.
-            time.sleep(0.08)
-        return result
+            return result
 
     def write(self, data):
         from java import jarray, jbyte

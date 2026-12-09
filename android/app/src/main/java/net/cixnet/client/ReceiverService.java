@@ -25,7 +25,6 @@ public final class ReceiverService extends Service {
   private static final String STOP = "net.cixnet.client.STOP";
   private final AtomicBoolean running = new AtomicBoolean();
   private final Handler main = new Handler(Looper.getMainLooper());
-  private PowerManager.WakeLock wakeLock;
   private WifiManager.MulticastLock multicastLock;
   private FallbackInternet fallbackInternet;
   private BluetoothRadio bluetoothRadio;
@@ -63,16 +62,31 @@ public final class ReceiverService extends Service {
     }
     radioLocation.resume();
     if (running.compareAndSet(false, true)) {
-      wakeLock =
-          getSystemService(PowerManager.class)
-              .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ciXnet:receiver");
-      wakeLock.acquire();
+      // Keep reception in the foreground service, but allow CPU sleep when idle.
       WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
       multicastLock = wifi.createMulticastLock("ciXnet:discovery");
-      multicastLock.acquire();
+      // Local discovery enables multicast only during scans or active peering.
       new Thread(this::runReceiver, "ciXnet receiver").start();
     }
     return START_STICKY;
+  }
+
+  /** Identify Wi-Fi changes without starting scans or requesting another network. */
+  public String wifiNetwork() {
+    android.net.ConnectivityManager manager =
+        getSystemService(android.net.ConnectivityManager.class);
+    for (android.net.Network network : manager.getAllNetworks()) {
+      android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+      if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+        return network.toString();
+    }
+    return "";
+  }
+
+  public synchronized void discoveryMulticast(boolean enabled) {
+    if (multicastLock == null) return;
+    if (enabled && !multicastLock.isHeld()) multicastLock.acquire();
+    else if (!enabled && multicastLock.isHeld()) multicastLock.release();
   }
 
   private void runReceiver() {
@@ -259,7 +273,6 @@ public final class ReceiverService extends Service {
     new File(getFilesDir(), "receiver-ready.json").delete();
     if (Python.isStarted()) Python.getInstance().getModule("android_receiver").callAttr("stop");
     if (multicastLock != null && multicastLock.isHeld()) multicastLock.release();
-    if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
     // Only the private receiver process exits; the activity belongs to another process.
     main.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 1500);
     super.onDestroy();

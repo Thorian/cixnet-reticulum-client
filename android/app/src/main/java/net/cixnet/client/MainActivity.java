@@ -35,12 +35,35 @@ public final class MainActivity extends Activity {
   private GeolocationPermissions.Callback locationRequest;
   private String locationOrigin;
   private boolean destroyed;
-  private boolean monitoring;
+  private boolean foreground;
+  private TextView pendingReceiverView;
+  private final Runnable receiverMonitor = this::monitorReceiver;
 
   @Override
   protected void onResume() {
     super.onResume();
+    foreground = true;
     startService(new Intent(this, ReceiverService.class));
+    if (browser != null) {
+      browser.onResume();
+      browser.resumeTimers();
+      handler.removeCallbacks(receiverMonitor);
+      handler.post(receiverMonitor);
+    } else if (pendingReceiverView != null) {
+      awaitReceiver(pendingReceiverView);
+    }
+  }
+
+  @Override
+  protected void onPause() {
+    foreground = false;
+    // UI polling and page timers stop; the separate receiver service keeps running.
+    handler.removeCallbacksAndMessages(null);
+    if (browser != null) {
+      browser.onPause();
+      browser.pauseTimers();
+    }
+    super.onPause();
   }
 
   @Override
@@ -112,7 +135,8 @@ public final class MainActivity extends Activity {
   }
 
   private void awaitReceiver(TextView waiting) {
-    if (destroyed) return;
+    pendingReceiverView = waiting;
+    if (destroyed || !foreground) return;
     try {
       File error = new File(getFilesDir(), "receiver-error.txt");
       if (error.exists()) {
@@ -138,7 +162,7 @@ public final class MainActivity extends Activity {
                 boolean available = ReceiverProbe.ready(nextOrigin, nextKey);
                 handler.post(
                     () -> {
-                      if (destroyed) return;
+                      if (destroyed || !foreground) return;
                       if (!available) {
                         handler.postDelayed(() -> awaitReceiver(waiting), 500);
                         return;
@@ -156,6 +180,7 @@ public final class MainActivity extends Activity {
   }
 
   private void openClient() {
+    pendingReceiverView = null;
     if (downloads != null) downloads.close();
     downloads = new DownloadStore(this);
     browser = new WebView(this);
@@ -307,13 +332,19 @@ public final class MainActivity extends Activity {
         });
     showContent(browser);
     browser.loadUrl(clientUrl());
-    if (!monitoring) {
-      monitoring = true;
-      handler.postDelayed(this::monitorReceiver, 2000);
+    handler.removeCallbacks(receiverMonitor);
+    if (foreground) {
+      browser.onResume();
+      browser.resumeTimers();
+      handler.postDelayed(receiverMonitor, 2000);
+    } else {
+      browser.onPause();
+      browser.pauseTimers();
     }
   }
 
   private void monitorReceiver() {
+    if (destroyed || !foreground) return;
     installPendingUpdate();
     requestBluetoothAccess();
     if (destroyed) return;
@@ -342,7 +373,7 @@ public final class MainActivity extends Activity {
     } catch (Exception restarting) {
       /* The UI reports core unavailability until the receiver is ready again. */
     }
-    handler.postDelayed(this::monitorReceiver, 2000);
+    handler.postDelayed(receiverMonitor, 2000);
   }
 
   @Override
@@ -445,7 +476,11 @@ public final class MainActivity extends Activity {
     super.onNewIntent(intent);
     setIntent(intent);
     readMessageIntent(intent);
-    if (browser != null) browser.loadUrl(clientUrl());
+    if (browser != null
+        && messageOwner != null
+        && messageOwner.matches("[0-9a-f]{32}")
+        && messagePeer != null
+        && messagePeer.matches("[0-9a-f]{32}")) browser.loadUrl(clientUrl());
   }
 
   @Override
@@ -526,7 +561,7 @@ public final class MainActivity extends Activity {
   /** Close the top popup before navigating or leaving the activity. */
   private void handleBack() {
     if (browser == null) {
-      finish();
+      moveTaskToBack(true);
       return;
     }
     browser.evaluateJavascript(
@@ -536,11 +571,12 @@ public final class MainActivity extends Activity {
             + " document.getElementById('attachment-menu');if (menu && !menu.hidden) { menu.hidden"
             + " = true;"
             + " document.getElementById('attach-open')?.setAttribute('aria-expanded','false');"
-            + " return true; }return false; })()",
+            + " return true; }return !document.dispatchEvent(new Event('cixnet-back',"
+            + " {cancelable:true})); })()",
         handled -> {
           if (destroyed || "true".equals(handled)) return;
           if (browser.canGoBack()) browser.goBack();
-          else finish();
+          else moveTaskToBack(true);
         });
   }
 

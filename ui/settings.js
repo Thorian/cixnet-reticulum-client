@@ -110,6 +110,10 @@ function openSettings() {
     document.documentElement.dataset.themePreference || "dark";
   $("check-updates").checked = model.settings.checkUpdates !== false;
   $("local-discovery").checked = model.settings.localDiscovery;
+  const discovery = model.settings.discoverySchedule || {};
+  $("discovery-mode").value = discovery.mode || "automatic";
+  $("discovery-window").value = discovery.scanMinutes || 5;
+  $("discovery-retry").value = discovery.retryMinutes || 60;
   $("transport-enabled").checked = model.settings.transportEnabled || false;
   $("local-options").value = JSON.stringify(
     model.settings.localOptions || {},
@@ -172,6 +176,11 @@ async function saveSettings(event) {
   }
   const settings = {
     localOptions,
+    discoverySchedule: {
+      mode: $("discovery-mode").value,
+      scanMinutes: Number($("discovery-window").value),
+      retryMinutes: Number($("discovery-retry").value),
+    },
     checkUpdates: $("check-updates").checked,
     transportEnabled: $("transport-enabled").checked,
     localDiscovery: $("local-discovery").checked,
@@ -203,6 +212,14 @@ async function saveSettings(event) {
 
 /** Bind network, relay, identity and announce controls in the settings dialog. */
 export function initSettings({ onManageIdentity }) {
+  $("discovery-scan").onclick = async () => {
+    try {
+      await api("settings/discovery/scan", {});
+      showToast("Local discovery scan requested");
+    } catch (error) {
+      showToast(error.message);
+    }
+  };
   const tabs = [...document.querySelectorAll("[data-settings-tab]")];
   const sectionScroll = new Map();
   function selectTab(tab, focus = false) {

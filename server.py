@@ -13,6 +13,9 @@ class ClientServer(HTTPServer):
     def service_actions(self):
         # HTTPServer invokes this on the main thread, including when idle.
         """Advance background networking and delivery between HTTP requests."""
+        discovery = getattr(self.application, "local_discovery", None)
+        if discovery is not None:
+            discovery.tick()
         self.application.auto_lora.tick()
         self.application.fallback.tick()
         self.application.pairing.tick()
