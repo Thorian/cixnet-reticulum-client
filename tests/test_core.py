@@ -132,6 +132,11 @@ class ProfileTests(unittest.TestCase):
                 "deliveryMode": "auto",
                 "mailboxCheckMinutes": 5,
                 "localOptions": {},
+                "discoverySchedule": {
+                    "mode": "automatic",
+                    "scanMinutes": 5,
+                    "retryMinutes": 60,
+                },
                 "transportEnabled": False,
                 "checkUpdates": True,
             },

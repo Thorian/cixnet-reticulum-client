@@ -61,6 +61,10 @@ class ProfileStore:
             # Migrate early prototype profiles without replacing their key files.
             state["settings"].setdefault("fallback", True)
             state["settings"].setdefault("localOptions", {})
+            state["settings"].setdefault(
+                "discoverySchedule",
+                {"mode": "automatic", "scanMinutes": 5, "retryMinutes": 60},
+            )
             state["settings"].setdefault("transportEnabled", False)
             state["settings"].setdefault("checkUpdates", True)
             state["settings"].setdefault("fallbackHost", "gw.cixnet.org")
@@ -183,6 +187,9 @@ class ProfileStore:
             raise ValueError("Invalid media preference")
         interfaces = fields.get("interfaces", [])
         validate_interfaces(interfaces)
+        from local_discovery import validate_schedule
+
+        discovery_schedule = validate_schedule(fields.get("discoverySchedule", {}))
         local_options = fields.get("localOptions", {})
         validate_options(local_options)
         if type(fields.get("transportEnabled", False)) is not bool:
@@ -209,6 +216,7 @@ class ProfileStore:
                 "media": fields["media"],
                 "interfaces": interfaces,
                 "localOptions": local_options,
+                "discoverySchedule": discovery_schedule,
                 "transportEnabled": fields.get("transportEnabled", False),
                 "checkUpdates": fields.get("checkUpdates", True),
                 "localDiscovery": fields["localDiscovery"],

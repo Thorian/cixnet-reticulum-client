@@ -109,3 +109,10 @@ After selecting a transmitting profile, or reconnecting the RNode, the client
 reannounces its identities on that radio. Rapid reconnects share a one-minute
 cooldown. A different user heard on the same channel does not trigger retuning.
 Desktop/browser location refresh runs while the client page is visible.
+
+
+## Local discovery
+
+Settings → Connections offers Automatic discovery, Always on and Scan now. Automatic scans Wi-Fi for five minutes after joining a network, then waits an hour before trying again if no local peers are found. Active peers keep multicast enabled; losing the last peer starts another scan window. Scan duration and retry interval are saved with the other settings. Wired discovery remains active.
+
+Bluetooth reception waits for incoming bytes, with a one-second radio-health timeout. Closing the connection wakes the reader immediately. The receiver no longer holds a continuous CPU wake lock. The foreground service remains running; background delivery and reconnection are being measured with the phone unplugged.

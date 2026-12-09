@@ -23,6 +23,7 @@ class BluetoothTests(unittest.TestCase):
     def test_serial_adapter_preserves_binary_bytes_and_propagates_close(self):
         native = Mock()
         native.read.return_value = [-64, 0, -37, -1, 127]
+        native.awaitRead.return_value = [-64, 0, -37, -1, 127]
         native.isOpen.return_value = True
         native.write.side_effect = lambda data: len(data)
         service = Mock()
@@ -39,10 +40,11 @@ class BluetoothTests(unittest.TestCase):
             self.assertEqual(stream.write(b"\xc0\x00\xdb\xff"), 4)
         native.write.assert_called_once_with([-64, 0, -37, -1])
         self.assertEqual(stream.read(), b"\xc0\x00\xdb\xff\x7f")
-        native.read.return_value = []
+        native.awaitRead.return_value = []
         with patch.object(bridge.time, "sleep") as pause:
             self.assertEqual(stream.read(), b"")
-            pause.assert_called_once_with(0.08)
+            pause.assert_not_called()
+        native.awaitRead.assert_called_with(4096)
         stream.close()
         self.assertFalse(stream.is_open)
         native.close.assert_called_once()

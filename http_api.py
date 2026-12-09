@@ -178,6 +178,12 @@ class Application:
             return self._post_archives(path, body)
         if path.startswith("/api/identity/"):
             return self._post_identity(path, body)
+        if path == "/api/settings/discovery/scan":
+            discovery = getattr(self, "local_discovery", None)
+            if discovery is None:
+                return {"ok": True, "message": "Local discovery runs continuously on desktop"}
+            discovery.scan()
+            return {"ok": True}
         if path == "/api/settings":
             return self._post_settings(path, body)
         if path == "/api/identities/announce":

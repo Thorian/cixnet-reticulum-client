@@ -1,3 +1,4 @@
+import { readView, saveView } from "./resume-state.js";
 import { clearAttachmentPreviews } from "./attachments-ui.js";
 import { initUpdates, renderUpdate } from "./updates-ui.js";
 import { initDialogs } from "./dialogs.js";
@@ -232,6 +233,12 @@ async function start() {
   initMessaging({
     onBack: () => showTab("contacts"),
   });
+  document.addEventListener("cixnet-back", (event) => {
+    if (model.tab === "contacts" && model.conversation) {
+      event.preventDefault();
+      showTab("contacts");
+    }
+  });
   const onMessage = (address) => {
     showTab("contacts");
     openConversation(address);
@@ -262,6 +269,8 @@ async function start() {
     );
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden && /Android/.test(navigator.userAgent))
+      saveView(localStorage, model);
     clearTimeout(pollTimer);
     syncAnnounceClock();
     if (!document.hidden) poll();
@@ -287,6 +296,9 @@ async function start() {
   };
   /** Return to identity selection without carrying over the active conversation. */
   $("identity-switch").onclick = async () => {
+    try {
+      localStorage.removeItem("cixnet-mobile-view");
+    } catch {}
     if (model.active) {
       try {
         await api("identity/lock", { owner: model.active.id });
@@ -335,6 +347,21 @@ async function start() {
     initPairing();
     await loadIcons();
     renderProfiles();
+    if (
+      /Android/.test(navigator.userAgent) &&
+      !new URLSearchParams(location.hash.slice(1)).has("message")
+    ) {
+      const saved = readView(localStorage);
+      const profile = model.profiles.find((item) => item.id === saved?.owner);
+      if (profile) {
+        await selectIdentity(profile);
+        if (model.active?.id === profile.id) {
+          showTab(saved.tab);
+          if (saved.tab === "contacts" && saved.peer)
+            openConversation(saved.peer);
+        }
+      }
+    }
     poll();
   } catch (error) {
     $("profiles").textContent = `Could not start the client: ${error.message}`;

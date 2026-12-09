@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.8 — 9 December 2026
+
+- Enable Reticulum network stamps for route requests and connections to stamp-enforcing peers.
+- Let Android sleep without a continuous receiver CPU wake lock.
+- Pause hidden WebView timers and native UI checks; reuse the existing client window.
+- Schedule Android Wi-Fi discovery with adjustable scan and retry times, Always on and Scan now. Keep discovery active while local peers are present.
+- Exclude cellular interfaces from LAN discovery and wait for Bluetooth input instead of polling every 80 milliseconds.
+- Return from a conversation to Contacts with Android Back. Back from Contacts backgrounds the app and preserves its screen.
+- Remember the selected identity, tab and conversation when Android recreates the interface.
+
 ## 0.2.7 — 7 December 2026
 
 - Refresh discovery using bounded change sets instead of resending the whole directory.

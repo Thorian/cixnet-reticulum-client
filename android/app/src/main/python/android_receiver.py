@@ -83,11 +83,21 @@ def run(service, directory, ui):
     # Chaquopy cannot fork Python workers. Use Reticulum's own portable worker;
     # the stamp format, difficulty and verification remain unchanged.
     RNS.Stamps.job_android = RNS.Stamps.job_simple
+    from android_network import exclude_cellular_discovery, schedule_peer_announces
+
+    exclude_cellular_discovery()
+    schedule_peer_announces()
     from server import main
 
     _stop.clear()
 
     def ready(server):
+        from local_discovery import LocalDiscovery
+
+        server.application.local_discovery = LocalDiscovery(
+            server.application.profiles, server.application.network, service
+        )
+        server.application.local_discovery.tick()
         automatic = server.application.auto_lora
         automatic.location_provider = AndroidRadioLocation(service)
         if automatic.mode:
