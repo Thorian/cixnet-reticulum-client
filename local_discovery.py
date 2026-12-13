@@ -44,6 +44,8 @@ class LocalDiscovery:
             settings.get("localDiscovery", True) and self.network.local_enabled and wifi
         )
         signature = (enabled, wifi, tuple(schedule.values()))
+        if enabled and (self.previous is None or self.previous[:2] != signature[:2]):
+            self.network.connection_activity()
         peers = any(
             item.get("type") == "AutoInterface" and item.get("peers", 0)
             for item in self.network.snapshot["interfaces"]

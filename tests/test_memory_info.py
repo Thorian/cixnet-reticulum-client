@@ -5,10 +5,20 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memory_info import memory_info
+from memory_info import memory_info, receiver_threads
 
 
 class MemoryInfoTests(unittest.TestCase):
+    def test_thread_snapshot_matches_native_thread_without_local_values(self):
+        private_value = "must not appear in diagnostics"
+        current = next(
+            row for row in receiver_threads() if row["id"] == threading.get_native_id()
+        )
+        self.assertTrue(
+            any("test_thread_snapshot" in line for line in current["stack"])
+        )
+        self.assertNotIn(private_value, str(current))
+
     def test_shared_source_bytes_are_counted_once(self):
         body = b"saved document"
         client = SimpleNamespace(

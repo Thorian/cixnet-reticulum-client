@@ -3362,3 +3362,50 @@ body.using-phone .identity-screen {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.message-date {
+  align-self: center;
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.message-date time {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.chat-search[hidden] {
+  display: none;
+}
+.chat-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+.chat-search [role="status"] {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chat-search button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px;
+}
+.bubble mark {
+  background: #f2d67d;
+  color: #28230f;
+  border-radius: 2px;
+}
+.bubble.chat-search-current {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}

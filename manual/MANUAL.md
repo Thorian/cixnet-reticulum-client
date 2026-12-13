@@ -210,6 +210,13 @@ Identity disclosure in Browse is remembered for the whole destination node, sepa
 
 ### Search old messages
 
+Open a conversation's three-dot menu and choose **Search** to find text in that
+conversation. Matching text is highlighted; use the arrows to move between
+messages. Enter moves to an older match, Shift+Enter to a newer match, and Escape
+closes search. Unsent text is saved separately for each identity, contact and group
+room and is restored after restarting ciXnet. Text drafts are included in profile
+backups.
+
 Use the conversation search to look for a contact or words from saved messages. Search includes stored history beyond the messages currently loaded on screen. Open a result to navigate to the matching message.
 
 ### Understand delivery

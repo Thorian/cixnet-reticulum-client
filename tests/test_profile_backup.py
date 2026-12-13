@@ -70,6 +70,20 @@ class ProfileBackupTests(unittest.TestCase):
 
         self.temp.cleanup()
 
+    def test_drafts_restore_without_overwriting_a_newer_local_draft(self):
+        key = json.dumps([self.owner, "ab" * 16])
+        self.source.messaging.drafts.save(self.owner, key, "Unsent text")
+        data = export_profile(self.source, self.owner).decode()
+        restore_profile(self.target, data)
+        self.assertEqual(
+            self.target.messaging.drafts.get(self.owner, key), "Unsent text"
+        )
+        self.target.messaging.drafts.save(self.owner, key, "Newer local text")
+        restore_profile(self.target, data)
+        self.assertEqual(
+            self.target.messaging.drafts.get(self.owner, key), "Newer local text"
+        )
+
     def test_new_device_restore_preserves_key_history_profile_and_settings(self):
         data = export_profile(self.source, self.owner).decode()
         result = restore_profile(self.target, data, True)

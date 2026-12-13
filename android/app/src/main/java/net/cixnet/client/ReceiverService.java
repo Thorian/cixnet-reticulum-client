@@ -5,6 +5,8 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.*;
@@ -21,7 +23,7 @@ public final class ReceiverService extends Service {
   // A new channel also fixes installed previews: Android retains the original
   // channel's badge setting when an existing channel is registered again.
   private static final String RECEIVER = "receiver-status-v2";
-  private static final String MESSAGES = "messages";
+  private static final String MESSAGES = "incoming-messages-v2";
   private static final String STOP = "net.cixnet.client.STOP";
   private final AtomicBoolean running = new AtomicBoolean();
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -46,9 +48,21 @@ public final class ReceiverService extends Service {
     receiverChannel.setShowBadge(false);
     manager.createNotificationChannel(receiverChannel);
     NotificationChannel messagesChannel =
-        new NotificationChannel(
-            MESSAGES, "Incoming messages", NotificationManager.IMPORTANCE_DEFAULT);
+        new NotificationChannel(MESSAGES, "Incoming messages", NotificationManager.IMPORTANCE_HIGH);
+    NotificationChannel previousMessages = manager.getNotificationChannel("messages");
+    if (previousMessages != null
+        && previousMessages.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+      messagesChannel.setImportance(NotificationManager.IMPORTANCE_NONE);
+    }
+    messagesChannel.setDescription("Alerts for newly received messages");
+    messagesChannel.setSound(
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+        new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build());
     messagesChannel.enableVibration(true);
+    messagesChannel.setVibrationPattern(new long[] {0, 200, 120, 200});
     messagesChannel.setShowBadge(true);
     manager.createNotificationChannel(messagesChannel);
     locationForeground(false);
@@ -135,7 +149,7 @@ public final class ReceiverService extends Service {
         new File(getFilesDir(), "receiver-ready.json").toPath(),
         StandardCopyOption.REPLACE_EXISTING);
     getSystemService(NotificationManager.class)
-        .notify(1, receiverNotification("Receiver running · waiting for messages"));
+        .notify(1, receiverNotification("Background connection active"));
   }
 
   /** No message body or attachment names are exposed on the lock screen. */
@@ -157,11 +171,12 @@ public final class ReceiverService extends Service {
     Notification notification =
         new Notification.Builder(this, MESSAGES)
             .setSmallIcon(R.drawable.ic_cixnet)
-            .setContentTitle("ciXnet")
-            .setContentText("New message received")
+            .setContentTitle("New ciXnet message")
+            .setContentText("Tap to open conversation")
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .build();
     getSystemService(NotificationManager.class).notify(owner + ":" + peer, 2, notification);
@@ -244,7 +259,7 @@ public final class ReceiverService extends Service {
 
   /** Start reception without requiring location permission; add it only for roaming. */
   public void locationForeground(boolean location) {
-    Notification status = receiverNotification("Receiver running · waiting for messages");
+    Notification status = receiverNotification("Background connection active");
     if (Build.VERSION.SDK_INT >= 29) {
       int types =
           Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING : 0;

@@ -62,7 +62,11 @@ class Element {
   contains(item) {
     return this === item || this.children.some((child) => child.contains(item));
   }
-  querySelectorAll() {
+  querySelectorAll(selector) {
+    if (selector === ".message-date")
+      return this.children.filter((child) =>
+        child.classList.contains("message-date"),
+      );
     return this.children.filter((child) =>
       child.classList.contains("attachment"),
     );
@@ -122,7 +126,7 @@ test("Message updates retain loaded audio, unchanged rows and a reader's scroll 
   try {
     renderMessages();
     const log = fields["chat-messages"],
-      first = log.children[0];
+      first = log.children.find((row) => row.dataset.messageId === voice.id);
     const attachment = first.querySelectorAll()[0];
     await attachment.children
       .find((child) => child.textContent === "Load voice message")
@@ -136,7 +140,10 @@ test("Message updates retain loaded audio, unchanged rows and a reader's scroll 
       { ...voice, id: "b".repeat(64), content: "New message", attachments: [] },
     ];
     renderMessages();
-    assert.equal(log.children[0], first);
+    assert.equal(
+      log.children.find((row) => row.dataset.messageId === voice.id),
+      first,
+    );
     assert.equal(player.pauses, 0);
     assert.equal(log.scrollTop, 25);
     model.messages = [
@@ -144,7 +151,10 @@ test("Message updates retain loaded audio, unchanged rows and a reader's scroll 
       model.messages[1],
     ];
     renderMessages();
-    assert.equal(log.children[0], first);
+    assert.equal(
+      log.children.find((row) => row.dataset.messageId === voice.id),
+      first,
+    );
     assert.equal(first.querySelectorAll()[0], attachment);
     assert.equal(player.pauses, 0);
     model.messages = model.messages.slice(1);

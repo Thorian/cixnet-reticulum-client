@@ -12,6 +12,7 @@ import {
  * Feature modules export functions instead of replacing each other's functions.
  */
 import { $, model, api, showDialog, showToast } from "./core.js";
+import { initUserActivity } from "./user-activity.js";
 import { initDownloads } from "./downloads.js";
 import { loadIcons } from "./icons.js";
 import { initPairing } from "./pairing-ui.js";
@@ -301,6 +302,8 @@ async function start() {
     } catch {}
     if (model.active) {
       try {
+        const { flushDrafts } = await import("./saved-drafts.js");
+        await flushDrafts();
         await api("identity/lock", { owner: model.active.id });
       } catch (error) {
         showToast(error.message);
@@ -362,6 +365,7 @@ async function start() {
         }
       }
     }
+    initUserActivity(document, () => api("activity", {}));
     poll();
   } catch (error) {
     $("profiles").textContent = `Could not start the client: ${error.message}`;

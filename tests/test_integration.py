@@ -822,6 +822,21 @@ class ClientIntegrationTests(unittest.TestCase):
             process.wait(timeout=10)
             log.close()
 
+    def test_persistent_draft_api(self):
+        owner = self.post(0, "identity/create", {"nickname": "Draft test"})["id"]
+        other = self.post(0, "identity/create", {"nickname": "Other draft"})["id"]
+        key = json.dumps([owner, "a" * 32])
+        self.post(
+            0, "messaging/draft/save", {"owner": owner, "key": key, "text": "Not sent"}
+        )
+        self.stop_client(0)
+        self.start_client(0)
+        result = self.post(0, "messaging/draft/get", {"owner": owner, "key": key})
+        self.assertEqual(result["text"], "Not sent")
+        with self.assertRaises(HTTPError) as rejected:
+            self.post(0, "messaging/draft/get", {"owner": other, "key": key})
+        self.assertEqual(rejected.exception.code, 400)
+
     def test_discovery_delta_and_memory_endpoints(self):
         first = self.post(0, "network/changes", {})
         self.assertTrue(first["discovery"]["reset"])

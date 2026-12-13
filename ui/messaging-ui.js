@@ -6,7 +6,9 @@ import {
   chatInfo,
 } from "./chat-settings.js";
 import { setupChatScroll, updateChatScroll } from "./chat-scroll.js";
-import { TextDrafts } from "./text-drafts.js";
+import { savedDrafts } from "./saved-drafts.js";
+import { dayKey, dateSeparator } from "./message-dates.js";
+import { chatSearch } from "./chat-search.js";
 import {
   sortPinned,
   sendOnEnter,
@@ -47,7 +49,7 @@ import {
 
 let onBack;
 let listSignature = "";
-const textDrafts = new TextDrafts();
+const textDrafts = savedDrafts();
 let selectedFiles = [];
 let replyTo = null;
 let searchTimer;
@@ -55,6 +57,8 @@ let searchVersion = 0;
 let searchState = { key: "", matches: [] };
 let searchContext = null;
 let contextVersion = 0;
+let conversationSearch = null;
+let recentMessages = [];
 
 /** Fetch all-history matches only after typing pauses, ignoring stale responses. */
 function scheduleSearch(query) {
@@ -156,6 +160,7 @@ export async function refreshHistory() {
   if (!owner) return;
   const result = await api("messaging/history", { owner });
   if (model.active?.id !== owner) return;
+  recentMessages = result.messages;
   if (
     searchContext?.owner === owner &&
     searchContext.peer === model.conversation
@@ -314,7 +319,7 @@ export function openConversation(peer, context = null) {
     : null;
   if (context) {
     const combined = new Map(
-      [...context.messages, ...model.messages].map((message) => [
+      [...context.messages, ...recentMessages].map((message) => [
         message.id,
         message,
       ]),
@@ -336,7 +341,7 @@ export function openConversation(peer, context = null) {
     <div><strong id="chat-peer-name">${escapeHTML(peerName(peer))}</strong>
     <small id="chat-peer-status">${escapeHTML(peer)} · Encrypted LXMF</small></div>
     </button>
-    </header><div class="chat-history"><div id="chat-messages" class="chat-messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden>↓</button></div>
+    </header><div id="chat-search" class="chat-search" role="search" hidden><input id="chat-search-text" type="search" maxlength="256" placeholder="Search this conversation" aria-label="Search this conversation"><span id="chat-search-count" role="status"></span><button id="chat-search-prev" aria-label="Previous match" title="Previous match">↑</button><button id="chat-search-next" aria-label="Next match" title="Next match">↓</button><button id="chat-search-close" aria-label="Close search">×</button></div><div class="chat-history"><div id="chat-messages" class="chat-messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden>↓</button></div>
     <form id="send-form" class="send-form"><div id="selected-files"></div><div id="reply-preview" class="reply-preview" hidden></div><div class="composer-input"><textarea id="message-body" rows="1"
       placeholder="Message" aria-label="Message"></textarea>
       <div class="composer-actions"><div class="attachment-controls">
@@ -362,6 +367,7 @@ export function openConversation(peer, context = null) {
     messageActions(
       {},
       {
+        Search: () => conversationSearch.open(),
         Info: () => chatInfo(peer),
         Mute: () => muteChat(peer, chatChanged),
         "Chat color": () => colorChat(peer, chatChanged),
@@ -388,6 +394,7 @@ export function openConversation(peer, context = null) {
     ),
   );
   setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
+  conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
   $("send-form").onsubmit = sendMessage;
   textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
   /** Resize the composer within its allowed height as text changes. */
@@ -606,8 +613,8 @@ export async function sendMessage(event) {
       attachments,
       reply_to: reply?.id,
     });
+    textDrafts.sent(JSON.stringify([owner, peer]), content);
     if (stillHere()) {
-      textDrafts.sent(JSON.stringify([owner, peer]), content);
       $("message-body").value = "";
       $("message-body").style.height = "44px";
       selectedFiles = [];
@@ -670,6 +677,7 @@ function createMessageBubble(message, rowSignature) {
   const status = deliveryStatus(message.status);
   const time = document.createElement("span");
   time.textContent = shortTime(message.timestamp);
+  time.title = new Date(message.timestamp * 1000).toLocaleString();
   meta.append(time);
   if (message.direction === "out") {
     const mark = document.createElement("span");
@@ -789,7 +797,7 @@ async function loadUnreadMessage(id) {
     focusPending: false,
   };
   const combined = new Map(
-    [...model.messages, ...result.messages].map((message) => [
+    [...recentMessages, ...result.messages].map((message) => [
       message.id,
       message,
     ]),
@@ -820,18 +828,29 @@ export function renderMessages() {
     (message) => message.peer === model.conversation,
   );
   refreshChatAppearance();
-  const signature = JSON.stringify(relevant);
+  const signature = JSON.stringify([relevant, dayKey(Date.now() / 1000)]);
   if (box.dataset.signature === signature) {
     updateChatScroll(box, renderConversations);
     return;
   }
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
   box.dataset.signature = signature;
+  box.querySelectorAll(".message-date").forEach((row) => row.remove());
   const previous = new Map(
     [...box.children].map((row) => [row.dataset.messageId, row]),
   );
   let index = 0;
+  let previousDay = null;
   for (const message of relevant) {
+    const day = dayKey(message.timestamp);
+    if (day !== previousDay) {
+      box.insertBefore(
+        dateSeparator(message.timestamp),
+        box.children[index] || null,
+      );
+      index++;
+      previousDay = day;
+    }
     const rowSignature = JSON.stringify(message);
     const old = previous.get(message.id);
     if (old?.dataset.signature === rowSignature) {
@@ -885,6 +904,7 @@ export function renderMessages() {
     searchContext.focusPending = false;
   } else if (atBottom || !box.dataset.loaded) box.scrollTop = box.scrollHeight;
   box.dataset.loaded = "true";
+  conversationSearch?.highlight();
   updateChatScroll(box, renderConversations);
 }
 
@@ -927,6 +947,8 @@ export function clearMessageDraft() {
   contextVersion++;
   searchState = { key: "", matches: [] };
   searchContext = null;
+  recentMessages = [];
+  conversationSearch = null;
   selectedFiles = [];
   stopVoiceCapture();
   clearAttachmentPreviews();

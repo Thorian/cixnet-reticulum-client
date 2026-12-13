@@ -20,6 +20,7 @@ from appearance import decode
 from chat_preferences import ChatPreferences
 from conversation_tools import ConversationTools
 from delivery_progress import batch_progress
+from draft_store import DraftStore
 from outbox import RECEIPT_REQUEST, RECEIPT_TYPE, Outbox
 
 
@@ -92,6 +93,7 @@ class Messaging:
         )
         self.conversations = ConversationTools(self)
         self.preferences = ChatPreferences(self)
+        self.drafts = DraftStore(self)
         self.peer_names = dict(
             self.db.execute("SELECT peer,name FROM peer_names").fetchall()
         )
@@ -542,7 +544,7 @@ class Messaging:
             for row in reversed(rows)
         ]
 
-    def search(self, owner, query):
+    def search(self, owner, query, peer=None):
         """Find conversations across the complete saved text, scoped to one identity.
 
         Parameters are literal substrings, including SQL wildcard characters.
@@ -551,6 +553,20 @@ class Messaging:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 256:
             raise ValueError("Enter a search term of up to 256 characters")
         folded = query.strip().casefold()
+        if peer is not None:
+            if not isinstance(peer, str) or len(peer) != 32:
+                raise ValueError("Choose a conversation")
+            with self.lock:
+                rows = self.db.execute(
+                    "SELECT id,peer,content,timestamp FROM messages "
+                    "WHERE owner=? AND peer=? AND direction IN ('in','out') "
+                    "AND instr(cixnet_casefold(content),?)>0 "
+                    "ORDER BY timestamp DESC,id LIMIT 501",
+                    (owner, peer, folded),
+                ).fetchall()
+            return [
+                dict(zip(("id", "peer", "content", "timestamp"), row)) for row in rows
+            ]
         matches = []
         peers = set()
         with self.lock:
