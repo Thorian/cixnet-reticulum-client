@@ -14,7 +14,9 @@ class LocalDiscoveryTests(unittest.TestCase):
         self.settings = {"localDiscovery": True}
         self.native = Mock()
         self.native.wifiNetwork.return_value = "wifi-1"
-        self.network = SimpleNamespace(local_enabled=True, snapshot={"interfaces": []})
+        self.network = SimpleNamespace(
+            local_enabled=True, snapshot={"interfaces": []}, connection_activity=Mock()
+        )
         profiles = Mock()
         profiles.read.side_effect = lambda: {"settings": self.settings}
         self.discovery = LocalDiscovery(
@@ -57,6 +59,7 @@ class LocalDiscoveryTests(unittest.TestCase):
         self.settings["localDiscovery"] = True
         self.native.wifiNetwork.return_value = ""
         self.assertFalse(self.tick(1010))
+        self.assertEqual(self.network.connection_activity.call_count, 2)
 
     def test_invalid_settings(self):
         for value in (

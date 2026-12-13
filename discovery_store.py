@@ -62,7 +62,11 @@ class DiscoveryStore:
                 "INSERT OR REPLACE INTO services VALUES(?,?,?)",
                 (entry["address"], entry["received"], json.dumps(entry)),
             )
-            db.execute(
-                "DELETE FROM services WHERE address NOT IN (SELECT address FROM services ORDER BY received DESC LIMIT ?)",
-                (self.limit,),
+            excess = (
+                db.execute("SELECT COUNT(*) FROM services").fetchone()[0] - self.limit
             )
+            if excess > 0:
+                db.execute(
+                    "DELETE FROM services WHERE address IN (SELECT address FROM services ORDER BY received LIMIT ?)",
+                    (excess,),
+                )

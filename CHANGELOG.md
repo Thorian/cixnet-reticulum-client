@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.10 — 13 December 2026
+
+- Pause site and station announcement processing after 20 minutes without interaction; resume when the client is used again.
+- Open a ten-minute discovery window on Wi-Fi arrival, RNode reconnection or radio profile changes, with a 30-minute cooldown. Message reception and relay checks remain active.
+- Give incoming Android messages their own sound, vibration and notification channel, separate from the background receiver status.
+- Save text drafts per identity, contact and group room across restarts, and include them in profile backups.
+- Add date separators and search within an individual conversation, with highlighted matches and navigation through older history.
+- Avoid unnecessary discovery-table cleanup on each announcement, bound loaded search history, and add on-demand receiver thread diagnostics.
+
 ## 0.2.9 — 9 December 2026
 
 - Respect Reticulum’s route-dependent link establishment and stamp timeouts for NomadNet, groups and fallback probes.

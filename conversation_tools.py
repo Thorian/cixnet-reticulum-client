@@ -70,6 +70,10 @@ class ConversationTools:
                 )
             if ident is None:
                 app.db.execute(
+                    "DELETE FROM text_drafts WHERE owner=? AND target=?",
+                    (owner, json.dumps([owner, peer], separators=(",", ":"))),
+                )
+                app.db.execute(
                     "DELETE FROM pinned_contacts WHERE owner=? AND peer=?",
                     (owner, peer),
                 )

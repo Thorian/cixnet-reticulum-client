@@ -1,5 +1,6 @@
 /** Live RRC rooms use a hub link, independently of the LXMF inbox. */
-import { TextDrafts } from "./text-drafts.js";
+import { savedDrafts } from "./saved-drafts.js";
+import { dayKey, dateSeparator } from "./message-dates.js";
 import {
   groupMessage,
   latestNotices,
@@ -13,7 +14,7 @@ import {
   hubMatches,
   joinedRooms,
 } from "./group-directory.js";
-const roomDrafts = new TextDrafts();
+const roomDrafts = savedDrafts();
 let directoryVisible = false;
 let selectedHub = null;
 let selectedRoom = null;
@@ -239,7 +240,10 @@ function renderGroupList(result, discovered, query) {
 function renderGroupPanel(owner, result, all, saved, query) {
   const pane = $("groups-detail");
   ensureGroupPanel(pane);
-  const roomKey = JSON.stringify([owner, selectedHub, selectedRoom]);
+  const roomKey =
+    selectedHub && selectedRoom
+      ? JSON.stringify([owner, selectedHub, selectedRoom])
+      : null;
   roomDrafts.select(roomKey, $("group-text"));
   const hub = all.get(selectedHub);
   $("group-forget").hidden = !saved.has(selectedHub);
@@ -351,9 +355,16 @@ function renderGroupPanel(owner, result, all, saved, query) {
     ? `Message ${selectedRoom}`
     : "Join a room to send";
   const log = $("group-messages");
+  let previousDay = null;
   const history = latestNotices(result.messages)
     .filter((message) => !directoryNotice(message, rooms))
-    .map(groupMessage)
+    .map((message) => {
+      const day = dayKey(message.received);
+      const separator =
+        day !== previousDay ? dateSeparator(message.received).outerHTML : "";
+      previousDay = day;
+      return separator + groupMessage(message);
+    })
     .join("");
   renderGroupHistory(log, roomKey, history);
 }

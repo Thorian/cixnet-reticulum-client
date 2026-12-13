@@ -11,6 +11,24 @@ from interface_config import definitions, write_config
 
 MAX_DISCOVERED_DESTINATIONS = 10_000
 OTHER_ANNOUNCE_RETENTION = 5 * 60
+DISCOVERY_IDLE_SECONDS = 20 * 60
+CONNECTION_DISCOVERY_SECONDS = 10 * 60
+CONNECTION_DISCOVERY_COOLDOWN = 30 * 60
+
+
+class MessagingAnnounces:
+    """Keep delivery retries and drive-by mailbox checks independent of discovery."""
+
+    receive_path_responses = False
+
+    def __init__(self, network, aspect):
+        self.network = network
+        self.aspect_filter = aspect
+
+    def received_announce(self, destination_hash, announced_identity, app_data):
+        callback = getattr(self.network, "on_destination", None)
+        if callback:
+            callback(destination_hash.hex())
 
 
 def readable_announce(data):
@@ -62,6 +80,11 @@ class Network:
 
         self.discovery_updates = DiscoveryUpdates()
         self.lock = threading.RLock()
+        self.last_user_activity = time.monotonic()
+        self.connection_discovery_until = 0
+        self.last_connection_discovery = float("-inf")
+        self.connected_radios = set()
+        self.discovery_listening = False
         self.local_enabled = False
         self.started = None
         self.snapshot = {"interfaces": [], "peers": 0, "rx": 0, "tx": 0}
@@ -121,6 +144,13 @@ class Network:
                 callback=self.stations.learn
             )
             RNS.Transport.register_announce_handler(self.station_handler)
+            self.discovery_listening = True
+            self.messaging_handlers = [
+                MessagingAnnounces(self, aspect)
+                for aspect in ("lxmf.delivery", "lxmf.propagation")
+            ]
+            for handler in self.messaging_handlers:
+                RNS.Transport.register_announce_handler(handler)
             with self.lock:
                 self.phase = "running"
                 self.started = time.time()
@@ -207,6 +237,7 @@ class Network:
         """Read counters off the UI thread; observations never imply a server role."""
         try:
             while True:
+                self.update_discovery_activity()
                 self._expire_other_announces()
                 stats = self.core.get_interface_stats() or {}
                 interfaces = []
@@ -248,6 +279,7 @@ class Network:
                         "rx": stats.get("rxb", 0),
                         "tx": stats.get("txb", 0),
                     }
+                self.observe_radio_connections(interfaces)
                 self._expire_other_announces()
                 self.stats_wake.wait(
                     2 if time.monotonic() - self.stats_requested < 15 else 30
@@ -261,9 +293,69 @@ class Network:
     aspect_filter = None
     receive_path_responses = False
 
+    def user_activity(self):
+        """Resume discovery when someone returns to or interacts with the client."""
+        with self.lock:
+            self.last_user_activity = time.monotonic()
+            self.update_discovery_activity()
+        self.stats_wake.set()
+
+    def connection_activity(self):
+        """Listen briefly on arrival; reconnect flapping cannot extend the window."""
+        with self.lock:
+            now = time.monotonic()
+            if now - self.last_connection_discovery < CONNECTION_DISCOVERY_COOLDOWN:
+                return
+            self.last_connection_discovery = now
+            self.connection_discovery_until = now + CONNECTION_DISCOVERY_SECONDS
+            self.update_discovery_activity()
+        self.stats_wake.set()
+
+    def observe_radio_connections(self, interfaces):
+        radios = {
+            (
+                item["name"],
+                tuple(
+                    (item.get("radio") or {}).get(key)
+                    for key in ("frequency", "bandwidth", "sf", "cr")
+                ),
+            )
+            for item in interfaces
+            if item["type"] == "RNodeInterface" and item["online"]
+        }
+        if radios - self.connected_radios:
+            self.connection_activity()
+        self.connected_radios = radios
+
+    def discovery_active(self):
+        now = time.monotonic()
+        return (
+            now - self.last_user_activity < DISCOVERY_IDLE_SECONDS
+            or now < self.connection_discovery_until
+        )
+
+    def update_discovery_activity(self):
+        """Detach discovery callbacks while idle, avoiding per-announce threads."""
+        with self.lock:
+            if self.core is None or not hasattr(self, "station_handler"):
+                return
+            listening = self.discovery_active()
+            if listening == self.discovery_listening:
+                return
+            operation = (
+                RNS.Transport.register_announce_handler
+                if listening
+                else RNS.Transport.deregister_announce_handler
+            )
+            for handler in (self, self.station_handler):
+                operation(handler)
+            self.discovery_listening = listening
+
     def received_announce(self, destination_hash, announced_identity, app_data):
         """Retain bounded public discovery data, not private identity key material."""
         with self.lock:
+            if hasattr(self, "last_user_activity") and not self.discovery_active():
+                return
             address = destination_hash.hex()
             is_lxmf = (
                 RNS.Destination.hash_from_name_and_identity(
@@ -380,10 +472,6 @@ class Network:
                 if hasattr(self, "discovery_updates"):
                     self.discovery_updates.changed(removed)
 
-        callback = getattr(self, "on_destination", None)
-        if callback:
-            callback(address)
-
     def _expire_other_announces(self):
         """Expire unknown services after five minutes and other entries after 48 hours."""
         from discovery_store import RETENTION_SECONDS
@@ -424,6 +512,7 @@ class Network:
                 "error": self.error,
                 "localEnabled": self.local_enabled,
                 "started": self.started,
+                "discoverySleeping": not self.discovery_listening,
                 "gateway": self.fallback.snapshot()
                 if hasattr(self, "fallback")
                 else None,

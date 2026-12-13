@@ -111,6 +111,11 @@ class Application:
 
     def post(self, path, body):
         """Apply local UI operations, enforcing identity locks before private access."""
+        if path == "/api/activity":
+            self.network.user_activity()
+            if getattr(self, "pairing", None) and self.pairing.remote is not None:
+                return self.pairing.proxy(path, body)
+            return {"ok": True}
         if path == "/api/network/changes":
             return {
                 **self.get("/api/network/status"),
@@ -118,6 +123,11 @@ class Application:
             }
         if path == "/api/debug/memory":
             from memory_info import memory_info
+
+            if body.get("sampleThreads") is True:
+                from thread_activity import start
+
+                start()
 
             return memory_info(self)
         if path == "/api/updates/check":
@@ -181,7 +191,10 @@ class Application:
         if path == "/api/settings/discovery/scan":
             discovery = getattr(self, "local_discovery", None)
             if discovery is None:
-                return {"ok": True, "message": "Local discovery runs continuously on desktop"}
+                return {
+                    "ok": True,
+                    "message": "Local discovery runs continuously on desktop",
+                }
             discovery.scan()
             return {"ok": True}
         if path == "/api/settings":
@@ -403,6 +416,12 @@ class Application:
 
     def _post_messages(self, path, body):
         """Handle contact blocking, search, history and message submission."""
+        if path in ("/api/messaging/draft/get", "/api/messaging/draft/save"):
+            owner = self.profiles.get(body.get("owner"))["id"]
+            if path.endswith("/save"):
+                self.messaging.drafts.save(owner, body.get("key"), body.get("text"))
+                return {"saved": True}
+            return {"text": self.messaging.drafts.get(owner, body.get("key"))}
         if path in (
             "/api/messaging/preferences",
             "/api/messaging/read",
@@ -453,6 +472,11 @@ class Application:
             )
         if path == "/api/messaging/search":
             profile = self.profiles.get(body.get("owner"))
+            if body.get("peer") is not None:
+                matches = self.messaging.search(
+                    profile["id"], body.get("query"), body["peer"]
+                )
+                return {"matches": matches[:500], "limited": len(matches) > 500}
             self.messaging.remember_peer_names(self.network.status()["announces"])
             return {"matches": self.messaging.search(profile["id"], body.get("query"))}
         messaging_routes = {

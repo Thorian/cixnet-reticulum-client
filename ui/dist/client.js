@@ -5,8 +5,15 @@
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __esm = (fn, res) => function __init() {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  };
   var __commonJS = (cb, mod) => function __require() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  };
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -24,6 +31,430 @@
     isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
     mod
   ));
+
+  // ui/dialogs.js
+  function dialogSnapshot(dialog2) {
+    const form = [...dialog2.querySelectorAll("form")].find(
+      (f) => guardedForms.has(f.id)
+    );
+    if (!form) return null;
+    const fields = [...form.querySelectorAll("input,select,textarea")].filter((e) => e.id !== "theme-mode" && !e.disabled).map((e) => [
+      e.id,
+      e.type === "checkbox" || e.type === "radio" ? e.checked : e.type === "file" ? [...e.files].map((f) => f.name).join(";") : e.value
+    ]);
+    return JSON.stringify([fields, dialog2.unsavedState?.()]);
+  }
+  function openDialog(dialog2) {
+    if (dialog2.open) return;
+    baselines.set(dialog2, dialogSnapshot(dialog2));
+    dialog2.showModal();
+  }
+  function outsideDialog(dialog2, event) {
+    const box = dialog2.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  }
+  function requestDialogClose(dialog2) {
+    if (!dialog2?.open) return;
+    const baseline = baselines.get(dialog2);
+    if (baseline == null || baseline === dialogSnapshot(dialog2)) {
+      dialog2.close();
+      return;
+    }
+    if (document.getElementById("unsaved-dialog")?.open) return;
+    const prompt = document.createElement("dialog");
+    prompt.id = "unsaved-dialog";
+    prompt.innerHTML = '<h2>Save changes?</h2><p>You have unsaved changes.</p><div class="group-controls"><button type="button" data-choice="save" class="primary">Save</button><button type="button" data-choice="discard">Discard</button><button type="button" data-choice="keep">Keep editing</button></div>';
+    prompt.addEventListener("close", () => prompt.remove(), { once: true });
+    prompt.onclick = (event) => {
+      const choice = event.target.closest("[data-choice]")?.dataset.choice;
+      if (!choice) return;
+      prompt.close();
+      if (choice === "discard") dialog2.close();
+      else if (choice === "save") {
+        const form = [...dialog2.querySelectorAll("form")].find(
+          (f) => guardedForms.has(f.id)
+        );
+        form?.requestSubmit();
+      }
+    };
+    document.body.append(prompt);
+    prompt.showModal();
+  }
+  function initDialogs() {
+    let down = null;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        const dialog2 = event.target.closest("dialog[open]");
+        down = dialog2 && event.target === dialog2 && outsideDialog(dialog2, event) ? dialog2 : null;
+      },
+      true
+    );
+    document.addEventListener(
+      "pointerup",
+      (event) => {
+        if (down && event.target === down && outsideDialog(down, event))
+          requestDialogClose(down);
+        down = null;
+      },
+      true
+    );
+    document.addEventListener(
+      "cancel",
+      (event) => {
+        if (event.target.matches("dialog")) {
+          event.preventDefault();
+          requestDialogClose(event.target);
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "click",
+      (event) => {
+        const close = event.target.closest(
+          '[data-close],.dialog-top button[aria-label="Close"]'
+        );
+        if (!close) return;
+        const dialog2 = close.closest("dialog");
+        if (!dialog2) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        requestDialogClose(dialog2);
+      },
+      true
+    );
+  }
+  var baselines, guardedForms;
+  var init_dialogs = __esm({
+    "ui/dialogs.js"() {
+      baselines = /* @__PURE__ */ new WeakMap();
+      guardedForms = /* @__PURE__ */ new Set([
+        "settings-form",
+        "identity-form",
+        "manage-form",
+        "rnode-form"
+      ]);
+    }
+  });
+
+  // ui/activity.js
+  function paint() {
+    if (document.hidden) return;
+    if (!indicator) {
+      indicator = document.createElement("div");
+      indicator.className = "activity-indicator";
+      indicator.setAttribute("role", "status");
+      indicator.setAttribute("aria-live", "polite");
+      const label = document.createElement("span");
+      label.className = "activity-label";
+      const elapsed = document.createElement("span");
+      elapsed.className = "activity-elapsed";
+      elapsed.setAttribute("aria-hidden", "true");
+      indicator.append(label, elapsed);
+    }
+    const entries = [...activities.values()];
+    indicator.hidden = !entries.length;
+    if (!entries.length) return;
+    const dialogs = document.querySelectorAll("dialog[open]");
+    const host = dialogs[dialogs.length - 1] || document.body;
+    if (indicator.parentElement !== host) host.append(indicator);
+    const latest2 = entries[entries.length - 1];
+    indicator.querySelector(".activity-label").textContent = latest2.label + "\u2026";
+    const seconds = Math.floor((Date.now() - latest2.started) / 1e3);
+    indicator.querySelector(".activity-elapsed").textContent = seconds ? `${seconds}s` : "";
+  }
+  function beginActivity(label) {
+    const id = Symbol();
+    activities.set(id, { label, started: Date.now() });
+    syncClock();
+    return () => {
+      activities.delete(id);
+      paint();
+      if (!activities.size) {
+        clearInterval(clock);
+        clock = null;
+      }
+    };
+  }
+  function syncClock() {
+    clearInterval(clock);
+    clock = null;
+    if (!document.hidden) {
+      paint();
+      if (activities.size) clock = setInterval(paint, 1e3);
+    }
+  }
+  var activities, indicator, clock;
+  var init_activity = __esm({
+    "ui/activity.js"() {
+      activities = /* @__PURE__ */ new Map();
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", syncClock);
+      }
+    }
+  });
+
+  // ui/core.js
+  function escapeHTML(value) {
+    const replacements = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    };
+    return String(value).replace(
+      /[&<>"']/g,
+      (character) => replacements[character]
+    );
+  }
+  async function apiResponse(path, body) {
+    const send = () => fetch(
+      `/api/${path}`,
+      body === void 0 ? {
+        headers: model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {}
+      } : {
+        method: "POST",
+        headers: {
+          ...model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {},
+          "Content-Type": "application/json",
+          "X-Cixnet-Token": model.token
+        },
+        body: JSON.stringify(body)
+      }
+    );
+    const response = await send();
+    if (body === void 0 || response.status !== 403) return response;
+    if (!tokenRefresh) {
+      tokenRefresh = (async () => {
+        const stateResponse = await fetch("/api/state", {
+          headers: model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {}
+        });
+        if (!stateResponse.ok)
+          throw new Error("Could not reconnect to the local service.");
+        const state = await stateResponse.json();
+        if (typeof state.token !== "string" || !state.token)
+          throw new Error("Invalid service response.");
+        model.token = state.token;
+      })().finally(() => {
+        tokenRefresh = null;
+      });
+    }
+    await tokenRefresh;
+    return send();
+  }
+  function api(path, body) {
+    const label = body === void 0 ? null : actionLabels[path];
+    const key2 = label ? JSON.stringify([path, body]) : null;
+    if (key2 && pendingActions.has(key2)) return pendingActions.get(key2);
+    const finish = label ? beginActivity(label) : () => {
+    };
+    const request = (async () => {
+      try {
+        const response = await apiResponse(path, body);
+        const result = await response.json();
+        if (!response.ok)
+          throw new Error(
+            result.error || "The local service rejected the request."
+          );
+        return result;
+      } finally {
+        finish();
+        if (key2) pendingActions.delete(key2);
+      }
+    })();
+    if (key2) pendingActions.set(key2, request);
+    return request;
+  }
+  function showToast(message) {
+    clearTimeout(toastTimer);
+    $("toast").textContent = message;
+    $("toast").classList.remove("hidden");
+    toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
+  }
+  function showDialog(id) {
+    openDialog($(id));
+  }
+  function peerName(address) {
+    return model.network.announces.find((entry) => entry.address === address)?.display_name || model.peerNames[address] || `${address.slice(0, 12)}\u2026`;
+  }
+  function shortTime(timestamp) {
+    return new Date(timestamp * 1e3).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+  function conversationTime(timestamp, now = /* @__PURE__ */ new Date()) {
+    const date = new Date(timestamp * 1e3);
+    if (!timestamp || !Number.isFinite(date.getTime())) return "";
+    const day = (value) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+    const age = (day(now) - day(date)) / 864e5;
+    if (age === 0) return shortTime(timestamp);
+    if (age === 1) return "Yesterday";
+    if (age > 1 && age < 7)
+      return date.toLocaleDateString([], { weekday: "short" });
+    return date.toLocaleDateString([], {
+      day: "numeric",
+      month: "short",
+      ...date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}
+    });
+  }
+  var model, $, tokenRefresh, pendingActions, actionLabels, toastTimer;
+  var init_core = __esm({
+    "ui/core.js"() {
+      init_dialogs();
+      init_activity();
+      model = {
+        token: null,
+        accessKey: new URLSearchParams(globalThis.location?.hash?.slice(1) || "").get(
+          "client"
+        ),
+        profiles: [],
+        settings: {},
+        active: null,
+        tab: "contacts",
+        conversation: null,
+        draftPeer: null,
+        ownAddress: null,
+        messages: [],
+        pinnedContacts: [],
+        chatPreferences: {},
+        appearances: {},
+        peerNames: {},
+        network: { phase: "not_started", interfaces: [], announces: [], peers: 0 }
+      };
+      $ = (id) => document.getElementById(id);
+      tokenRefresh = null;
+      pendingActions = /* @__PURE__ */ new Map();
+      actionLabels = {
+        settings: "Saving settings",
+        "messaging/send": "Submitting message",
+        "messaging/forward": "Forwarding message",
+        "messaging/react": "Sending reaction",
+        "messaging/pin": "Saving conversation pin",
+        "messaging/sync": "Checking mailboxes",
+        "messaging/activate": "Opening identity",
+        "messaging/block": "Updating contact",
+        "history/import": "Restoring conversations",
+        "backup/import": "Restoring profile",
+        "identity/update": "Saving identity",
+        "identities/announce": "Announcing identity",
+        "dns/save": "Saving name server",
+        "browser/bookmark": "Saving bookmark",
+        "browser/external": "Opening external browser",
+        "pairing/connect": "Connecting to phone",
+        "pairing/invite": "Preparing pairing code",
+        "stations/refresh": "Updating station list",
+        "stations/import": "Importing stations"
+      };
+    }
+  });
+
+  // ui/text-drafts.js
+  var TextDrafts;
+  var init_text_drafts = __esm({
+    "ui/text-drafts.js"() {
+      TextDrafts = class {
+        constructor(store = null) {
+          this.store = store;
+          this.pending = Promise.resolve();
+          this.timer = null;
+          this.changed = () => {
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.flush(), 400);
+          };
+          this.saved = /* @__PURE__ */ new Map();
+          this.key = null;
+          this.input = null;
+        }
+        select(key2, input) {
+          if (this.key === key2 && this.input === input) return;
+          this.flush();
+          this.input?.removeEventListener?.("input", this.changed);
+          this.key = key2;
+          this.input = input;
+          input.value = key2 ? this.saved.get(key2) || "" : "";
+          input.addEventListener?.("input", this.changed);
+          if (key2 && this.store && !this.saved.has(key2)) {
+            const initial = input.value;
+            this.pending.then(() => this.store.load(key2)).then((text) => {
+              if (this.key !== key2 || this.input !== input || input.value !== initial)
+                return;
+              this.saved.set(key2, text);
+              input.value = text;
+              if (typeof Event !== "undefined" && input.dispatchEvent)
+                input.dispatchEvent(new Event("input"));
+            }).catch((error) => {
+              if (this.key === key2 && this.input === input) this.store.error(error);
+            });
+          }
+        }
+        write(key2, text) {
+          if (text) this.saved.set(key2, text);
+          else this.saved.delete(key2);
+          if (this.store) {
+            this.pending = this.pending.then(() => this.store.save(key2, text)).catch(this.store.error);
+          }
+        }
+        flush() {
+          clearTimeout(this.timer);
+          if (this.key && this.input && this.input.value !== (this.saved.get(this.key) || ""))
+            this.write(this.key, this.input.value);
+          return this.pending;
+        }
+        sent(key2, text) {
+          if (this.key === key2) {
+            if (this.input.value === text) this.input.value = "";
+            this.write(key2, this.input.value);
+            return;
+          }
+          if (this.saved.get(key2) === text) this.write(key2, "");
+        }
+        remove(key2) {
+          this.write(key2, "");
+          if (this.key === key2 && this.input) this.input.value = "";
+        }
+        clear() {
+          this.flush();
+          this.input?.removeEventListener?.("input", this.changed);
+          this.saved.clear();
+          this.key = this.input = null;
+        }
+      };
+    }
+  });
+
+  // ui/saved-drafts.js
+  var saved_drafts_exports = {};
+  __export(saved_drafts_exports, {
+    flushDrafts: () => flushDrafts,
+    savedDrafts: () => savedDrafts
+  });
+  function savedDrafts() {
+    const drafts = new TextDrafts({
+      load: async (key2) => (await api("messaging/draft/get", { owner: JSON.parse(key2)[0], key: key2 })).text,
+      save: (key2, text) => api("messaging/draft/save", { owner: JSON.parse(key2)[0], key: key2, text }),
+      error: (error) => showToast(`Could not save or restore draft: ${error.message}`)
+    });
+    composers.add(drafts);
+    return drafts;
+  }
+  function flushDrafts() {
+    return Promise.all([...composers].map((drafts) => drafts.flush()));
+  }
+  var composers;
+  var init_saved_drafts = __esm({
+    "ui/saved-drafts.js"() {
+      init_core();
+      init_text_drafts();
+      composers = /* @__PURE__ */ new Set();
+      globalThis.document?.addEventListener("visibilitychange", () => {
+        if (document.hidden) flushDrafts();
+      });
+      globalThis.window?.addEventListener("pagehide", flushDrafts);
+    }
+  });
 
   // ui/vendor/qrcode.cjs
   var require_qrcode = __commonJS({
@@ -11764,312 +12195,11 @@
     }
   }
 
-  // ui/dialogs.js
-  var baselines = /* @__PURE__ */ new WeakMap();
-  var guardedForms = /* @__PURE__ */ new Set([
-    "settings-form",
-    "identity-form",
-    "manage-form",
-    "rnode-form"
-  ]);
-  function dialogSnapshot(dialog2) {
-    const form = [...dialog2.querySelectorAll("form")].find(
-      (f) => guardedForms.has(f.id)
-    );
-    if (!form) return null;
-    const fields = [...form.querySelectorAll("input,select,textarea")].filter((e) => e.id !== "theme-mode" && !e.disabled).map((e) => [
-      e.id,
-      e.type === "checkbox" || e.type === "radio" ? e.checked : e.type === "file" ? [...e.files].map((f) => f.name).join(";") : e.value
-    ]);
-    return JSON.stringify([fields, dialog2.unsavedState?.()]);
-  }
-  function openDialog(dialog2) {
-    if (dialog2.open) return;
-    baselines.set(dialog2, dialogSnapshot(dialog2));
-    dialog2.showModal();
-  }
-  function outsideDialog(dialog2, event) {
-    const box = dialog2.getBoundingClientRect();
-    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
-  }
-  function requestDialogClose(dialog2) {
-    if (!dialog2?.open) return;
-    const baseline = baselines.get(dialog2);
-    if (baseline == null || baseline === dialogSnapshot(dialog2)) {
-      dialog2.close();
-      return;
-    }
-    if (document.getElementById("unsaved-dialog")?.open) return;
-    const prompt = document.createElement("dialog");
-    prompt.id = "unsaved-dialog";
-    prompt.innerHTML = '<h2>Save changes?</h2><p>You have unsaved changes.</p><div class="group-controls"><button type="button" data-choice="save" class="primary">Save</button><button type="button" data-choice="discard">Discard</button><button type="button" data-choice="keep">Keep editing</button></div>';
-    prompt.addEventListener("close", () => prompt.remove(), { once: true });
-    prompt.onclick = (event) => {
-      const choice = event.target.closest("[data-choice]")?.dataset.choice;
-      if (!choice) return;
-      prompt.close();
-      if (choice === "discard") dialog2.close();
-      else if (choice === "save") {
-        const form = [...dialog2.querySelectorAll("form")].find(
-          (f) => guardedForms.has(f.id)
-        );
-        form?.requestSubmit();
-      }
-    };
-    document.body.append(prompt);
-    prompt.showModal();
-  }
-  function initDialogs() {
-    let down = null;
-    document.addEventListener(
-      "pointerdown",
-      (event) => {
-        const dialog2 = event.target.closest("dialog[open]");
-        down = dialog2 && event.target === dialog2 && outsideDialog(dialog2, event) ? dialog2 : null;
-      },
-      true
-    );
-    document.addEventListener(
-      "pointerup",
-      (event) => {
-        if (down && event.target === down && outsideDialog(down, event))
-          requestDialogClose(down);
-        down = null;
-      },
-      true
-    );
-    document.addEventListener(
-      "cancel",
-      (event) => {
-        if (event.target.matches("dialog")) {
-          event.preventDefault();
-          requestDialogClose(event.target);
-        }
-      },
-      true
-    );
-    document.addEventListener(
-      "click",
-      (event) => {
-        const close = event.target.closest(
-          '[data-close],.dialog-top button[aria-label="Close"]'
-        );
-        if (!close) return;
-        const dialog2 = close.closest("dialog");
-        if (!dialog2) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        requestDialogClose(dialog2);
-      },
-      true
-    );
-  }
-
-  // ui/activity.js
-  var activities = /* @__PURE__ */ new Map();
-  var indicator;
-  var clock;
-  function paint() {
-    if (document.hidden) return;
-    if (!indicator) {
-      indicator = document.createElement("div");
-      indicator.className = "activity-indicator";
-      indicator.setAttribute("role", "status");
-      indicator.setAttribute("aria-live", "polite");
-      const label = document.createElement("span");
-      label.className = "activity-label";
-      const elapsed = document.createElement("span");
-      elapsed.className = "activity-elapsed";
-      elapsed.setAttribute("aria-hidden", "true");
-      indicator.append(label, elapsed);
-    }
-    const entries = [...activities.values()];
-    indicator.hidden = !entries.length;
-    if (!entries.length) return;
-    const dialogs = document.querySelectorAll("dialog[open]");
-    const host = dialogs[dialogs.length - 1] || document.body;
-    if (indicator.parentElement !== host) host.append(indicator);
-    const latest2 = entries[entries.length - 1];
-    indicator.querySelector(".activity-label").textContent = latest2.label + "\u2026";
-    const seconds = Math.floor((Date.now() - latest2.started) / 1e3);
-    indicator.querySelector(".activity-elapsed").textContent = seconds ? `${seconds}s` : "";
-  }
-  function beginActivity(label) {
-    const id = Symbol();
-    activities.set(id, { label, started: Date.now() });
-    syncClock();
-    return () => {
-      activities.delete(id);
-      paint();
-      if (!activities.size) {
-        clearInterval(clock);
-        clock = null;
-      }
-    };
-  }
-  function syncClock() {
-    clearInterval(clock);
-    clock = null;
-    if (!document.hidden) {
-      paint();
-      if (activities.size) clock = setInterval(paint, 1e3);
-    }
-  }
-  if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", syncClock);
-  }
-
-  // ui/core.js
-  var model = {
-    token: null,
-    accessKey: new URLSearchParams(globalThis.location?.hash?.slice(1) || "").get(
-      "client"
-    ),
-    profiles: [],
-    settings: {},
-    active: null,
-    tab: "contacts",
-    conversation: null,
-    draftPeer: null,
-    ownAddress: null,
-    messages: [],
-    pinnedContacts: [],
-    chatPreferences: {},
-    appearances: {},
-    peerNames: {},
-    network: { phase: "not_started", interfaces: [], announces: [], peers: 0 }
-  };
-  var $ = (id) => document.getElementById(id);
-  function escapeHTML(value) {
-    const replacements = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    };
-    return String(value).replace(
-      /[&<>"']/g,
-      (character) => replacements[character]
-    );
-  }
-  var tokenRefresh = null;
-  async function apiResponse(path, body) {
-    const send = () => fetch(
-      `/api/${path}`,
-      body === void 0 ? {
-        headers: model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {}
-      } : {
-        method: "POST",
-        headers: {
-          ...model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {},
-          "Content-Type": "application/json",
-          "X-Cixnet-Token": model.token
-        },
-        body: JSON.stringify(body)
-      }
-    );
-    const response = await send();
-    if (body === void 0 || response.status !== 403) return response;
-    if (!tokenRefresh) {
-      tokenRefresh = (async () => {
-        const stateResponse = await fetch("/api/state", {
-          headers: model.accessKey ? { Authorization: "Bearer " + model.accessKey } : {}
-        });
-        if (!stateResponse.ok)
-          throw new Error("Could not reconnect to the local service.");
-        const state = await stateResponse.json();
-        if (typeof state.token !== "string" || !state.token)
-          throw new Error("Invalid service response.");
-        model.token = state.token;
-      })().finally(() => {
-        tokenRefresh = null;
-      });
-    }
-    await tokenRefresh;
-    return send();
-  }
-  var pendingActions = /* @__PURE__ */ new Map();
-  var actionLabels = {
-    settings: "Saving settings",
-    "messaging/send": "Submitting message",
-    "messaging/forward": "Forwarding message",
-    "messaging/react": "Sending reaction",
-    "messaging/pin": "Saving conversation pin",
-    "messaging/sync": "Checking mailboxes",
-    "messaging/activate": "Opening identity",
-    "messaging/block": "Updating contact",
-    "history/import": "Restoring conversations",
-    "backup/import": "Restoring profile",
-    "identity/update": "Saving identity",
-    "identities/announce": "Announcing identity",
-    "dns/save": "Saving name server",
-    "browser/bookmark": "Saving bookmark",
-    "browser/external": "Opening external browser",
-    "pairing/connect": "Connecting to phone",
-    "pairing/invite": "Preparing pairing code",
-    "stations/refresh": "Updating station list",
-    "stations/import": "Importing stations"
-  };
-  function api(path, body) {
-    const label = body === void 0 ? null : actionLabels[path];
-    const key2 = label ? JSON.stringify([path, body]) : null;
-    if (key2 && pendingActions.has(key2)) return pendingActions.get(key2);
-    const finish = label ? beginActivity(label) : () => {
-    };
-    const request = (async () => {
-      try {
-        const response = await apiResponse(path, body);
-        const result = await response.json();
-        if (!response.ok)
-          throw new Error(
-            result.error || "The local service rejected the request."
-          );
-        return result;
-      } finally {
-        finish();
-        if (key2) pendingActions.delete(key2);
-      }
-    })();
-    if (key2) pendingActions.set(key2, request);
-    return request;
-  }
-  var toastTimer;
-  function showToast(message) {
-    clearTimeout(toastTimer);
-    $("toast").textContent = message;
-    $("toast").classList.remove("hidden");
-    toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
-  }
-  function showDialog(id) {
-    openDialog($(id));
-  }
-  function peerName(address) {
-    return model.network.announces.find((entry) => entry.address === address)?.display_name || model.peerNames[address] || `${address.slice(0, 12)}\u2026`;
-  }
-  function shortTime(timestamp) {
-    return new Date(timestamp * 1e3).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  }
-  function conversationTime(timestamp, now = /* @__PURE__ */ new Date()) {
-    const date = new Date(timestamp * 1e3);
-    if (!timestamp || !Number.isFinite(date.getTime())) return "";
-    const day = (value) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
-    const age = (day(now) - day(date)) / 864e5;
-    if (age === 0) return shortTime(timestamp);
-    if (age === 1) return "Yesterday";
-    if (age > 1 && age < 7)
-      return date.toLocaleDateString([], { weekday: "short" });
-    return date.toLocaleDateString([], {
-      day: "numeric",
-      month: "short",
-      ...date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}
-    });
-  }
+  // ui/attachments-ui.js
+  init_core();
 
   // ui/downloads.js
+  init_core();
   var nativePort;
   var activeDialog;
   var pending = /* @__PURE__ */ new Map();
@@ -12460,6 +12590,7 @@
   }
 
   // ui/updates-ui.js
+  init_core();
   var dialog;
   var shownVersion = "";
   var latest;
@@ -12532,40 +12663,42 @@
     }
   }
 
-  // ui/text-drafts.js
-  var TextDrafts = class {
-    constructor() {
-      this.saved = /* @__PURE__ */ new Map();
-      this.key = null;
-      this.input = null;
-    }
-    select(key2, input) {
-      if (this.key === key2 && this.input === input) return;
-      if (this.key && this.input) {
-        if (this.input.value) this.saved.set(this.key, this.input.value);
-        else this.saved.delete(this.key);
-      }
-      this.key = key2;
-      this.input = input;
-      input.value = this.saved.get(key2) || "";
-    }
-    sent(key2, text) {
-      if (this.key === key2) {
-        if (this.input.value === text) this.input.value = "";
-      }
-      if (this.saved.get(key2) === text) this.saved.delete(key2);
-    }
-    remove(key2) {
-      this.saved.delete(key2);
-      if (this.key === key2 && this.input) this.input.value = "";
-    }
-    clear() {
-      this.saved.clear();
-      this.key = this.input = null;
-    }
-  };
+  // ui/app.js
+  init_dialogs();
+
+  // ui/groups-ui.js
+  init_saved_drafts();
+
+  // ui/message-dates.js
+  function dayKey(timestamp) {
+    const date = new Date(timestamp * 1e3);
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  }
+  function dayLabel(timestamp, now = /* @__PURE__ */ new Date()) {
+    if (dayKey(timestamp) === dayKey(now.getTime() / 1e3)) return "Today";
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (dayKey(timestamp) === dayKey(yesterday.getTime() / 1e3))
+      return "Yesterday";
+    const date = new Date(timestamp * 1e3);
+    return date.toLocaleDateString(void 0, {
+      month: "short",
+      day: "numeric",
+      ...date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}
+    });
+  }
+  function dateSeparator(timestamp) {
+    const row = document.createElement("div");
+    row.className = "message-date";
+    const time = document.createElement("time");
+    time.dateTime = new Date(timestamp * 1e3).toISOString();
+    time.textContent = dayLabel(timestamp);
+    row.append(time);
+    return row;
+  }
 
   // ui/group-message.js
+  init_core();
   function renderGroupHistory(log, room, history2) {
     if (log.dataset.room === room && log.dataset.history === history2) return;
     const changedRoom = log.dataset.room !== room;
@@ -12604,6 +12737,9 @@
       return true;
     }).reverse();
   }
+
+  // ui/groups-ui.js
+  init_core();
 
   // ui/group-directory.js
   function publicRooms(entries = []) {
@@ -12645,7 +12781,7 @@
   }
 
   // ui/groups-ui.js
-  var roomDrafts = new TextDrafts();
+  var roomDrafts = savedDrafts();
   var directoryVisible = false;
   var selectedHub = null;
   var selectedRoom = null;
@@ -12844,7 +12980,7 @@
   function renderGroupPanel(owner, result, all, saved, query) {
     const pane = $("groups-detail");
     ensureGroupPanel(pane);
-    const roomKey = JSON.stringify([owner, selectedHub, selectedRoom]);
+    const roomKey = selectedHub && selectedRoom ? JSON.stringify([owner, selectedHub, selectedRoom]) : null;
     roomDrafts.select(roomKey, $("group-text"));
     const hub = all.get(selectedHub);
     $("group-forget").hidden = !saved.has(selectedHub);
@@ -12930,7 +13066,13 @@
     $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
     $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
     const log = $("group-messages");
-    const history2 = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map(groupMessage).join("");
+    let previousDay = null;
+    const history2 = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map((message) => {
+      const day = dayKey(message.received);
+      const separator = day !== previousDay ? dateSeparator(message.received).outerHTML : "";
+      previousDay = day;
+      return separator + groupMessage(message);
+    }).join("");
     renderGroupHistory(log, roomKey, history2);
   }
   function ensureGroupPanel(pane) {
@@ -13048,7 +13190,27 @@
     document.querySelector(".app-body").classList.add("mobile-content");
   }
 
+  // ui/app.js
+  init_core();
+
+  // ui/user-activity.js
+  function initUserActivity(document2, report, now = () => Date.now()) {
+    let lastSent = -Infinity;
+    const touch = (force = false) => {
+      if (document2.hidden || !force && now() - lastSent < 3e4) return;
+      lastSent = now();
+      Promise.resolve(report()).catch(() => {
+        lastSent = -Infinity;
+      });
+    };
+    for (const event of ["pointerdown", "keydown", "wheel", "touchstart"])
+      document2.addEventListener(event, () => touch(), { passive: true });
+    document2.addEventListener("visibilitychange", () => touch(true));
+    touch(true);
+  }
+
   // ui/icons.js
+  init_core();
   var iconCatalog = {};
   var avatarPalette = {
     green: ["70e7a3", "2e503c"],
@@ -13147,6 +13309,7 @@
   // ui/pairing-ui.js
   var import_qrcode = __toESM(require_qrcode(), 1);
   var import_jsqr = __toESM(require_jsqr(), 1);
+  init_core();
   var timer;
   var stream;
   var scanFrame;
@@ -13366,6 +13529,7 @@
   }
 
   // ui/about-ui.js
+  init_core();
   function initAbout() {
     const content = $("about-content");
     let page = null;
@@ -13418,6 +13582,7 @@
   }
 
   // ui/protection-ui.js
+  init_core();
   var busy2 = false;
   async function verify(profile, action) {
     if (busy2) throw new Error("Finish the current Windows Hello prompt first");
@@ -13478,6 +13643,7 @@
   }
 
   // ui/identity-ui.js
+  init_core();
   var onSelectIdentity;
   var editingIdentity;
   function syncIdentityUI() {
@@ -13985,7 +14151,11 @@
     return nodes;
   }
 
+  // ui/browser-ui.js
+  init_activity();
+
   // ui/micron-images.js
+  init_core();
   function imageMime(bytes) {
     const starts = (values) => values.every((value, index) => bytes[index] === value);
     if (starts([137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
@@ -14094,6 +14264,9 @@
     button.onclick = () => enqueue(false);
     enqueue(!page.images.has(target));
   }
+
+  // ui/browser-ui.js
+  init_core();
 
   // ui/micron.js
   function micronColor(value) {
@@ -15529,6 +15702,7 @@
   }
 
   // ui/chat-settings.js
+  init_core();
   var chatColors = [
     ["sage", "Sage", "#88ad91"],
     ["mint", "Mint", "#68b49a"],
@@ -15711,6 +15885,7 @@
   }
 
   // ui/chat-scroll.js
+  init_core();
   function setupChatScroll(box, refreshed, loadUnread) {
     const button = $("chat-jump");
     if (!button) return;
@@ -15765,7 +15940,124 @@
     });
   }
 
+  // ui/messaging-ui.js
+  init_saved_drafts();
+
+  // ui/chat-search.js
+  init_core();
+  function chatSearch(owner, peer, load) {
+    const bar = $("chat-search"), field = $("chat-search-text"), count = $("chat-search-count");
+    let matches = [], index = -1, version = 0, timer3;
+    let limited = false;
+    const current = () => model.active?.id === owner && model.conversation === peer && $("chat-search") === bar;
+    const buttons = [$("chat-search-prev"), $("chat-search-next")];
+    function highlight() {
+      const box = $("chat-messages");
+      if (!current() || !box) return;
+      const term = bar.hidden ? "" : field.value.trim();
+      for (const row of box.querySelectorAll("[data-message-id]")) {
+        const text = row.querySelector(":scope > p");
+        if (!text) continue;
+        row.classList.toggle(
+          "chat-search-current",
+          !bar.hidden && row.dataset.messageId === matches[index]?.id
+        );
+        if (text.dataset.searchTerm === term || !term && !text.querySelector("mark"))
+          continue;
+        text.dataset.searchTerm = term;
+        const content = text.textContent;
+        text.replaceChildren();
+        let offset = 0, position;
+        const folded = content.toLocaleLowerCase(), query = term.toLocaleLowerCase();
+        while (query && (position = folded.indexOf(query, offset)) !== -1) {
+          text.append(document.createTextNode(content.slice(offset, position)));
+          const mark = document.createElement("mark");
+          mark.textContent = content.slice(position, position + term.length);
+          text.append(mark);
+          offset = position + term.length;
+        }
+        text.append(document.createTextNode(content.slice(offset)));
+      }
+    }
+    function status(text) {
+      count.textContent = text;
+      buttons.forEach((button) => button.disabled = !matches.length);
+    }
+    async function jump2(next) {
+      if (!matches.length || !current()) return;
+      index = (next + matches.length) % matches.length;
+      const id = matches[index].id, request = version;
+      status(`${index + 1} of ${matches.length}${limited ? "+" : ""}`);
+      buttons.forEach((button) => button.disabled = true);
+      try {
+        await load(id);
+        if (!current() || request !== version) return;
+        highlight();
+        [...$("chat-messages").children].find((row) => row.dataset.messageId === id)?.scrollIntoView({ block: "center" });
+      } catch (error) {
+        if (current() && request === version) status(error.message);
+      } finally {
+        if (current() && request === version)
+          buttons.forEach((button) => button.disabled = !matches.length);
+      }
+    }
+    field.oninput = () => {
+      clearTimeout(timer3);
+      const request = ++version, query = field.value.trim();
+      matches = [];
+      index = -1;
+      highlight();
+      status(query ? "Searching\u2026" : "");
+      if (!query) return;
+      timer3 = setTimeout(async () => {
+        try {
+          const result = await api("messaging/search", { owner, peer, query });
+          if (!current() || request !== version) return;
+          matches = result.matches;
+          limited = result.limited;
+          if (matches.length) jump2(0);
+          else status("No matches");
+        } catch (error) {
+          if (current() && request === version) status(error.message);
+        }
+      }, 250);
+    };
+    buttons[0].onclick = () => jump2(index + 1);
+    buttons[1].onclick = () => jump2(index - 1);
+    const close = () => {
+      clearTimeout(timer3);
+      version++;
+      bar.hidden = true;
+      matches = [];
+      index = -1;
+      field.value = "";
+      status("");
+      highlight();
+      $("message-body")?.focus();
+    };
+    $("chat-search-close").onclick = close;
+    field.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        jump2(index + (event.shiftKey ? -1 : 1));
+      }
+    };
+    status("");
+    return {
+      open() {
+        bar.hidden = false;
+        field.focus();
+      },
+      highlight
+    };
+  }
+
   // ui/conversation-actions.js
+  init_core();
   function sortPinned(messages, pins = []) {
     const pinned = new Set(pins);
     return [...messages].sort(
@@ -16009,6 +16301,9 @@
     form.requestSubmit();
   }
 
+  // ui/messaging-ui.js
+  init_activity();
+
   // ui/conversation-search.js
   function conversationMatches(messages, query, nameOf, draftPeer = null, savedMatches = []) {
     const term = query.trim().toLocaleLowerCase();
@@ -16063,6 +16358,9 @@
       failed: { mark: "!", tone: "failed", label: "Delivery failed" }
     }[status] || { mark: "", tone: "pending", label: status || "" };
   }
+
+  // ui/messaging-ui.js
+  init_core();
 
   // ui/opus-audio.js
   function oggCRC(bytes) {
@@ -16468,7 +16766,7 @@
   // ui/messaging-ui.js
   var onBack;
   var listSignature = "";
-  var textDrafts = new TextDrafts();
+  var textDrafts = savedDrafts();
   var selectedFiles = [];
   var replyTo = null;
   var searchTimer;
@@ -16476,6 +16774,8 @@
   var searchState = { key: "", matches: [] };
   var searchContext = null;
   var contextVersion = 0;
+  var conversationSearch = null;
+  var recentMessages = [];
   function scheduleSearch(query) {
     const owner = model.active?.id;
     const key2 = `${owner}:${query}:${model.messages.length}:${model.messages[model.messages.length - 1]?.id}`;
@@ -16544,6 +16844,7 @@
     if (!owner) return;
     const result = await api("messaging/history", { owner });
     if (model.active?.id !== owner) return;
+    recentMessages = result.messages;
     if (searchContext?.owner === owner && searchContext.peer === model.conversation) {
       const combined = new Map(
         [...searchContext.messages, ...result.messages].map((message) => [
@@ -16666,7 +16967,7 @@
     searchContext = context ? { ...context, owner: model.active.id, peer, focusPending: true } : null;
     if (context) {
       const combined = new Map(
-        [...context.messages, ...model.messages].map((message) => [
+        [...context.messages, ...recentMessages].map((message) => [
           message.id,
           message
         ])
@@ -16688,7 +16989,7 @@
     <div><strong id="chat-peer-name">${escapeHTML(peerName(peer))}</strong>
     <small id="chat-peer-status">${escapeHTML(peer)} \xB7 Encrypted LXMF</small></div>
     </button>
-    </header><div class="chat-history"><div id="chat-messages" class="chat-messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden>\u2193</button></div>
+    </header><div id="chat-search" class="chat-search" role="search" hidden><input id="chat-search-text" type="search" maxlength="256" placeholder="Search this conversation" aria-label="Search this conversation"><span id="chat-search-count" role="status"></span><button id="chat-search-prev" aria-label="Previous match" title="Previous match">\u2191</button><button id="chat-search-next" aria-label="Next match" title="Next match">\u2193</button><button id="chat-search-close" aria-label="Close search">\xD7</button></div><div class="chat-history"><div id="chat-messages" class="chat-messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden>\u2193</button></div>
     <form id="send-form" class="send-form"><div id="selected-files"></div><div id="reply-preview" class="reply-preview" hidden></div><div class="composer-input"><textarea id="message-body" rows="1"
       placeholder="Message" aria-label="Message"></textarea>
       <div class="composer-actions"><div class="attachment-controls">
@@ -16713,6 +17014,7 @@
       messageActions(
         {},
         {
+          Search: () => conversationSearch.open(),
           Info: () => chatInfo(peer),
           Mute: () => muteChat(peer, chatChanged),
           "Chat color": () => colorChat(peer, chatChanged),
@@ -16738,6 +17040,7 @@
       )
     );
     setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
+    conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
     $("send-form").onsubmit = sendMessage;
     textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
     $("message-body").oninput = () => {
@@ -16930,8 +17233,8 @@
         attachments,
         reply_to: reply?.id
       });
+      textDrafts.sent(JSON.stringify([owner, peer]), content);
       if (stillHere()) {
-        textDrafts.sent(JSON.stringify([owner, peer]), content);
         $("message-body").value = "";
         $("message-body").style.height = "44px";
         selectedFiles = [];
@@ -16989,6 +17292,7 @@
     const status = deliveryStatus(message.status);
     const time = document.createElement("span");
     time.textContent = shortTime(message.timestamp);
+    time.title = new Date(message.timestamp * 1e3).toLocaleString();
     meta.append(time);
     if (message.direction === "out") {
       const mark = document.createElement("span");
@@ -17094,7 +17398,7 @@
       focusPending: false
     };
     const combined = new Map(
-      [...model.messages, ...result.messages].map((message) => [
+      [...recentMessages, ...result.messages].map((message) => [
         message.id,
         message
       ])
@@ -17122,18 +17426,29 @@
       (message) => message.peer === model.conversation
     );
     refreshChatAppearance();
-    const signature2 = JSON.stringify(relevant);
+    const signature2 = JSON.stringify([relevant, dayKey(Date.now() / 1e3)]);
     if (box.dataset.signature === signature2) {
       updateChatScroll(box, renderConversations);
       return;
     }
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
     box.dataset.signature = signature2;
+    box.querySelectorAll(".message-date").forEach((row) => row.remove());
     const previous = new Map(
       [...box.children].map((row) => [row.dataset.messageId, row])
     );
     let index = 0;
+    let previousDay = null;
     for (const message of relevant) {
+      const day = dayKey(message.timestamp);
+      if (day !== previousDay) {
+        box.insertBefore(
+          dateSeparator(message.timestamp),
+          box.children[index] || null
+        );
+        index++;
+        previousDay = day;
+      }
       const rowSignature = JSON.stringify(message);
       const old = previous.get(message.id);
       if (old?.dataset.signature === rowSignature) {
@@ -17183,6 +17498,7 @@
       searchContext.focusPending = false;
     } else if (atBottom || !box.dataset.loaded) box.scrollTop = box.scrollHeight;
     box.dataset.loaded = "true";
+    conversationSearch?.highlight();
     updateChatScroll(box, renderConversations);
   }
   function showCompose() {
@@ -17218,6 +17534,8 @@
     contextVersion++;
     searchState = { key: "", matches: [] };
     searchContext = null;
+    recentMessages = [];
+    conversationSearch = null;
     selectedFiles = [];
     stopVoiceCapture();
     clearAttachmentPreviews();
@@ -17349,6 +17667,9 @@
     const stop = document.getElementById("lora-automatic-stop");
     if (stop) stop.hidden = !state?.enabled;
   }
+
+  // ui/network-ui.js
+  init_core();
 
   // ui/announce-time.js
   function announceTime(received, now = Date.now() / 1e3) {
@@ -17640,6 +17961,7 @@
   }
 
   // ui/rnode-ui.js
+  init_core();
   function initRNode({ onSave }) {
     const dialog2 = document.createElement("dialog");
     dialog2.id = "rnode-dialog";
@@ -17819,6 +18141,9 @@
       }
     };
   }
+
+  // ui/stations-ui.js
+  init_core();
 
   // ui/station-transfer.js
   function stationTransfer(api2, {
@@ -18080,6 +18405,7 @@
   }
 
   // ui/settings.js
+  init_core();
   var interfaceDrafts = [];
   var editingIndex = null;
   var openRNode;
@@ -18417,6 +18743,7 @@
   }
 
   // ui/shell.js
+  init_core();
   function renderWelcome(onCompose) {
     clearAttachmentPreviews();
     $("detail").innerHTML = `<div class="welcome"><div class="eyebrow small">WELCOME TO YOUR NETWORK</div>
@@ -18656,6 +18983,8 @@
       }
       if (model.active) {
         try {
+          const { flushDrafts: flushDrafts2 } = await Promise.resolve().then(() => (init_saved_drafts(), saved_drafts_exports));
+          await flushDrafts2();
           await api("identity/lock", { owner: model.active.id });
         } catch (error) {
           showToast(error.message);
@@ -18712,6 +19041,7 @@
           }
         }
       }
+      initUserActivity(document, () => api("activity", {}));
       poll();
     } catch (error) {
       $("profiles").textContent = `Could not start the client: ${error.message}`;

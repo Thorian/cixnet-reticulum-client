@@ -2,6 +2,51 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TextDrafts } from "../ui/text-drafts.js";
 
+test("saved drafts reload after a new composer instance and locking keeps storage", async () => {
+  const saved = new Map();
+  const store = {
+    load: async (key) => saved.get(key) || "",
+    save: async (key, text) => saved.set(key, text),
+    error: (error) => {
+      throw error;
+    },
+  };
+  const first = new TextDrafts(store),
+    input = { value: "" };
+  first.select("owner/peer", input);
+  await new Promise((resolve) => setImmediate(resolve));
+  input.value = "Across a restart";
+  await first.flush();
+  first.clear();
+  const reopened = new TextDrafts(store),
+    next = { value: "" };
+  reopened.select("owner/peer", next);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(next.value, "Across a restart");
+  reopened.sent("owner/peer", next.value);
+  await reopened.pending;
+  assert.equal(saved.get("owner/peer"), "");
+});
+
+test("late draft loads do not replace newly typed text", async () => {
+  let complete;
+  const drafts = new TextDrafts({
+    load: () => new Promise((resolve) => (complete = resolve)),
+    save: async () => {},
+    error: (error) => {
+      throw error;
+    },
+  });
+  const input = { value: "" };
+  drafts.select("owner/peer", input);
+  input.value = "New typing";
+  await Promise.resolve();
+  complete("Old draft");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(input.value, "New typing");
+  drafts.clear();
+});
+
 test("Room changes restore each draft without replacing text during a refresh", () => {
   const drafts = new TextDrafts();
   const input = { value: "" };

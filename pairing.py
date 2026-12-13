@@ -33,6 +33,7 @@ READS = {
     "/api/network",
     "/api/messaging/history",
     "/api/messaging/search",
+    "/api/messaging/draft/get",
     "/api/messaging/attachment",
     "/api/browser/bookmarks",
     "/api/browser/source",
@@ -42,6 +43,8 @@ READS = {
     "/api/identity/protection/status",
 }
 WRITES = {
+    "/api/activity",
+    "/api/messaging/draft/save",
     "/api/groups/fetch",
     "/api/groups/fetch-cancel",
     "/api/groups/connect",

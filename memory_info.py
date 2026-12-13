@@ -1,9 +1,29 @@
 """On-demand cache counts; no sampling thread or allocation tracing."""
 
+import sys
+import threading
 from pathlib import Path
 
 
+def receiver_threads():
+    """Match Python jobs to Android thread counters without recording local variables."""
+    frames = sys._current_frames()
+    result = []
+    for thread in threading.enumerate():
+        frame = frames.get(thread.ident)
+        stack = []
+        while frame is not None and len(stack) < 12:
+            stack.append(
+                f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno}:{frame.f_code.co_name}"
+            )
+            frame = frame.f_back
+        result.append({"id": thread.native_id, "name": thread.name, "stack": stack})
+    return result
+
+
 def memory_info(app):
+    from thread_activity import snapshot
+
     with app.network.lock:
         discovery = len(app.network.announces)
     with app.web.lock:
@@ -44,4 +64,6 @@ def memory_info(app):
         "browser_jobs": len(jobs),
         "download_bytes": downloads,
         "receiver_rss": rss,
+        "threads": receiver_threads(),
+        "thread_activity": snapshot(),
     }

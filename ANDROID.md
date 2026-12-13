@@ -113,6 +113,13 @@ Desktop/browser location refresh runs while the client page is visible.
 
 ## Local discovery
 
+Site and station announcement processing pauses after 20 minutes without client
+interaction. Opening or using the client resumes it. Saved Browse entries remain
+available. Reticulum routing, message reception and mailbox checks continue.
+Joining Wi-Fi or connecting an RNode opens a ten-minute announcement window.
+Radio profile changes also open a window. Connection-triggered windows have a
+30-minute cooldown, so repeated reconnects do not keep discovery awake.
+
 Settings → Connections offers Automatic discovery, Always on and Scan now. Automatic scans Wi-Fi for five minutes after joining a network, then waits an hour before trying again if no local peers are found. Active peers keep multicast enabled; losing the last peer starts another scan window. Scan duration and retry interval are saved with the other settings. Wired discovery remains active.
 
 Bluetooth reception waits for incoming bytes, with a one-second radio-health timeout. Closing the connection wakes the reader immediately. The receiver no longer holds a continuous CPU wake lock. The foreground service remains running; background delivery and reconnection are being measured with the phone unplugged.

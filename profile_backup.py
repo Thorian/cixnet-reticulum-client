@@ -28,6 +28,9 @@ def export_profile(app, owner):
             profile=profile,
             private_key=base64.b64encode(app.profiles.export(owner)).decode("ascii"),
             history=json.loads(export_history(app.messaging, owner)),
+            drafts=app.messaging.db.execute(
+                "SELECT target,content FROM text_drafts WHERE owner=?", (owner,)
+            ).fetchall(),
             settings=app.profiles.read()["settings"],
             dns=app.web.servers(owner)["saved"],
             bookmarks=app.browser.bookmarks(owner),
@@ -84,6 +87,14 @@ def _validate(app, text):
         settings = profiles.read()["settings"]
         messages = Messaging(Path(directory))
         try:
+            drafts = archive.get("drafts", [])
+            if not isinstance(drafts, list) or len(drafts) > 10000:
+                raise ValueError("Invalid backed-up drafts")
+            validated_drafts = []
+            for draft in drafts:
+                if not isinstance(draft, list) or len(draft) != 2:
+                    raise ValueError("Invalid backed-up draft")
+                validated_drafts.append(messages.drafts.validate(owner, *draft))
             import_history(messages, owner, json.dumps(archive.get("history")))
             history = export_history(messages, owner).decode("utf-8")
         finally:
@@ -135,15 +146,25 @@ def _validate(app, text):
                 address(target.removeprefix("nomadpl://"))
             else:
                 address(target)
-    return owner, key, profile, settings, history, bookmarks, dns, identification
+    return (
+        owner,
+        key,
+        profile,
+        settings,
+        history,
+        bookmarks,
+        dns,
+        identification,
+        validated_drafts,
+    )
 
 
 def restore_profile(app, text, restore_settings=False):
     """Merge history and bookmarks, restore profile, optionally restore device preferences."""
     if type(restore_settings) is not bool:
         raise ValueError("Restore settings must be true or false")
-    owner, key, profile, settings, history, bookmarks, dns, identification = _validate(
-        app, text
+    owner, key, profile, settings, history, bookmarks, dns, identification, drafts = (
+        _validate(app, text)
     )
     app.protection.require_unlocked(owner)
     with (
@@ -177,6 +198,11 @@ def restore_profile(app, text, restore_settings=False):
                     temporary_key.unlink(missing_ok=True)
             profile = app.profiles.update(owner, profile)
             result = import_history(app.messaging, owner, history)
+            with app.messaging.db:
+                app.messaging.db.executemany(
+                    "INSERT OR IGNORE INTO text_drafts VALUES(?,?,?)",
+                    [(owner, target, content) for target, content in drafts],
+                )
             with app.browser.db:
                 for bookmark in bookmarks:
                     app.browser.db.execute(
