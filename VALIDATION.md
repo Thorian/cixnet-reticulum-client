@@ -5,6 +5,7 @@
 - All 12 browser regression tests passed, including failed-request cleanup and preserving a connection used by another active page.
 - Read the solar relay's diagnostics over a real LoRa link: 1.7–2.1 seconds per section from PiWorker. The Windows test client's power page completed in 2.2 seconds through its three-hop gateway route; a subsequent visible browser check took 3.0 seconds.
 - The fix closes an unused connection after a failed request. It does not automatically replay form submissions.
+- The packaged Windows receiver startup check passed. Android package identity, version 0.2.11/code 41, and signing verification passed.
 
 ## Persistent browser origins — 4 December 2026
 
