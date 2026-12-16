@@ -1,5 +1,11 @@
 # Validation — 1 December 2026
 
+## 0.2.11 — 16 December 2026
+
+- All 12 browser regression tests passed, including failed-request cleanup and preserving a connection used by another active page.
+- Read the solar relay's diagnostics over a real LoRa link: 1.7–2.1 seconds per section from PiWorker. The Windows test client's power page completed in 2.2 seconds through its three-hop gateway route; a subsequent visible browser check took 3.0 seconds.
+- The fix closes an unused connection after a failed request. It does not automatically replay form submissions.
+
 ## Persistent browser origins — 4 December 2026
 
 - Live identified NomadPL DNS page reloaded at the exact same hostname and port after restarting the receiver, retaining its Reticulum identity.

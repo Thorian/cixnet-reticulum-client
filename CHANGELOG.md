@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11 — 16 December 2026
+
+- Close a failed NomadNet browser connection so the next page request establishes a fresh link instead of reusing a connection left stale by a remote restart.
+- Preserve the connection when another page or browser tab still has an active request on it.
+
 ## 0.2.10 — 13 December 2026
 
 - Pause site and station announcement processing after 20 minutes without interaction; resume when the client is used again.

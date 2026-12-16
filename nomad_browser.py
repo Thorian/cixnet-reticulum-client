@@ -511,6 +511,10 @@ class NomadBrowser:
 
             def failed(receipt):
                 """Wake the page worker after a failed native request."""
+                # A remote reboot can leave a cached link reporting ACTIVE.
+                with self.lock:
+                    if not self._link_shared(link, job):
+                        link.teardown()
                 self._update(
                     job,
                     phase="error",

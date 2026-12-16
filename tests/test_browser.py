@@ -71,6 +71,34 @@ class BrowserTests(unittest.TestCase):
         browser._cancel(job)
         link.teardown.assert_not_called()
 
+    def test_failed_request_closes_idle_link_but_preserves_shared_request(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                browser = NomadBrowser.__new__(NomadBrowser)
+                browser.lock = threading.RLock()
+                link = Mock()
+                browser.jobs = (
+                    {"other": {"link": link, "phase": "requesting"}}
+                    if shared else {}
+                )
+                job = {"url": NODE + ":/page/index.mu", "phase": "requesting"}
+                browser._open_web_page = Mock(return_value=False)
+                browser._connect_node = Mock(return_value=link)
+                browser._update = lambda job, **fields: job.update(fields)
+                browser._wait = Mock(return_value=True)
+
+                def fail_request(path, **callbacks):
+                    callbacks["failed_callback"](Mock())
+                    return Mock()
+
+                link.request.side_effect = fail_request
+                browser._fetch(job, None, False)
+                self.assertEqual(job["phase"], "error")
+                if shared:
+                    link.teardown.assert_not_called()
+                else:
+                    link.teardown.assert_called_once()
+
     def test_failed_connection_closes_the_allocated_link(self):
         browser = NomadBrowser.__new__(NomadBrowser)
         browser.jobs = {}
