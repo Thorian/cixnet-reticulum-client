@@ -2,11 +2,11 @@
 
 A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
 
-## Download 0.2.10
+## Download 0.2.11
 
-- **[Download for Android â€” APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.10/ciXnet-debug.apk)**
-- **[Download for Windows â€” ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.10/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.10)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.11/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.11/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.11)
 
 Android: allow installation from your browser. Install this APK to update ciXnet. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
 
@@ -35,7 +35,7 @@ LoRa has its own Settings section. Add a USB RNode on Windows/Linux or a Bluetoo
 
 Read standard NomadNet pages or NomadPL HTML sites. Save bookmarks, assign a suffix to a DNS authority, and open either kind of page in your regular browser through the local bridge. ciXnet carries the requests over Reticulum while it is running. External-browser bookmarks keep the same address across receiver restarts.
 
-[Browsing and downloads â†’](manual/MANUAL.md#view-source-and-open-externally)
+[Browsing and downloads →](manual/MANUAL.md#view-source-and-open-externally)
 
 ## How messages travel
 
@@ -52,7 +52,7 @@ flowchart LR
 
 Reticulum can carry these connections over local Wi-Fi, the Internet, LoRa or other supported links. Both clients need a reachable path for a direct exchange; a mailbox holds a copy for later pickup. Delivery marks distinguish mailbox storage from receipt by the recipient's client.
 
-You can configure several mailboxes for disconnected networks. Other people can use a different LXMF clientâ€”ordinary messages do not require ciXnet at both ends.
+You can configure several mailboxes for disconnected networks. Other people can use a different LXMF client—ordinary messages do not require ciXnet at both ends.
 
 ## What you can do
 
