@@ -1,26 +1,6 @@
 /** Activity feedback for isolated external-browser pages. */
 (() => {
-  const bar = document.createElement("div");
-  bar.setAttribute("role", "status");
-  bar.setAttribute("aria-live", "polite");
-  bar.textContent = "Loading…";
-  bar.hidden = true;
-  Object.assign(bar.style, {
-    position: "fixed",
-    top: "0",
-    left: "0",
-    right: "0",
-    zIndex: "2147483647",
-    borderTop: "3px solid #49b778",
-    padding: "6px 12px",
-    background: "#14231f",
-    color: "#effaf4",
-    font: "13px system-ui,sans-serif",
-    textAlign: "right",
-    boxShadow: "0 2px 8px #0004",
-    pointerEvents: "none",
-  });
-  document.body.append(bar);
+  const bar = createActivityBar();
   let requests = 0,
     navigating = false;
   const render = () => {
@@ -91,31 +71,60 @@
       }
     });
   });
-  const fetch = window.fetch;
-  window.fetch = function (...args) {
-    begin();
-    try {
-      return Promise.resolve(fetch.apply(this, args)).finally(end);
-    } catch (error) {
-      end();
-      throw error;
-    }
-  };
-  if (typeof XMLHttpRequest !== "undefined") {
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (...args) {
+  watchRequests(begin, end);
+
+  function createActivityBar() {
+    const bar = document.createElement("div");
+    bar.setAttribute("role", "status");
+    bar.setAttribute("aria-live", "polite");
+    bar.textContent = "Loading…";
+    bar.hidden = true;
+    Object.assign(bar.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      right: "0",
+      zIndex: "2147483647",
+      borderTop: "3px solid #49b778",
+      padding: "6px 12px",
+      background: "#14231f",
+      color: "#effaf4",
+      font: "13px system-ui,sans-serif",
+      textAlign: "right",
+      boxShadow: "0 2px 8px #0004",
+      pointerEvents: "none",
+    });
+    document.body.append(bar);
+    return bar;
+  }
+
+  function watchRequests(begin, end) {
+    const fetch = window.fetch;
+    window.fetch = function (...args) {
       begin();
-      const finished = () => {
-        this.removeEventListener("loadend", finished);
-        end();
-      };
-      this.addEventListener("loadend", finished, { once: true });
       try {
-        return send.apply(this, args);
+        return Promise.resolve(fetch.apply(this, args)).finally(end);
       } catch (error) {
-        finished();
+        end();
         throw error;
       }
     };
+    if (typeof XMLHttpRequest !== "undefined") {
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (...args) {
+        begin();
+        const finished = () => {
+          this.removeEventListener("loadend", finished);
+          end();
+        };
+        this.addEventListener("loadend", finished, { once: true });
+        try {
+          return send.apply(this, args);
+        } catch (error) {
+          finished();
+          throw error;
+        }
+      };
+    }
   }
 })();

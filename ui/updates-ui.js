@@ -1,4 +1,4 @@
-/** Update prompts share the receiver's daily schedule; the UI never polls GitHub. */
+/** The receiver checks for updates once a day. */
 import { $, api, showDialog, showToast } from "./core.js";
 
 let dialog;

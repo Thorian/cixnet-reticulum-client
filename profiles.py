@@ -111,9 +111,6 @@ class ProfileStore:
             if any(profile["id"] == identity_id for profile in state["profiles"]):
                 raise ValueError("This identity is already on this device")
             key_path = self.directory / f"{identity_id}.identity"
-            if not identity.to_file(str(key_path)):
-                raise OSError("Could not save identity")
-            os.chmod(key_path, 0o600)
             profile = {
                 "id": identity_id,
                 "nickname": nickname,
@@ -122,8 +119,26 @@ class ProfileStore:
                 "icon": "account",
             }
             state["profiles"].append(profile)
-            self._save(state)
+            self._save_new_identity(state, key_path, identity.get_private_key())
             return profile
+
+    def _save_new_identity(self, state, path, key):
+        # A previous interrupted import may have left the key without a profile.
+        try:
+            stream = path.open("xb")
+        except FileExistsError:
+            if path.read_bytes() != key:
+                raise ValueError("A different key already exists for this identity")
+            self._save(state)
+            return
+        try:
+            with stream:
+                os.chmod(path, 0o600)
+                stream.write(key)
+            self._save(state)
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
 
     def update(self, identity_id, fields):
         """Change profile metadata without replacing the identity's private key."""

@@ -1,4 +1,4 @@
-/** Saved public radio advertisements; positions are used locally, never announced. */
+/** The station list uses your location to calculate distances locally. */
 import { $, api, model, escapeHTML, showDialog } from "./core.js";
 import { stationTransfer } from "./station-transfer.js";
 import { renderAutomaticLoRa } from "./automatic-lora.js";
@@ -10,7 +10,7 @@ export function initStations({ onProfile } = {}) {
   dialog.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">×</button></div>
     <div class="station-position"><button type="button" id="lora-automatic">Automatic LoRa mode</button><button type="button" id="lora-automatic-stop" hidden>Stop automatic mode</button></div>
     <p id="lora-automatic-status" role="status"></p>
-    <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
+    <p>Choose a nearby station to try its radio settings.</p>
     <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
     <button type="button" id="stations-sort">Sort by distance</button>
@@ -29,17 +29,14 @@ export function initStations({ onProfile } = {}) {
   document.body.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
   let timer;
-  let locationRequest;
-  let transfer;
+  let revision = 0;
   dialog.addEventListener("close", () => {
+    revision++;
     clearTimeout(timer);
-    transfer?.cancel();
-    locationRequest?.cancel();
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) locationRequest?.cancel();
   });
   async function render() {
+    clearTimeout(timer);
+    const request = ++revision;
     const lat = $("stations-lat").value.trim();
     const lon = $("stations-lon").value.trim();
     const position =
@@ -51,6 +48,7 @@ export function initStations({ onProfile } = {}) {
         : {};
     try {
       const result = await api("stations/list", position);
+      if (request !== revision || !dialog.open) return;
       $("stations-status").textContent =
         `${result.stations.length} stations · ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1000).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating…" : result.refresh.error || ""}`;
       $("stations-results").innerHTML = result.stations.length
@@ -90,6 +88,7 @@ export function initStations({ onProfile } = {}) {
       if (result.refresh.phase === "loading" && dialog.open)
         timer = setTimeout(render, 1000);
     } catch (error) {
+      if (request !== revision || !dialog.open) return;
       $("stations-status").textContent = error.message;
     }
   }
@@ -98,7 +97,19 @@ export function initStations({ onProfile } = {}) {
     render();
     renderAutomaticLoRa(model.network.autoLora);
   };
+  bindLocation(dialog, render);
+  bindDirectoryImport(render);
+  bindRadioTransfer(dialog, render);
+}
+
+function bindLocation(dialog, render) {
+  let locationRequest;
+  dialog.addEventListener("close", () => locationRequest?.cancel());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) locationRequest?.cancel();
+  });
   $("lora-automatic").onclick = async () => {
+    if (locationRequest) return;
     const button = $("lora-automatic");
     button.disabled = true;
     $("lora-automatic-status").textContent = "Getting location…";
@@ -135,6 +146,7 @@ export function initStations({ onProfile } = {}) {
   };
   $("stations-sort").onclick = render;
   $("stations-locate").onclick = async () => {
+    if (locationRequest || $("lora-automatic").disabled) return;
     const button = $("stations-locate");
     button.disabled = true;
     $("stations-location-status").textContent = "Getting your location…";
@@ -154,6 +166,9 @@ export function initStations({ onProfile } = {}) {
       button.disabled = false;
     }
   };
+}
+
+function bindDirectoryImport(render) {
   $("stations-web").onclick = async () => {
     try {
       await api("stations/refresh", {});
@@ -176,6 +191,11 @@ export function initStations({ onProfile } = {}) {
       event.target.value = "";
     }
   };
+}
+
+function bindRadioTransfer(dialog, render) {
+  let transfer;
+  dialog.addEventListener("close", () => transfer?.cancel());
   $("stations-cancel").onclick = () => {
     transfer?.cancel();
     $("stations-cancel").disabled = true;

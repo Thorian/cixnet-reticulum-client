@@ -38,6 +38,8 @@ class BluetoothSerial:
 
     @property
     def is_open(self):
+        if not self.opened:
+            return False
         now = time.monotonic()
         if now - self.checked > 0.25:
             self.opened = bool(self.native.isOpen())
@@ -52,9 +54,13 @@ class BluetoothSerial:
             return len(self.buffer)
 
     def read(self, count=None):
+        if count == 0:
+            return b""
         with self.lock:
             if not self.buffer:
-                self.buffer.extend(value & 0xFF for value in self.native.awaitRead(4096))
+                self.buffer.extend(
+                    value & 0xFF for value in self.native.awaitRead(4096)
+                )
             size = len(self.buffer) if count is None else count
             result = bytes(self.buffer[:size])
             del self.buffer[:size]

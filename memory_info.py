@@ -37,6 +37,9 @@ def memory_info(app):
         active = 0
     bodies = {}
     for client in clients:
+        # Micron transfers use the browser job buffers counted below.
+        if not hasattr(client, "sources"):
+            continue
         with client.lock:
             for body in list(client.sources.values()) + [
                 v[1] for v in client.source_versions.values()

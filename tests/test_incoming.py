@@ -2,6 +2,7 @@
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,29 @@ from messaging import Messaging
 
 
 class IncomingVerificationTests(unittest.TestCase):
+    def test_full_verification_queue_releases_write_transaction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Messaging(Path(directory))
+            try:
+                with app.db:
+                    app.db.executemany(
+                        "INSERT INTO unverified_messages VALUES (?,?,?,?,?)",
+                        [
+                            (str(i), "owner", "peer", b"x", time.time())
+                            for i in range(100)
+                        ],
+                    )
+                with self.assertLogs(level="WARNING"):
+                    app.defer_verification(
+                        "owner",
+                        SimpleNamespace(
+                            packed=b"extra", source_hash=bytes(16), hash=bytes(32)
+                        ),
+                    )
+                self.assertFalse(app.db.in_transaction)
+            finally:
+                app.db.close()
+
     def test_unknown_sender_survives_restart_then_verifies(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

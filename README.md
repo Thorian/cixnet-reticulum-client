@@ -1,14 +1,20 @@
 # ciXnet Reticulum Client
 
-A free Reticulum client for Windows and Android, with messaging, network browsing and support for connections that come and go.
+Use ciXnet to send messages, photos, files and voice notes over Reticulum. You can connect over Wi-Fi, the internet or a LoRa radio. The app is free for Windows and Android.
 
-## Download 0.2.11
+## Download 0.2.12 (field test)
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.11/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.11/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.11)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.12/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.12/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.12)
 
-Android: allow installation from your browser. Install this APK to update ciXnet. Windows: extract the whole ZIP and run `ciXnet.exe`; Microsoft Edge WebView2 is required. Linux: follow the source instructions below.
+**Android 8 or later** — Open the APK and allow installation from your browser if prompted. To update, install it over your existing copy.
+
+**Windows** — Extract the whole ZIP and run `ciXnet.exe`. You need Microsoft Edge WebView2.
+
+**Linux** — Follow the source instructions below.
+
+[Send your first message](manual/MANUAL.md#your-first-conversation)
 
 ## A look inside
 
@@ -52,7 +58,7 @@ flowchart LR
 
 Reticulum can carry these connections over local Wi-Fi, the Internet, LoRa or other supported links. Both clients need a reachable path for a direct exchange; a mailbox holds a copy for later pickup. Delivery marks distinguish mailbox storage from receipt by the recipient's client.
 
-You can configure several mailboxes for disconnected networks. Other people can use a different LXMF client—ordinary messages do not require ciXnet at both ends.
+You can use several mailboxes across different networks and exchange messages with people using other LXMF apps.
 
 ## What you can do
 
@@ -72,64 +78,21 @@ Messaging uses standard Reticulum and LXMF protocols. NomadPL and retdns are sep
 2. Exchange a message, browse a page, or connect your RNode.
 3. [Report a problem](https://github.com/Thorian/cixnet-reticulum-client/issues) with your app version, device and the steps that caused it. Remove private messages and keys from attachments.
 
-Cross-client exchanges and reports from different Android devices are especially useful. You do not need a radio to try the app.
+We especially welcome reports from people using different Android phones or exchanging messages with other LXMF apps.
 
-[User guide](manual/MANUAL.md) Â· [Identity and history migration](MIGRATION.md) Â· [Roadmap](ROADMAP.md) Â· [Contributing](CONTRIBUTING.md)
+[User guide](manual/MANUAL.md) · [Identity and history migration](MIGRATION.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Platforms
 
 | Platform | Current state |
 | --- | --- |
-| Windows | Portable desktop application. Uses Edge WebView2 and a separate receiver process. Windows Hello can lock the identity interface. |
-| Android 8+ | Testing APK for ARM64 and x86-64. Foreground receiver, message notifications, camera support and on-demand location for station sorting. |
-| Linux | Source and desktop build instructions available. A packaged Linux release still needs testing. |
+| Windows | Extract the ZIP and run **ciXnet.exe**. You can lock the app with Windows Hello. |
+| Android 8+ | Install the APK on an ARM64 or x86-64 device. |
+| Linux | [Run from source](DEVELOPMENT.md#run-from-source) or [build the desktop app](DESKTOP.md). |
 
-Minimise the Windows app to keep receiving; quitting stops its receiver. On Android, the receiver can continue after the interface closes. Force-stop stops reception until the app is reopened. Neither version starts automatically after reboot.
+Minimise ciXnet on Windows to keep receiving messages. On Android, look for the **Receiver running** notification. Reopen the app after restarting your device.
 
-## Run from source
-
-Use Python 3.12 and Git. Create a virtual environment in this folder:
-
-```text
-python -m venv .venv
-```
-
-Activate it on Windows:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-Or on Linux:
-
-```sh
-. .venv/bin/activate
-```
-
-Install the dependencies and start the browser preview:
-
-```text
-python -m pip install -r requirements.txt
-python server.py
-```
-
-Open **http://127.0.0.1:8765/**. The JavaScript bundle is included, so Node.js is needed only when changing the frontend. Companion libraries are pinned to Git revisions in requirements.txt.
-
-The preview stores its data under `%LOCALAPPDATA%/cixnet-preview` on Windows and `~/.local/share/cixnet-preview` on Linux. Use `--data PATH` for a separate directory. The packaged desktop uses its own `ciXnet` data folder; it does not automatically import development data.
-
-For a source checkout of a dependency, use `--reticulum-source`, `--lxmf-path`, `--retdns-source` or `--nomadpl-source`. The corresponding environment variables are documented in [DEVELOPMENT.md](DEVELOPMENT.md).
-
-## Build and test
-
-```text
-python -m pip install -r requirements-dev.txt
-python -m unittest discover -s tests -v
-npm ci
-npm test
-npm run build
-```
-
-Tests create temporary identities and loopback connections. They do not need your normal profile data or a public gateway. Native device checks are separate from the automated suite.
+## Guides
 
 - [Windows and Linux packaging](DESKTOP.md)
 - [Android build and phone checks](ANDROID.md)
@@ -144,14 +107,10 @@ Tests create temporary identities and loopback connections. They do not need you
 
 The public gateway is available at `gw.cixnet.org:4242`. Fresh installs include its propagation mailbox and the ciXnet DNS authority under `.cix`. You can change or remove these defaults. The compiled station list is available through HTTPS and the existing ciXnet NomadNet site.
 
-Custom DNS authorities must support retdns 0.3 signed-announce replies. The default `.cix` authority already supports them.
+## Backups
 
-## Local storage
-
-Identity keys and message storage are not encrypted by ciXnet. Windows Hello locks access through the interface, not the files. An exported `.identity` contains a private key and does not include conversation history. Keep the local client API on loopback; use phone pairing for approved remote access.
+An exported `.identity` file contains your private key. To save your conversations as well, choose **Manage identity → Back up profile**. Keep these files private. ciXnet stores messages and keys unencrypted on your device.
 
 ## Licenses and credits
 
 Original ciXnet code and artwork use the [MIT license](LICENSE). Reticulum and LXMF use the Reticulum License; dependencies and bundled assets keep their own terms. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the in-app About page.
-
-ciXnet uses OpenAIâ€™s Codex AI assistance in development, debugging and testing. AI work doesnâ€™t replace human oversight.

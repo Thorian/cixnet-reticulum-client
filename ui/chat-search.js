@@ -1,6 +1,6 @@
 import { $, model, api } from "./core.js";
 
-/** Search saved history only when asked; keep the current composer intact. */
+/** Search the open conversation and highlight the selected result. */
 export function chatSearch(owner, peer, load) {
   const bar = $("chat-search"),
     field = $("chat-search-text"),
@@ -20,34 +20,7 @@ export function chatSearch(owner, peer, load) {
     const box = $("chat-messages");
     if (!current() || !box) return;
     const term = bar.hidden ? "" : field.value.trim();
-    for (const row of box.querySelectorAll("[data-message-id]")) {
-      const text = row.querySelector(":scope > p");
-      if (!text) continue;
-      row.classList.toggle(
-        "chat-search-current",
-        !bar.hidden && row.dataset.messageId === matches[index]?.id,
-      );
-      if (
-        text.dataset.searchTerm === term ||
-        (!term && !text.querySelector("mark"))
-      )
-        continue;
-      text.dataset.searchTerm = term;
-      const content = text.textContent;
-      text.replaceChildren();
-      let offset = 0,
-        position;
-      const folded = content.toLocaleLowerCase(),
-        query = term.toLocaleLowerCase();
-      while (query && (position = folded.indexOf(query, offset)) !== -1) {
-        text.append(document.createTextNode(content.slice(offset, position)));
-        const mark = document.createElement("mark");
-        mark.textContent = content.slice(position, position + term.length);
-        text.append(mark);
-        offset = position + term.length;
-      }
-      text.append(document.createTextNode(content.slice(offset)));
-    }
+    highlightRows(box, term, bar.hidden ? null : matches[index]?.id);
   }
 
   function status(text) {
@@ -113,16 +86,7 @@ export function chatSearch(owner, peer, load) {
     $("message-body")?.focus();
   };
   $("chat-search-close").onclick = close;
-  field.onkeydown = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      jump(index + (event.shiftKey ? -1 : 1));
-    }
-  };
+  bindSearchKeys(field, buttons, close);
   status("");
   return {
     open() {
@@ -131,4 +95,49 @@ export function chatSearch(owner, peer, load) {
     },
     highlight,
   };
+}
+
+function bindSearchKeys(field, buttons, close) {
+  field.onkeydown = (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const button = buttons[event.shiftKey ? 1 : 0];
+      if (!button.disabled) button.onclick();
+    }
+  };
+}
+
+function highlightRows(box, term, selectedId) {
+  for (const row of box.querySelectorAll("[data-message-id]")) {
+    const text = row.querySelector(":scope > p");
+    if (!text) continue;
+    row.classList.toggle(
+      "chat-search-current",
+      row.dataset.messageId === selectedId,
+    );
+    if (
+      text.dataset.searchTerm === term ||
+      (!term && !text.querySelector("mark"))
+    )
+      continue;
+    text.dataset.searchTerm = term;
+    const content = text.textContent;
+    text.replaceChildren();
+    let offset = 0,
+      position;
+    const folded = content.toLocaleLowerCase(),
+      query = term.toLocaleLowerCase();
+    while (query && (position = folded.indexOf(query, offset)) !== -1) {
+      text.append(document.createTextNode(content.slice(offset, position)));
+      const mark = document.createElement("mark");
+      mark.textContent = content.slice(position, position + term.length);
+      text.append(mark);
+      offset = position + term.length;
+    }
+    text.append(document.createTextNode(content.slice(offset)));
+  }
 }

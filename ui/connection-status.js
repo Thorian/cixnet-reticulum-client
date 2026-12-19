@@ -1,4 +1,3 @@
-/** Interface observations describe a link, not proof of a transport server. */
 export function connectionCounts(network) {
   const lan = network.interfaces
     .filter((item) => item.type === "AutoInterface")

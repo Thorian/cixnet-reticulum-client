@@ -32,25 +32,36 @@ export async function ensureIdentityUnlocked(profile) {
   if (status.locked) await verify(profile, "unlock");
 }
 
+let refreshId = 0;
 export async function refreshProtection() {
-  if (!model.active) return;
+  const id = ++refreshId;
+  const owner = model.active?.id;
+  const enable = $("protection-enable");
+  const disable = $("protection-disable");
+  const note = $("protection-note");
+  const label = $("protection-status");
+  enable.hidden = disable.hidden = note.hidden = true;
+  label.textContent = "";
+  if (!owner) return;
   if (model.pairedPhone) {
-    $("protection-enable").disabled = true;
-    $("protection-disable").disabled = true;
-    $("protection-status").textContent =
-      "Manage identity protection directly on your phone.";
+    label.textContent = "Manage this identity on your phone.";
     return;
   }
-  const status = await api("identity/protection/status", {
-    owner: model.active.id,
-  });
-  $("protection-enable").disabled = status.protected || !status.available;
-  $("protection-disable").disabled = !status.protected;
-  $("protection-status").textContent = status.protected
-    ? "Windows Hello protection is enabled for this identity."
-    : status.available
-      ? "Use your device's Windows Hello fingerprint, face or PIN verification."
-      : "Windows Hello is available in the Windows desktop build. Android biometric integration will follow.";
+  const status = await api("identity/protection/status", { owner });
+  if (id !== refreshId || model.active?.id !== owner || model.pairedPhone)
+    return;
+  if (!status.available) {
+    label.textContent = status.protected
+      ? "Check Windows Hello in your device settings."
+      : "Use your device’s screen lock to keep your messages private.";
+    return;
+  }
+  enable.hidden = status.protected;
+  disable.hidden = !status.protected;
+  note.hidden = false;
+  label.textContent = status.protected
+    ? "Windows Hello is on for this identity."
+    : "Use your fingerprint, face or PIN to open this identity.";
 }
 
 export function initProtection() {

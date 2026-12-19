@@ -1,4 +1,4 @@
-"""Loopback development API. HTTP concerns stay separate from domain services."""
+"""Loopback API for the ciXnet client."""
 
 import base64
 import json
@@ -12,11 +12,21 @@ from pathlib import Path
 from urllib.parse import quote
 
 from attachments import from_upload, image_type
+from draft_store import MAX_DRAFT_BYTES
 from history_archive import MAX_BYTES, export_history, import_history
 from nomad_browser import NomadBrowser
 from profile_backup import export_profile, restore_profile
 from protection import IdentityProtection
 from web_services import WebServices
+
+REQUEST_LIMITS = {
+    "/api/history/import": 2 * MAX_BYTES + 1024 * 1024,
+    "/api/backup/import": 2 * MAX_BYTES + 1024 * 1024,
+    "/api/messaging/send": 12 * 1024 * 1024,
+    "/api/stations/import": 5 * 1024 * 1024,
+    # JSON escapes can use six bytes per character. DraftStore checks decoded text.
+    "/api/messaging/draft/save": 6 * MAX_DRAFT_BYTES + 8192,
+}
 
 
 @dataclass
@@ -27,8 +37,6 @@ class IdentityDownload:
 
 
 class Application:
-    """Explicit routing makes supported operations easy to audit and test."""
-
     def __init__(self, profiles, network, messaging, ui_root, port, no_local=False):
         """Connect the HTTP boundary to identity, messaging and browser services."""
         from updates import Updates
@@ -70,7 +78,6 @@ class Application:
         self.pairing = Pairing(self)
 
     def get(self, path):
-        """Return the requested read-only API view for the local client."""
         if path == "/api/updates":
             return self.updates.status()
         if path == "/api/pairing/status":
@@ -80,18 +87,15 @@ class Application:
         if path == "/api/state":
             state = self.profiles.read()
             counts = self.messaging.message_counts()
+            profiles = []
+            for profile in state["profiles"]:
+                owner = profile["id"]
+                protection = self.protection.status(owner)
+                count = 0 if protection["locked"] else counts.get(owner, 0)
+                profiles.append({**profile, **protection, "message_count": count})
             return {
                 **state,
-                "profiles": [
-                    {
-                        **profile,
-                        **self.protection.status(profile["id"]),
-                        "message_count": counts.get(profile["id"], 0)
-                        if not self.protection.status(profile["id"])["locked"]
-                        else 0,
-                    }
-                    for profile in state["profiles"]
-                ],
+                "profiles": profiles,
                 "token": self.token,
                 "core": "available",
                 "transport": self.network.status()["phase"],
@@ -130,36 +134,19 @@ class Application:
                 start()
 
             return memory_info(self)
-        if path == "/api/updates/check":
-            import threading
-
-            threading.Thread(
-                target=self.updates.check, kwargs={"manual": True}, daemon=True
-            ).start()
-            return self.updates.status()
-        if path == "/api/updates/dismiss":
-            return self.updates.dismiss()
-        if path == "/api/updates/download":
-            return self.updates.download()
-        if path == "/api/updates/install":
-            return self.updates.install()
+        if path in (
+            "/api/updates/check",
+            "/api/updates/dismiss",
+            "/api/updates/download",
+            "/api/updates/install",
+        ):
+            return self._post_updates(path)
         if path.startswith("/api/pairing/"):
             return self._post_pairing(path, body)
         if getattr(self, "pairing", None) and self.pairing.remote is not None:
             return self.pairing.proxy(path, body)
-        if path.startswith("/api/identity/protection/"):
-            profile = self.profiles.get(body.get("owner"))
-            action = path.rsplit("/", 1)[1]
-            if action == "status":
-                return self.protection.status(profile["id"])
-            if action == "result":
-                return self.protection.result(profile["id"], body.get("job"))
-            return self.protection.begin(profile, action)
-        if path == "/api/identity/lock":
-            profile = self.profiles.get(body.get("owner"))
-            self.protection.close(profile["id"])
-            self.web.close_identity(profile["id"])
-            return {"ok": True}
+        if path.startswith("/api/identity/protection/") or path == "/api/identity/lock":
+            return self._post_protection(path, body)
         owner = body.get("owner")
         if isinstance(owner, str):
             self.protection.require_unlocked(owner)
@@ -175,13 +162,6 @@ class Application:
             "/api/identity/rename",
         ):
             self.protection.require_unlocked(body.get("id"))
-        if path == "/api/messaging/sync":
-            profile = self.profiles.get(body.get("owner"))
-            self.messaging.activate(profile)
-            return self.messaging.outbox.request_sync(profile["id"])
-        if path == "/api/messaging/cancel":
-            profile = self.profiles.get(body.get("owner"))
-            return self.messaging.outbox.cancel(profile["id"], body.get("id"))
         if path.startswith(("/api/dns/", "/api/browser/")):
             return self._post_browser(path, body)
         if path.startswith(("/api/backup/", "/api/history/")):
@@ -204,34 +184,52 @@ class Application:
                 self.messaging.activate(profile)
                 self.messaging.announce(profile["id"])
             return {"ok": True}
-        if path == "/api/messaging/attachment":
-            profile = self.profiles.get(body.get("owner"))
-            name, data, image = self.messaging.attachment(
-                profile["id"], body.get("message"), body.get("position")
-            )
-            kind = image_type(data) if image else None
-            return IdentityDownload(
-                name,
-                data,
-                kind[1]
-                if kind
-                else "audio/ogg"
-                if data.startswith(b"OggS") and b"OpusHead" in data[:256]
-                else "application/octet-stream",
-            )
         if path == "/api/network/start":
-            settings = self.profiles.read()["settings"]
-            if self.network.phase != "running":
-                self.network.transport_enabled = settings.get("transportEnabled", False)
-            self.network.start(
-                settings["localDiscovery"] and not self.no_local,
-                settings["interfaces"],
-                settings.get("localOptions", {}),
-            )
-            return self.network.status()
+            return self._start_network()
         if path.startswith("/api/messaging/"):
             return self._post_messages(path, body)
         raise KeyError(path)
+
+    def _post_updates(self, path):
+        if path == "/api/updates/check":
+            import threading
+
+            threading.Thread(
+                target=self.updates.check, kwargs={"manual": True}, daemon=True
+            ).start()
+            return self.updates.status()
+        if path == "/api/updates/dismiss":
+            return self.updates.dismiss()
+        if path == "/api/updates/download":
+            return self.updates.download()
+        if path == "/api/updates/install":
+            return self.updates.install()
+
+    def _post_protection(self, path, body):
+        if path.startswith("/api/identity/protection/"):
+            profile = self.profiles.get(body.get("owner"))
+            action = path.rsplit("/", 1)[1]
+            if action == "status":
+                return self.protection.status(profile["id"])
+            if action == "result":
+                return self.protection.result(profile["id"], body.get("job"))
+            return self.protection.begin(profile, action)
+        if path == "/api/identity/lock":
+            profile = self.profiles.get(body.get("owner"))
+            self.protection.close(profile["id"])
+            self.web.close_identity(profile["id"])
+            return {"ok": True}
+
+    def _start_network(self):
+        settings = self.profiles.read()["settings"]
+        if self.network.phase != "running":
+            self.network.transport_enabled = settings.get("transportEnabled", False)
+        self.network.start(
+            settings["localDiscovery"] and not self.no_local,
+            settings["interfaces"],
+            settings.get("localOptions", {}),
+        )
+        return self.network.status()
 
     def _post_groups(self, path, body):
         """Handle group membership, messages and room discovery."""
@@ -402,11 +400,10 @@ class Application:
                 self.profiles.save_settings(previous)
                 raise
             self.updates.schedule_changed.set()
-            self.fallback.configure(self.profiles.read()["settings"])
-            self.messaging.outbox.configure(self.profiles.read()["settings"])
-            self.messaging.announce_minutes = self.profiles.read()["settings"][
-                "announceMinutes"
-            ]
+            settings = self.profiles.read()["settings"]
+            self.fallback.configure(settings)
+            self.messaging.outbox.configure(settings)
+            self.messaging.announce_minutes = settings["announceMinutes"]
             return {
                 "ok": True,
                 "restartRequired": body.get("transportEnabled", False)
@@ -415,7 +412,15 @@ class Application:
         raise KeyError(path)
 
     def _post_messages(self, path, body):
-        """Handle contact blocking, search, history and message submission."""
+        if path == "/api/messaging/sync":
+            profile = self.profiles.get(body.get("owner"))
+            self.messaging.activate(profile)
+            return self.messaging.outbox.request_sync(profile["id"])
+        if path == "/api/messaging/cancel":
+            profile = self.profiles.get(body.get("owner"))
+            return self.messaging.outbox.cancel(profile["id"], body.get("id"))
+        if path == "/api/messaging/attachment":
+            return self._attachment(body)
         if path in ("/api/messaging/draft/get", "/api/messaging/draft/save"):
             owner = self.profiles.get(body.get("owner"))["id"]
             if path.endswith("/save"):
@@ -438,6 +443,55 @@ class Application:
             else:
                 preferences = self.messaging.preferences.update(owner, peer, body)
             return {"preferences": preferences}
+        if path == "/api/messaging/search":
+            profile = self.profiles.get(body.get("owner"))
+            if body.get("peer") is not None:
+                matches = self.messaging.search(
+                    profile["id"], body.get("query"), body["peer"]
+                )
+                return {"matches": matches[:500], "limited": len(matches) > 500}
+            self.messaging.remember_peer_names(self.network.status()["announces"])
+            return {"matches": self.messaging.search(profile["id"], body.get("query"))}
+        messaging_routes = {
+            "/api/messaging/activate",
+            "/api/messaging/history",
+            "/api/messaging/send",
+        }
+        if path in messaging_routes:
+            profile = self.profiles.get(body.get("owner"))
+            identity = self.messaging.activate(profile)
+            if path.endswith("/activate"):
+                if profile["id"] not in self.messaging.last_announced:
+                    self.messaging.announce(profile["id"])
+                return identity
+            if path.endswith("/history"):
+                return self._message_history(profile["id"], body.get("around"))
+            return self.messaging.send(
+                profile["id"],
+                body.get("peer"),
+                body.get("content", ""),
+                from_upload(body.get("attachments", [])),
+                reply_to=body.get("reply_to"),
+            )
+        return self._post_conversation(path, body)
+
+    def _attachment(self, body):
+        profile = self.profiles.get(body.get("owner"))
+        name, data, image = self.messaging.attachment(
+            profile["id"], body.get("message"), body.get("position")
+        )
+        kind = image_type(data) if image else None
+        return IdentityDownload(
+            name,
+            data,
+            kind[1]
+            if kind
+            else "audio/ogg"
+            if data.startswith(b"OggS") and b"OpusHead" in data[:256]
+            else "application/octet-stream",
+        )
+
+    def _post_conversation(self, path, body):
         if path in ("/api/messaging/delete", "/api/messaging/delete-chat"):
             profile = self.profiles.get(body.get("owner"))
             if path.endswith("/delete") and not body.get("id"):
@@ -470,61 +524,27 @@ class Application:
             return self.messaging.set_blocked(
                 profile["id"], body.get("peer"), body.get("blocked")
             )
-        if path == "/api/messaging/search":
-            profile = self.profiles.get(body.get("owner"))
-            if body.get("peer") is not None:
-                matches = self.messaging.search(
-                    profile["id"], body.get("query"), body["peer"]
-                )
-                return {"matches": matches[:500], "limited": len(matches) > 500}
-            self.messaging.remember_peer_names(self.network.status()["announces"])
-            return {"matches": self.messaging.search(profile["id"], body.get("query"))}
-        messaging_routes = {
-            "/api/messaging/activate",
-            "/api/messaging/history",
-            "/api/messaging/send",
-        }
-        if path in messaging_routes:
-            profile = self.profiles.get(body.get("owner"))
-            identity = self.messaging.activate(profile)
-            if path.endswith("/activate"):
-                if profile["id"] not in self.messaging.last_announced:
-                    self.messaging.announce(profile["id"])
-                return identity
-            if path.endswith("/history"):
-                # Saved names need periodic updates, not a full discovery sort on every poll.
-                now = time.monotonic()
-                if now - self.peer_names_refreshed >= 30:
-                    self.messaging.remember_peer_names(
-                        self.network.status()["announces"]
-                    )
-                    self.peer_names_refreshed = now
-                return {
-                    "messages": self.messaging.history(
-                        profile["id"], around=body.get("around")
-                    ),
-                    "pinned": self.messaging.conversations.pins(profile["id"]),
-                    "preferences": self.messaging.preferences.all(profile["id"]),
-                    "blocked": self.messaging.blocked_contacts(profile["id"]),
-                    "appearances": self.messaging.appearances(profile["id"]),
-                    "propagation": {
-                        "state": self.messaging.routers[profile["id"]][
-                            0
-                        ].propagation_transfer_state,
-                        "progress": self.messaging.routers[profile["id"]][
-                            0
-                        ].propagation_transfer_progress,
-                    },
-                    "names": self.messaging.names(profile["id"]),
-                }
-            return self.messaging.send(
-                profile["id"],
-                body.get("peer"),
-                body.get("content", ""),
-                from_upload(body.get("attachments", [])),
-                reply_to=body.get("reply_to"),
-            )
         raise KeyError(path)
+
+    def _message_history(self, owner, around):
+        # Discovery sorting is expensive on busy networks.
+        now = time.monotonic()
+        if now - self.peer_names_refreshed >= 30:
+            self.messaging.remember_peer_names(self.network.status()["announces"])
+            self.peer_names_refreshed = now
+        router = self.messaging.routers[owner][0]
+        return {
+            "messages": self.messaging.history(owner, around=around),
+            "pinned": self.messaging.conversations.pins(owner),
+            "preferences": self.messaging.preferences.all(owner),
+            "blocked": self.messaging.blocked_contacts(owner),
+            "appearances": self.messaging.appearances(owner),
+            "propagation": {
+                "state": router.propagation_transfer_state,
+                "progress": router.propagation_transfer_progress,
+            },
+            "names": self.messaging.names(owner),
+        }
 
     def _post_pairing(self, path, body):
         """Create, connect and revoke paired clients."""
@@ -593,7 +613,6 @@ class Application:
 class Handler(SimpleHTTPRequestHandler):
     @property
     def application(self):
-        """Return the application instance attached to this HTTP server."""
         return self.server.application
 
     def __init__(self, *args, **kwargs):
@@ -602,7 +621,6 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(server.application.ui_root), **kwargs)
 
     def setup(self):
-        """Initialize the browser connection and its request timeout."""
         super().setup()
         # A stalled local request must not monopolize the single HTTP worker.
         self.connection.settimeout(10)
@@ -622,12 +640,10 @@ class Handler(SimpleHTTPRequestHandler):
         return super().send_head()
 
     def list_directory(self, path):
-        """Refuse directory listings instead of exposing the server's files."""
         self.send_error(403, "Directory listing is disabled")
         return None
 
     def end_headers(self):
-        """Attach the local client's security headers to every response."""
         # Only the bundled decoder worker may compile WebAssembly.
         script_policy = "'self'"
         if self.path.split("?", 1)[0] == "/codec2-worker.js":
@@ -647,7 +663,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def respond(self, result, status=200):
-        """Write a JSON API response with explicit status and content length."""
+        """Send JSON or stream the bytes of an identity-scoped download."""
         if isinstance(result, IdentityDownload):
             raw = result.data
             content_type = result.content_type
@@ -666,7 +682,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def valid_host(self):
-        """Require the expected loopback host and port before handling a request."""
         return self.headers.get_all("Host", []) == [self.application.host]
 
     def api_authorized(self):
@@ -680,7 +695,6 @@ class Handler(SimpleHTTPRequestHandler):
         )
 
     def do_GET(self):
-        """Serve an authorized read request or a permitted static UI asset."""
         if not self.valid_host():
             return self.respond({"error": "Invalid host"}, 403)
         if self.path.startswith("/api/"):
@@ -695,7 +709,6 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        # Origin checks and a token prevent unrelated pages from changing local state.
         """Check origin and mutation token before dispatching an API operation."""
         origins = self.headers.get_all("Origin", [])
         allowed_origin = not origins or origins == [self.application.origin]
@@ -717,15 +730,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "Use one Content-Length header without Transfer-Encoding"
                 )
             length = int(lengths[0])
-            limit = (
-                2 * MAX_BYTES + 1024 * 1024
-                if self.path in ("/api/history/import", "/api/backup/import")
-                else 12 * 1024 * 1024
-                if self.path == "/api/messaging/send"
-                else 5 * 1024 * 1024
-                if self.path == "/api/stations/import"
-                else 65536
-            )
+            limit = REQUEST_LIMITS.get(self.path, 65536)
             if not 1 <= length <= limit:
                 raise ValueError("Invalid request size")
             body = json.loads(self.rfile.read(length))
@@ -742,6 +747,5 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, format, *args):
         # Routine polling should not bury meaningful transport errors in logs.
-        """Keep access logging under the handler's configured logging policy."""
         if len(args) > 1 and str(args[1]) not in ("200", "304"):
             super().log_message(format, *args)

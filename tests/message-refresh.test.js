@@ -208,3 +208,27 @@ test("Unrelated announces and delivery progress leave conversation rows in place
     globalThis.document = savedDocument;
   }
 });
+
+test("a slower history refresh cannot roll back newer messages", async (t) => {
+  const previous = { ...model };
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+    Object.assign(model, previous);
+  });
+  const requests = [];
+  globalThis.fetch = () => new Promise((resolve) => requests.push(resolve));
+  const { refreshHistory } = await import("../ui/messaging-ui.js");
+  model.active = { id: "owner" };
+  const first = refreshHistory();
+  const second = refreshHistory();
+  const response = (id) => ({
+    ok: true,
+    json: async () => ({ messages: [{ id }] }),
+  });
+  requests[1](response("new"));
+  await second;
+  requests[0](response("old"));
+  await first;
+  assert.equal(model.messages[0].id, "new");
+});

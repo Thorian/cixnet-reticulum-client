@@ -23,45 +23,7 @@ from nomadpl.transport import load_identity
 from page_site import PageSite
 
 
-def main():
-    """Host temporary Micron and HTML destinations for browser integration tests."""
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--announce-interval", type=int, default=900)
-    parser.add_argument("--with-relay", action="store_true")
-    args = parser.parse_args()
-    if args.announce_interval < 1:
-        parser.error("Announce interval must be positive")
-    args.data.mkdir(parents=True, exist_ok=True)
-    (args.data / "config").write_text(
-        f"[reticulum]\nshare_instance = No\nenable_transport = Yes\n[logging]\nloglevel = 2\n[interfaces]\n[[Test node]]\ntype = TCPServerInterface\nenabled = Yes\nlisten_ip = 127.0.0.1\nlisten_port = {args.port}\n"
-    )
-    RNS.Transport.DESTINATION_VALUE = 8
-    RNS.Transport.DESTINATION_COST = 8
-    RNS.Transport.PR_VALUE = 8
-    RNS.Transport.PR_COST = 8
-    RNS.Reticulum(configdir=str(args.data))
-    relay = None
-    if args.with_relay:
-        import LXMF
-
-        relay = LXMF.LXMRouter(
-            identity=load_identity(args.data / "relay.identity"),
-            storagepath=str(args.data / "relay"),
-            autopeer=False,
-            propagation_cost=13,
-        )
-        relay.enable_propagation()
-    sites = []
-    for name in ("main", "community"):
-        sites.append(
-            PageSite(
-                load_identity(args.data / (name + ".identity")),
-                name.title(),
-                ROOT / "tests" / "fixtures" / "pages" / name,
-            )
-        )
+def add_micron_site(args, sites):
     pages = args.data / "pages"
     pages.mkdir(exist_ok=True)
     (pages / "index.mu").write_text(
@@ -102,6 +64,9 @@ def main():
         allow=RNS.Destination.ALLOW_ALL,
     )
     sites.append(rich)
+
+
+def add_html_and_dns(args, sites):
     from html import escape
     from urllib.parse import parse_qs, urlsplit
 
@@ -144,7 +109,51 @@ def main():
         load_identity(args.data / "dns.identity"), registry, name="Browser test DNS"
     )
     sites.extend([html, dns])
-    (args.data / "nodes.json").write_text(
+
+
+def main():
+    """Host temporary Micron and HTML destinations for browser integration tests."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--announce-interval", type=int, default=900)
+    parser.add_argument("--with-relay", action="store_true")
+    args = parser.parse_args()
+    if args.announce_interval < 1:
+        parser.error("Announce interval must be positive")
+    args.data.mkdir(parents=True, exist_ok=True)
+    (args.data / "config").write_text(
+        f"[reticulum]\nshare_instance = No\nenable_transport = Yes\n[logging]\nloglevel = 2\n[interfaces]\n[[Test node]]\ntype = TCPServerInterface\nenabled = Yes\nlisten_ip = 127.0.0.1\nlisten_port = {args.port}\n"
+    )
+    RNS.Transport.DESTINATION_VALUE = 8
+    RNS.Transport.DESTINATION_COST = 8
+    RNS.Transport.PR_VALUE = 8
+    RNS.Transport.PR_COST = 8
+    RNS.Reticulum(configdir=str(args.data))
+    relay = None
+    if args.with_relay:
+        import LXMF
+
+        relay = LXMF.LXMRouter(
+            identity=load_identity(args.data / "relay.identity"),
+            storagepath=str(args.data / "relay"),
+            autopeer=False,
+            propagation_cost=13,
+        )
+        relay.enable_propagation()
+    sites = []
+    for name in ("main", "community"):
+        sites.append(
+            PageSite(
+                load_identity(args.data / (name + ".identity")),
+                name.title(),
+                ROOT / "tests" / "fixtures" / "pages" / name,
+            )
+        )
+    add_micron_site(args, sites)
+    add_html_and_dns(args, sites)
+    ready = args.data / "nodes.tmp"
+    ready.write_text(
         json.dumps(
             {
                 **(
@@ -159,7 +168,8 @@ def main():
             }
         )
     )
-    # Let loopback clients reconnect before the single startup announcement.
+    ready.replace(args.data / "nodes.json")
+    # Give loopback clients time to reconnect before the first announce.
     time.sleep(5)
     while True:
         for site in sites:

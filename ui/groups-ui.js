@@ -65,16 +65,18 @@ async function perform(path, body) {
   $("groups-detail").setAttribute("aria-busy", "true");
   try {
     await api("groups/" + path, { owner, ...body });
-    if (model.active?.id !== owner) return;
-    signature = "";
-    await renderGroups();
-    return true;
   } catch (error) {
-    showToast(error.message);
+    if (model.active?.id === owner) showToast(error.message);
+    return false;
   } finally {
     busy = false;
     $("groups-detail").removeAttribute("aria-busy");
   }
+  if (model.active?.id !== owner) return false;
+  // A failed refresh must not leave a successfully sent message in the draft.
+  signature = "";
+  await renderGroups().catch((error) => showToast(error.message));
+  return true;
 }
 
 export async function renderGroups() {
@@ -121,7 +123,6 @@ export async function renderGroups() {
   renderGroupPanel(owner, result, all, saved, query);
 }
 
-/** Render joined rooms and the optional hub directory. */
 function renderGroupList(result, discovered, query) {
   const list = $("list-content");
   const firstRender = !list.querySelector(".group-list-tools");
@@ -142,6 +143,17 @@ function renderGroupList(result, discovered, query) {
   const saved = new Set(
     result.hubs.filter((h) => h.saved !== false).map((h) => h.address),
   );
+  appendGroupToolbar(list);
+  appendJoinedRooms(list, result.hubs, query);
+  if (directoryVisible) {
+    appendRoomFetch(list, result, all);
+    appendHubList(list, all, saved, query);
+  }
+  list.scrollTop = firstRender ? 0 : listScroll;
+  return { all, saved };
+}
+
+function appendGroupToolbar(list) {
   const toolbar = document.createElement("div");
   toolbar.className = "group-list-tools";
   const directoryButton = document.createElement("button");
@@ -159,8 +171,10 @@ function renderGroupList(result, discovered, query) {
   };
   toolbar.append(directoryButton);
   list.append(toolbar);
-  if (firstRender) list.scrollTop = 0;
-  const joined = joinedRooms(result.hubs, query);
+}
+
+function appendJoinedRooms(list, hubs, query) {
+  const joined = joinedRooms(hubs, query);
   for (const { hub, room, unread } of joined) {
     const entry = document.createElement("button");
     entry.className = "browser-site group-room group-joined-room";
@@ -189,51 +203,53 @@ function renderGroupList(result, discovered, query) {
       : "No joined channels. Choose List channels to find one.";
     list.append(empty);
   }
-  if (directoryVisible) {
-    const fetchBar = document.createElement("div");
-    fetchBar.className = "group-fetch";
-    const fetchButton = document.createElement("button");
-    fetchButton.textContent = result.fetch?.running
-      ? "Cancel fetch"
-      : "Fetch all rooms";
-    fetchButton.onclick = async () => {
-      if (result.fetch?.running) return perform("fetch-cancel", {});
-      if (!(await confirmRoomFetch(all.size))) return;
-      await perform("fetch", {
-        hubs: [...all.values()].map(({ address, name }) => ({ address, name })),
-      });
-    };
-    fetchBar.append(fetchButton);
-    if (result.fetch) {
-      const progress = document.createElement("small");
-      progress.setAttribute("role", "status");
-      const job = result.fetch;
-      progress.textContent = `${job.completed}/${job.total} · ${job.succeeded} fetched · ${job.failed} unavailable${job.current ? ` · ${job.current}` : ""}`;
-      fetchBar.append(progress);
-    }
-    list.append(fetchBar);
-    for (const hub of [...all.values()].sort(
-      (a, b) =>
-        Number(saved.has(b.address)) - Number(saved.has(a.address)) ||
-        a.name.localeCompare(b.name),
-    )) {
-      if (!hubMatches(hub, query)) continue;
-      const button = document.createElement("button");
-      button.className = "browser-site entry-group";
-      button.classList.toggle("entry-selected", hub.address === selectedHub);
-      button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
-      button.onclick = () => {
-        showGroupContent();
-        selectedHub = hub.address;
-        selectedRoom = null;
-        signature = "";
-        renderGroups().catch((e) => showToast(e.message));
-      };
-      list.append(button);
-    }
+}
+
+function appendRoomFetch(list, result, all) {
+  const fetchBar = document.createElement("div");
+  fetchBar.className = "group-fetch";
+  const fetchButton = document.createElement("button");
+  fetchButton.textContent = result.fetch?.running
+    ? "Cancel fetch"
+    : "Fetch all rooms";
+  fetchButton.onclick = async () => {
+    if (result.fetch?.running) return perform("fetch-cancel", {});
+    if (!(await confirmRoomFetch(all.size))) return;
+    await perform("fetch", {
+      hubs: [...all.values()].map(({ address, name }) => ({ address, name })),
+    });
+  };
+  fetchBar.append(fetchButton);
+  if (result.fetch) {
+    const progress = document.createElement("small");
+    progress.setAttribute("role", "status");
+    const job = result.fetch;
+    progress.textContent = `${job.completed}/${job.total} · ${job.succeeded} fetched · ${job.failed} unavailable${job.current ? ` · ${job.current}` : ""}`;
+    fetchBar.append(progress);
   }
-  list.scrollTop = firstRender ? 0 : listScroll;
-  return { all, saved };
+  list.append(fetchBar);
+}
+
+function appendHubList(list, all, saved, query) {
+  for (const hub of [...all.values()].sort(
+    (a, b) =>
+      Number(saved.has(b.address)) - Number(saved.has(a.address)) ||
+      a.name.localeCompare(b.name),
+  )) {
+    if (!hubMatches(hub, query)) continue;
+    const button = document.createElement("button");
+    button.className = "browser-site entry-group";
+    button.classList.toggle("entry-selected", hub.address === selectedHub);
+    button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
+    button.onclick = () => {
+      showGroupContent();
+      selectedHub = hub.address;
+      selectedRoom = null;
+      signature = "";
+      renderGroups().catch((e) => showToast(e.message));
+    };
+    list.append(button);
+  }
 }
 
 /** Update the selected room while keeping its composer and history stable. */
@@ -269,6 +285,31 @@ function renderGroupPanel(owner, result, all, saved, query) {
   $("group-title").textContent = selectedRoom
     ? `#${selectedRoom.replace(/^#\s*/, "")}`
     : hub?.name || "Groups";
+  renderHubDetails(hub, result);
+  $("group-messages").hidden = !selectedRoom;
+  $("group-send").hidden = !selectedRoom;
+  renderRoomDirectory(hub, rooms, matchingRooms, query);
+  $("group-send").querySelector("button").disabled =
+    !hub?.joined?.includes(selectedRoom) || busy;
+  $("group-text").placeholder = selectedRoom
+    ? `Message ${selectedRoom}`
+    : "Join a room to send";
+  const log = $("group-messages");
+  let previousDay = null;
+  const history = latestNotices(result.messages)
+    .filter((message) => !directoryNotice(message, rooms))
+    .map((message) => {
+      const day = dayKey(message.received);
+      const separator =
+        day !== previousDay ? dateSeparator(message.received).outerHTML : "";
+      previousDay = day;
+      return separator + groupMessage(message);
+    })
+    .join("");
+  renderGroupHistory(log, roomKey, history);
+}
+
+function renderHubDetails(hub, result) {
   const members = hub?.members?.[selectedRoom];
   $("group-members").hidden = !Array.isArray(members);
   $("group-member-count").textContent =
@@ -297,8 +338,9 @@ function renderGroupPanel(owner, result, all, saved, query) {
       ? [`Capabilities: ${hub.capabilities.join(", ")}`]
       : []),
   ].join(" · ");
-  $("group-messages").hidden = !selectedRoom;
-  $("group-send").hidden = !selectedRoom;
+}
+
+function renderRoomDirectory(hub, rooms, matchingRooms, query) {
   if (!matchingRooms.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
@@ -333,7 +375,10 @@ function renderGroupPanel(owner, result, all, saved, query) {
       } else {
         (async () => {
           if (hub?.phase !== "connected") {
-            await perform("connect", { hub: selectedHub, name: hub.name });
+            if (
+              !(await perform("connect", { hub: selectedHub, name: hub.name }))
+            )
+              return;
             showToast("Connecting to hub. Join the room once connected.");
             return;
           }
@@ -349,27 +394,8 @@ function renderGroupPanel(owner, result, all, saved, query) {
     row.append(info, button);
     $("group-rooms").append(row);
   }
-  $("group-send").querySelector("button").disabled =
-    !hub?.joined?.includes(selectedRoom) || busy;
-  $("group-text").placeholder = selectedRoom
-    ? `Message ${selectedRoom}`
-    : "Join a room to send";
-  const log = $("group-messages");
-  let previousDay = null;
-  const history = latestNotices(result.messages)
-    .filter((message) => !directoryNotice(message, rooms))
-    .map((message) => {
-      const day = dayKey(message.received);
-      const separator =
-        day !== previousDay ? dateSeparator(message.received).outerHTML : "";
-      previousDay = day;
-      return separator + groupMessage(message);
-    })
-    .join("");
-  renderGroupHistory(log, roomKey, history);
 }
 
-/** Create persistent controls once so polling does not replace a draft. */
 function ensureGroupPanel(pane) {
   if (pane.querySelector("#group-connect")) return;
 
@@ -411,13 +437,20 @@ function ensureGroupPanel(pane) {
         <button>Send</button>
       </form>
     </div>`;
+  bindGroupActions();
+}
+
+function bindGroupActions() {
   $("group-show-rooms").onclick = () => {
     const body = document.querySelector(".app-body");
     body.classList.remove("mobile-content", "sidebar-collapsed");
   };
   $("group-connect").onsubmit = (e) => {
     e.preventDefault();
-    selectedHub = $("group-hub").value.trim();
+    if (busy) return;
+    const address = $("group-hub").value.trim();
+    if (address !== selectedHub) selectedRoom = null;
+    selectedHub = address;
     perform("connect", {
       hub: selectedHub,
       name: model.network.announces.find((a) => a.address === selectedHub)

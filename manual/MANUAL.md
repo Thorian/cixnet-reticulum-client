@@ -2,7 +2,7 @@
 title: "ciXnet — User Guide"
 subtitle: "Messages, local networks and independent services"
 lang: en
-date: "19 November 2026"
+date: "18 December 2026"
 ---
 
 # ciXnet
@@ -13,42 +13,45 @@ date: "19 November 2026"
 
 ciXnet is a messaging and browsing client for Reticulum. Connect over a local network, a radio link or an Internet gateway. For delayed delivery, choose propagation servers that can hold messages until the recipient collects them.
 
-This guide covers ciXnet as of **5 December 2026**. Screenshots show the actual Android interface with demonstration identities and conversations; they do not show a live public gateway or private user data.
-
 To get started, create an identity, check your connection and send a test message. Then add mailboxes if you need delayed delivery.
 
 ## Contents
 
 1. [Install and get started](#install-and-get-started)
 2. [Windows desktop guide](#windows-desktop-guide)
-3. [Your identity](#your-identity)
-4. [Find a connection](#find-a-connection)
-5. [Contacts and conversations](#contacts-and-conversations)
-6. [Files, images and photos](#files-images-and-photos)
-7. [Messages when connections disappear](#messages-when-connections-disappear)
-8. [Browse the network](#browse-the-network)
-9. [Names, DNS and bookmarks](#names-dns-and-bookmarks)
-10. [Use your phone from a computer](#use-your-phone-from-a-computer)
-11. [Android background reception](#android-background-reception)
-12. [Troubleshooting](#troubleshooting)
-13. [Privacy, backups and limits](#privacy-backups-and-limits)
-14. [Project and credits](#project-and-credits)
+3. [Day and night appearance](#day-and-night-appearance)
+4. [Your identity](#your-identity)
+5. [Moving to another device](#moving-to-another-device)
+6. [Find a connection](#find-a-connection)
+7. [USB RNode settings](#usb-rnode-settings)
+8. [Contacts and conversations](#contacts-and-conversations)
+9. [Files, images and photos](#files-images-and-photos)
+10. [Messages when connections disappear](#messages-when-connections-disappear)
+11. [Groups](#groups)
+12. [Browse the network](#browse-the-network)
+13. [Names, DNS and bookmarks](#names-dns-and-bookmarks)
+14. [Use your phone from a computer](#use-your-phone-from-a-computer)
+15. [Android background reception](#android-background-reception)
+16. [Settings](#settings)
+17. [Troubleshooting](#troubleshooting)
+18. [Protect your messages and backups](#protect-your-messages-and-backups)
+19. [Project and credits](#project-and-credits)
 
 ## Install and get started
 
 ### Android
 
-The current testing package is called **ciXnet-debug.apk**. Download it from the project and open it on your phone. Android may ask you to allow installation from the application opening the file. The preview requires Android 8 or later and includes ARM64 and x86-64 builds.
+Download **ciXnet-debug.apk** and open it on your phone. If Android asks, allow installation from the browser or file manager you used. You’ll need Android 8 or later on an ARM64 or x86-64 device.
 
-This is a development build, signed with a development key. Back up your identity before replacing or removing an installation. Keep the existing app installed when applying a compatible update: uninstalling can erase its private data.
+This build uses a development signing key. Back up your profile before updating. Install the update over your existing copy. Uninstalling ciXnet can erase your messages and keys.
 
-On Android 13 or later, allow notifications if you want message alerts. Receiving and storing messages does not depend on granting that permission, but visible alerts do.
+On Android 13 or later, allow notifications for message alerts. You can still receive messages with alerts turned off.
 
 ### Windows and Linux
 
-Windows has a portable desktop package. Keep the packaged application folder intact and launch **ciXnet.exe**. The shared source supports a Linux development setup; a finished Linux installer is not supplied by this guide.
+On Windows, extract the entire ZIP and open **ciXnet.exe**.
 
-For source builds and runtime details, see [DESKTOP.md](../DESKTOP.md) and [DEVELOPMENT.md](../DEVELOPMENT.md).
+On Linux, follow the [desktop setup instructions](../DESKTOP.md).
 
 ### Your first conversation
 
@@ -57,7 +60,9 @@ For source builds and runtime details, see [DESKTOP.md](../DESKTOP.md) and [DEVE
 3. Open the connection indicator and check the available interfaces.
 4. Find a messaging contact in **Announces**, or obtain their LXMF messaging address directly.
 5. Open the contact’s conversation and send a short test message.
-6. Ask them to reply. Check both directions before relying on the connection.
+6. Ask them to reply. On Android, lock your screen and ask them to send another message to check your notifications.
+
+If you’re trying ciXnet at home, connect both devices to the same Wi-Fi network. Some guest networks keep devices apart. If you’re using a radio, start close together and check that the radio settings match.
 
 ![Contacts lists conversations by recent activity.](images/01-conversations.png)
 
@@ -70,8 +75,8 @@ The Windows app runs from its extracted folder. Use it with its own identities, 
 ### Open the portable application
 
 1. Download the Windows package and extract the whole folder.
-2. Leave **ciXnet.exe**, **ciXnet-service.exe**, the bundled folders and supporting files together. Copying only the main executable is not enough.
-3. Launch **ciXnet.exe**. The package includes Python; you do not need to install Python separately for this build.
+2. Keep all the extracted files together in the same folder.
+3. Open **ciXnet.exe**.
 4. Windows needs the [Microsoft Edge WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). If the window cannot initialise, check that runtime before changing your network settings.
 5. Create or import an identity, or choose **Pair with phone** to use the phone's client instead.
 
@@ -79,9 +84,9 @@ ciXnet checks GitHub for updates once a day. You can turn this off or check manu
 
 ### Keep receiving on your computer
 
-**Minimise the window to keep receiving.** Closing or quitting the desktop application shuts its receiver down. This preview has no tray mode and does not install a background Windows service or automatically start with Windows.
+**Minimise ciXnet to keep receiving messages.** Closing the window stops the receiver.
 
-The receiver runs separately from the window while the application is open. Locking an identity's interface does not stop reception or mailbox synchronisation. Sleeping or shutting down the computer interrupts networking; leave messages queued for later or use configured propagation mailboxes.
+Messages still arrive while your identity is locked. If your computer goes to sleep, ciXnet checks your mailboxes when it reconnects.
 
 ### Connect on a local network
 
@@ -99,7 +104,7 @@ On a supported Windows installation, identity protection uses [Windows Hello](ht
 4. Use **Lock identity**, or switch identities, to lock the interface.
 5. Unlock through Windows Hello when you next need access. Protected identities also start locked after a restart.
 
-This protects access through the running interface. It does **not** encrypt saved identity keys, messages or attachments on disk. If the associated Hello credential is lost, the interface cannot unlock using it; an exported key is your separate recovery copy, without message history.
+Keep a backup of your profile in case you lose access to Windows Hello. The app lock protects the window. Files on disk remain unencrypted.
 
 ### Send a webcam photo
 
@@ -128,17 +133,6 @@ For troubleshooting, **receiver.log** lives in the data folder, with rotation at
 
 An identity export backs up the key only. Use **Manage identity → Back up profile** to include LXMF conversations, attachments, bookmarks and preferences. Group history is not included in that archive. To preserve all local data, copy the complete data folder while ciXnet is closed. Keep these backups private.
 
-### Windows, Android and Linux at a glance
-
-| Behaviour | Windows preview | Android preview | Linux |
-| --- | --- | --- | --- |
-| Runtime | Bundled Python, pywebview and Edge WebView2 | Python through Chaquopy; Android System WebView | Source/build path uses GTK and WebKitGTK; release GUI verification pending. |
-| Receive with interface hidden | Minimise; keep application open. | Foreground receiver can continue after closing the interface. | Desktop lifecycle is intended to follow the shared launcher. |
-| Quit / force-stop | Quitting stops receiver. | Force-stop stops reception until reopened. | Packaged behaviour requires target-platform testing. |
-| Identity interface protection | Windows Hello on supported devices. | Fingerprint integration unfinished. | No equivalent native integration provided. |
-| Startup after reboot | Not automatic. | Not automatic. | Not supplied by this preview. |
-| Use phone's existing history | Pair with phone. | Authorise the paired computer. | Requires verified Linux desktop runtime. |
-
 ## Day and night appearance
 
 Open **Settings → Appearance** and choose **Day**, **Night** or **Follow device**. The change applies immediately, without saving or restarting the network. Day uses the white backgrounds, charcoal text and forest green of ciXnet Search. The choice is remembered in this browser or app on this device.
@@ -157,9 +151,23 @@ You can keep multiple identities. Select the intended identity before messaging 
 
 Export saves a raw **.identity** file. Treat that file as a private key: someone who obtains it can impersonate that identity. Keep it somewhere private and backed up.
 
-Import restores the key into the client. It does **not** restore old messages, attachments, nicknames, bookmarks or settings. Identity export is not a complete application backup.
+Importing an identity restores your key. To move conversations, bookmarks and settings as well, choose **Manage identity → Back up profile**.
 
 Keep identity files private. Identity and message storage is unencrypted; protect the device and exported backups.
+
+## Moving to another device
+
+To move just your identity and chats, open **Manage identity** and export your key and conversation archive. Keep both files private. On the new device, import the key, select that identity and choose **Import conversations**. ciXnet merges the chats, attachments and blocked contacts with your existing history.
+
+You can also import a MeshChatX v2 JSON export after importing the matching identity.
+
+### Converting another client's database
+
+Close Sideband or MeshChat on your computer and follow the [conversion instructions](../MIGRATION.md). Import the resulting JSON file under **Manage identity**. Keep the original data until you’ve checked your chats.
+
+### Full profile backup
+
+Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.
 
 ## Find a connection
 
@@ -184,11 +192,11 @@ The default target is **gw.cixnet.org**, TCP port **4242**. In **Settings**, the
 
 ![The fallback settings show its switch, hostname and TCP port.](images/04-automatic-gateway-settings.png)
 
-*Figure 2. The default gateway is editable. This screenshot demonstrates configuration, not public service availability.*
+*Figure 2. Change the gateway address in Settings.*
 
-The client allows a short discovery period, then attempts the fallback if no reachable relay or transport server is established. A nearby ordinary peer does not prevent fallback. The client waits longer between failed attempts.
+ciXnet first looks for a relay or transport server nearby. If it can’t reach one, it tries the gateway. Each failed attempt increases the wait before the next try.
 
-On Android, the implementation can request cellular Internet when Wi-Fi supplies only a local network, while retaining local Wi-Fi interfaces. Switching to mobile data and its effect on battery use still need phone testing. Your usual data charges apply.
+If your Wi-Fi network is local only, ciXnet can use mobile data for the gateway while staying connected to nearby devices. Your usual data charges apply.
 
 **Public gateway:** `gw.cixnet.org:4242` is available. Fresh installs include the propagation node and `.cix` DNS authority. These settings can be changed or removed.
 
@@ -197,6 +205,27 @@ On Android, the implementation can request cellular Internet when Wi-Fi supplies
 Announces let you discover contacts and services. Open a messaging announce to start a conversation, or a DNS announce to assign its server a suffix.
 
 Identities announce at receiver startup and every **45 minutes** by default. The interval is configurable. Recent announce ages use seconds for the first five minutes. A device may have disconnected since its last announce.
+
+## USB RNode settings
+
+Settings → **Add USB RNode** connects a serial RNode on Windows or Linux. Save the radio draft, then save Settings. The connection dialog shows its online state and reported frequency/spreading factor. Enable **Receive only** to listen without sending.
+
+The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. On Android, choose Bluetooth LE or Classic in the same editor, scan for the radio and grant Bluetooth access. Android USB is not included yet.
+
+### Automatic LoRa mode
+
+With a configured USB or Android Bluetooth RNode connected, open **Settings → Saved stations and radio
+profiles → Automatic LoRa mode**. The client uses the entered position, or asks
+for a location fix if both fields are empty, then tries nearby compatible radio
+profiles without another settings save. Use **Use my location** after travelling.
+
+The status shows the station profile being tried and its frequency, bandwidth,
+spreading factor and coding rate. **Traffic heard** appears only after a validated
+announce arrives through that radio. Scanning listens for a minute per profile;
+after an unsuccessful scan it keeps the closest profile and retries in five
+minutes. Active links delay tuning. **Stop automatic mode** restores the original
+settings. The mode survives restarts. See [Radio station details](../STATIONS.md#automatic-lora-mode)
+for selection limits and recovery after a USB error.
 
 ## Contacts and conversations
 
@@ -232,13 +261,39 @@ The symbol beside an outgoing message shows its delivery state. On Windows, hove
 | ⊘ | Retries stopped. |
 | ! | Delivery failed or an older interrupted send needs attention; check its label. |
 
-Receipt means reception by the recipient’s client. It does not mean the person opened or read the conversation. Other clients may not support ciXnet’s additional propagated-message receipts.
+A delivery receipt tells you the message reached the other device.
 
 ### Block a contact
 
 Click or tap the contact’s name or symbol in the conversation header to open its identity/announce details. Choose **Block** there. The same place offers **Unblock**.
 
-Blocking applies to the selected local identity. Existing history remains available; pending outgoing retries to that contact are cancelled, and incoming messages from them do not trigger alerts. Blocking does not recall copies already transmitted.
+Blocking someone stops alerts and cancels pending retries for that contact. Your chat history stays on this device. The block applies to the identity you’re using.
+
+### Reply to a message
+
+Open ⋯ beside a message and select **Reply**, then write your response. The quote appears above the composer; use × to cancel it. Received replies show their quote above the message. Quotes are included in conversation exports and profile backups.
+
+### Forward, pin and react
+
+- **Forward:** open ⋯ beside a message and choose **Forward**. Select a saved contact or enter an LXMF messaging address, then confirm. Text and attachments are sent as a new message.
+- **Pin:** use ☆ in the conversation header. Pinned conversations stay above the recent list; use ★ to unpin. Pins are saved per identity and included in backups.
+- **React:** open ⋯ and choose **React**, then select an emoji. Choose another emoji to replace your reaction, or **Remove reaction** to clear it. Reactions appear beneath the original message.
+
+### Deleting messages and chats
+
+Open the conversation’s ⋯ menu and choose **Delete chat**. For one message, use its ⋯ menu and choose **Delete**. Confirm to remove the local history and attachments and stop pending sends. Other people keep their copies. The message menu also offers **Copy**, **Reply**, **Forward**, and **React**.
+
+### Chat menu and notifications
+
+The ⋯ menu in the chat header contains **Info**, **Mute**, **Chat color**, and **Delete chat**. Mute lasts 1, 6 or 24 hours, until the next 8 am in your local time, or indefinitely. Choose **Notifications on** to unmute early. Muted chats still receive messages and show unread counts.
+
+Choose one of twelve soft chat colors to highlight the conversation in Contacts and tint its message background. **Default** removes the tint. These choices are saved separately for each identity.
+
+![Chat color choices](images/chat-colors.png)
+
+When you scroll up, the **↓** button returns to the newest unread message, or the latest message if everything is read. Its number shows how many incoming messages remain unread. Reaching the bottom of the visible chat marks received messages read locally. This does not send a read receipt to the other person.
+
+The message ⋯ menu includes **Info**, **Copy**, **Reply**, **Forward**, **Delete**, and **React**. Info shows the message ID, status, time and attachment count. Route details show the path currently known to Reticulum: hop count, interface and next hop. They describe the current route, which can change after a message was sent.
 
 ## Files, images and photos
 
@@ -252,17 +307,17 @@ Choose a smaller image for a slow link. A radio path can be much slower than the
 
 ### Attachment limits
 
-The current limit is **eight attachments and 8 MiB total per message**. Attachments are saved with conversation history. The client previews PNG, JPEG, GIF and WebP images. Other files can be downloaded.
+You can attach up to **eight files totalling 8 MiB** per message. ciXnet saves them with your chat and shows previews for PNG, JPEG, GIF and WebP images.
 
-Disabling image display stops automatic preview loading in the interface. It does not remove the image bytes from an LXMF message already being received.
+Turn off image previews to hide pictures in chats. They’ll still be saved with the message.
 
 Text drafts stay with their conversation or group room while ciXnet is open. Locking or switching identities clears these drafts.
 
 ### Voice messages
 
-Open a conversation, choose the paperclip and **Voice message**. Tap **Record**, allow microphone access, and tap **Stop** when finished. Recording stops after 60 seconds or when the app goes into the background. Listen to the preview, then choose **Attach recording**. Send it with the normal send arrow; recording does not send anything by itself.
+Tap the paperclip and choose **Voice message**. Tap **Record** and allow microphone access. Tap **Stop** when you’re done. Recording stops after 60 seconds or when you switch apps. Listen to the recording, choose **Attach recording**, then tap the send arrow.
 
-For a received Ogg/Opus or Codec2 voice note, choose **Load voice message** to fetch the audio, then use the playback controls. The button shows when audio is loading. Starting another voice message pauses the previous one. Loading is explicit so a slow radio link does not start a large transfer unexpectedly. Codec2 playback supports all nine LXMF Codec2 modes and recordings up to five minutes. Decoding happens locally, with no Internet connection needed. Other LXMF audio modes remain downloadable.
+Tap **Load voice message** when you’re ready to download and play a recording. On a slow radio link, this can take a while. Playing another recording pauses the first one.
 
 Voice notes use the standard LXMF audio field, with one recording per message. They are included in message archives and full profile backups. Browser recording requires microphone access and an Opus-capable browser; Chromium uses its audio encoder to convert recordings into Ogg/Opus.
 
@@ -272,7 +327,7 @@ Propagation servers act like mailboxes. A sender leaves a copy, and the recipien
 
 ### Choose your mailboxes
 
-In **Settings → Offline messaging**, add discovered propagation servers or paste their destination addresses, one per line. You can configure up to **eight**. Merely discovering a server does not select or trust it.
+In **Settings → Messages**, open **Manage relay mailboxes**. Choose up to **eight** servers from the list or paste their addresses, one per line.
 
 The default delivery mode attempts direct delivery and a copy to every reachable configured mailbox. Direct-only and relays-only modes are also available.
 
@@ -280,7 +335,7 @@ The default delivery mode attempts direct delivery and a copy to every reachable
 
 Different mailboxes may serve disconnected networks. The recipient might reach only one of them. Acceptance by one mailbox therefore does not cancel the remaining copies.
 
-The client continues until all configured mailboxes have accepted their copies, or the actual recipient confirms receipt. Receipt stops further pending copies; it cannot erase copies already left elsewhere. Duplicate copies retain the same signed message hash so they can be recognised as the same message.
+ciXnet keeps trying until every mailbox has a copy or the recipient’s device confirms delivery. Copies already stored on other servers stay there until collected or removed.
 
 ### Collect incoming messages
 
@@ -292,7 +347,33 @@ The receiver must remain running. An unreachable mailbox cannot be checked until
 
 Outgoing messages are saved before sending and survive receiver restarts. Retries back off from 15 seconds to 15 minutes. The queue is limited to **100 messages / 64 MiB**. Use **Stop retries** to cancel local pending work; already transmitted copies remain outside your control.
 
-There is no automatic local queue expiry. Each propagation server sets its own retention policy, so an accepted copy is not a promise of indefinite storage.
+Queued messages stay on your device until sent or cancelled. Each mailbox sets its own time limit for keeping copies.
+
+## Groups
+
+![Joined channels and unread counts](images/groups-compact.png)
+
+Open **Groups** to see your channels. The hub name appears below each channel. Bold names mark unread conversations. Open a channel to clear its count.
+
+Choose **List channels** and select a hub. Choose **Join** beside a public room or **Join room** to enter a name. Once the hub confirms you’ve joined, you can send messages. Use **Refresh rooms** to update the list.
+
+**Hub settings** contains Connect, Disconnect, Leave room and Remove from saved hubs. You can also paste a hub destination there. Connecting identifies your selected Reticulum identity to that hub.
+
+ciXnet remembers your rooms and chat history. It reconnects to saved hubs at startup and retries dropped connections. Choose **Disconnect** to stop retries until you select **Connect** again.
+
+Group chat needs a live connection. Group history stays on this device and is excluded from profile backups.
+
+Use `/me waves` for an action or `/notice Maintenance at 8 pm` for a notice. **Reported members** shows the latest list from the hub. Check **Hub settings** for message limits.
+
+### Finding public group rooms
+
+**Fetch all rooms** contacts known hubs one at a time. Confirm the warning to start, watch the progress above the hub list, or press **Cancel fetch** to stop. A slow or unreachable hub can take up to 90 seconds before the client moves on. Recently checked hubs have a five-minute cooldown.
+
+Completed room lists are stored on this device and survive restarts. Open **List channels** to search cached room names and descriptions, including while offline. Joined channels stay at the top. Select a hub to see its public rooms and their Join buttons. The hub view shows when its cached list was checked.
+
+Each hub sees your identity when you fetch its room list. You choose which rooms to join.
+
+To stop using a hub, select it through **List channels**, open **Hub settings** and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.
 
 ## Browse the network
 
@@ -307,8 +388,7 @@ position is used by your client and is not sent to the directory website.
 
 Each entry shows its frequency, bandwidth, spreading factor, coding rate, source
 and last-heard time. Open **Radio profile** to see the configuration values.
-Hearing an advertisement does not mean the station's radio is within range:
-the announce may have reached you through an Internet connection or other nodes.
+A station can reach you through the Internet or another node, even when it’s out of radio range.
 
 Choose **Update over Reticulum** to fetch the compiled directory from the existing ciXnet website. Its file address is already filled in. Progress and a Cancel button appear during transfer; closing the dialog also cancels it. Failed or cancelled transfers keep the saved directory and locally learned stations. You can also import a compiled JSON file. The directory is also available through HTTPS.
 
@@ -326,6 +406,16 @@ The client reannounces on the LoRa interface after selecting a transmitting
 profile or reconnecting the radio. Repeated reconnects are limited to one
 reannounce per minute. Manual radio settings remain available.
 
+### Station table and discovery age
+
+![Station distances and navigation links](images/station-table.png)
+
+Settings → **Saved stations and radio profiles** shows station names, distance, frequency, bandwidth, spreading factor, coding rate and last-heard date. Use your location or enter coordinates to sort by distance. **Map** opens Google Maps; **Navigate** asks the phone’s navigation app to open the coordinates. Directory updates are under **Update station directory**.
+
+Browse remembers discovered services across restarts, bounded to 10,000 destinations. The background fades in five stages: under 15 minutes, under one hour, under six hours, under 24 hours and older. The protocol colour remains the same. Last-heard time is retained; a saved service is not proof that it is currently reachable.
+
+Tap outside a popup to close it. Edited identity/settings forms offer **Save**, **Discard** or **Keep editing**. Invalid or failed saves leave the editor open.
+
 ### Standard NomadNet pages
 
 Select a discovered NomadNet node or enter its destination address and path, for example:
@@ -334,7 +424,7 @@ Select a discovered NomadNet node or enter its destination address and path, for
 node_destination_hash:/page/index.mu
 ```
 
-Replace the placeholder with the actual node destination. Standard pages use Micron, including its supported text styling, links and forms. Micron pages do not run HTML or JavaScript.
+Replace the placeholder with the node’s address. NomadNet pages use Micron for text, links and forms.
 
 ### NomadPL pages
 
@@ -348,22 +438,15 @@ NomadPL pages run separately from the client interface. Images, scripts and othe
 
 ### View source and open externally
 
-**View source** uses the captured response for the current page. It does not fetch the page again. Saved source is temporary. If it is no longer available, the client tells you without fetching it again.
+**View source** shows the copy saved when you opened the page. If it has expired, reload the page first.
 
-The external-browser action opens NomadNet and NomadPL pages in your regular browser. NomadNet uses the same renderer and styles as the client, including forms, images and embedded pages.
+Select the arrow beside the address bar to open a NomadNet or NomadPL page in your usual browser. Bookmark it there and keep ciXnet running. You can minimise the ciXnet window.
 
-Bookmark the resulting address in your browser:
-
-- Anonymous: `http://home.cix.localhost:8781/`
-- Identified: `http://home.cix.IDENTITY.localhost:8781/`, where `IDENTITY` is your identity hash.
-
-The bridge saves these site mappings and restores its port when ciXnet starts. Open a bookmark directly after a restart; there is no need to visit the page inside ciXnet first. Browser cookies and site storage remain associated with the same origin. If the same friendly name serves both protocols, the second origin includes `.nomadnet` or `.nomadpl` before the identity or `.localhost` suffix.
-
-Keep the ciXnet receiver running. You can minimize its window and use the external browser. A protected identity shows an unlock page until you unlock it in ciXnet and refresh. When updating from older bridge versions, open the site once with the new version and replace its old bookmark.
+If a bookmark asks you to unlock an identity, unlock it in ciXnet and reload the page. See [browser bookmarks](../BROWSER_BRIDGE.md) for troubleshooting.
 
 ## Names, DNS and bookmarks
 
-ciXnet’s DNS service maps readable names to Reticulum destinations. A suffix selects the DNS authority you chose locally; it is not a worldwide Internet domain registration.
+DNS lets you open a site by name. The part after the last dot tells ciXnet which server to ask for its address.
 
 ### Assign a suffix
 
@@ -374,7 +457,7 @@ ciXnet’s DNS service maps readable names to Reticulum destinations. A suffix s
 
 Here, `home.cix` asks the authority assigned to `.cix` for `home`. A different device can assign the same suffix to a different authority. When sharing a name, also share which DNS server to use.
 
-DNS assignments persist across restarts and apply client-wide. They are not carried inside an exported identity file. Saved DNS answers are reused until they expire.
+All identities on this device share the same DNS settings. ciXnet remembers answers until they expire.
 
 ### Save a bookmark
 
@@ -424,162 +507,9 @@ Message notifications omit message bodies and attachment names. Android’s noti
 5. Disconnect and reconnect Wi-Fi; confirm pending work resumes when a route returns.
 6. Leave the phone idle for a longer period and review battery use.
 
-Manufacturer battery restrictions and Android idle behaviour can delay networking. The preview uses wake and multicast locks, which cost power. We still need longer battery tests on real phones.
+If messages arrive late while the screen is off, check your phone’s battery settings for ciXnet.
 
-Force-stop stops reception until you reopen the app. The receiver does not start automatically after a phone reboot.
-
-## Troubleshooting
-
-| Symptom | What to check |
-| --- | --- |
-| No local announces | Check both receivers are running, local IPv6/multicast, firewall rules and Wi-Fi device isolation. Try a known reachable TCP interface. |
-| Peers appear, but a service cannot be reached | A peer is not necessarily a transport server. Inspect the route and the service’s actual destination. |
-| Default gateway fails | Check Internet access, the hostname `gw.cixnet.org`, TCP port `4242`, and the gateway’s availability. |
-| Message remains queued | Check the recipient address, known identity and available route. For delayed delivery, configure reachable propagation mailboxes. |
-| Message says stored on relays | A mailbox has a copy; this does not establish recipient receipt. The recipient may still need to collect it. |
-| No locked-screen alert | Check Android notification permission and lock-screen settings, receiver notification and manufacturer battery controls. |
-| Messages seem missing | Select the same identity and installation/data directory. Importing a key does not restore history. |
-| A `.cix` name fails | Check the assigned DNS authority and suffix, its reachability and whether it serves that record. |
-| Bookmark seems missing | Check the selected identity. DNS assignments are shared; bookmarks are identity-specific. |
-| External browser page stops working | Keep the ciXnet receiver running, then reload the bookmark. If it asks for an unlock, unlock that identity in ciXnet. |
-| Pairing fails | Create a fresh invitation, check its expiry, the selected LAN address, firewall and device isolation; approve on the phone. |
-| Source is unavailable | Its captured response may have expired or navigation may be unsynchronised. Source view intentionally avoids refetching. |
-
-For a useful bug report, include your platform, app build, the action taken, expected result and actual result. Use demonstration data where possible. Remove private keys, pairing codes, API credentials and private message content before sharing diagnostics.
-
-## Privacy, backups and limits
-
-Reticulum supplies the underlying network security; LXMF supplies messaging. Encryption in transit does not protect an unlocked device or an exported identity file. Protect device access and backups.
-
-| Item | Current behaviour |
-| --- | --- |
-| Identity export | Raw private key; no message history or settings. |
-| Message storage | Persistent per identity; not encrypted by ciXnet itself. |
-| Paired desktop | Approved remote access; displayed content can remain in browser memory/storage. |
-| Block contact | Local identity policy; cannot recall already sent copies. |
-| Gateway | Provides connectivity; not a guarantee of delivery or a propagation mailbox. |
-| Public fallback | Available at `gw.cixnet.org:4242`; user-configurable. |
-| Android biometrics | Not implemented. |
-| Battery endurance | Requires longer physical-device testing. |
-
-Keep the developer web preview on the local device. Do not expose its private client API to the Internet. Use the phone-pairing feature for remote access.
-
-## Project and credits
-
-ciXnet is a free software project built on Reticulum. Local-network guidance, mail, group chat and a curated library are planned alongside the client.
-
-ciXnet uses OpenAI’s Codex AI assistance in development, debugging and testing. AI work doesn’t replace human oversight.
-
-Original ciXnet code and artwork are provided under the [MIT license](../LICENSE). Dependencies retain their own licenses. See [Third-party notices](../THIRD_PARTY_NOTICES.md) and the in-app **About** page for attribution and full bundled license texts.
-
-### Network and page projects
-
-- [Reticulum](https://reticulum.network/) ([source](https://github.com/markqvist/Reticulum)) — network stack; custom Reticulum License.
-- [LXMF](https://github.com/markqvist/LXMF) — messaging protocol and library; its own Reticulum License notice applies.
-- [NomadNet](https://github.com/markqvist/NomadNet) — standard page protocol and Micron interoperability reference. The NomadNet application is not bundled.
-- [Sideband](https://github.com/markqvist/Sideband) — consulted for compatible LXMF appearance metadata; its application UI is not bundled.
-- [retdns](https://github.com/Thorian/retdns) — companion name-resolution library, MIT.
-- [NomadPL](https://github.com/Thorian/nomadpl) — companion HTML-page library, MIT.
-
-### Interface, runtime and packaging
-
-- [Material Design Icons](https://pictogrammers.com/library/mdi/) ([font source](https://github.com/Templarian/MaterialDesign-Webfont/tree/v7.4.47)) — bundled interface symbols, Apache-2.0.
-- [Python](https://www.python.org/) — application runtime; Python Software Foundation license.
-- [pywebview](https://pywebview.flowrl.com/) — desktop window integration, MIT.
-- [Microsoft Edge WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) — Windows web runtime; Microsoft's terms apply.
-- [GTK](https://www.gtk.org/) and [WebKitGTK](https://webkitgtk.org/) — Linux desktop runtime components; retain their respective licenses.
-- [Chaquopy](https://chaquo.com/chaquopy/) — Python integration for Android, MIT.
-- [Android WebView](https://developer.android.com/reference/android/webkit/WebView) — device-supplied Android web runtime.
-- [PyInstaller](https://pyinstaller.org/) — desktop packaging tool, GPL with its bootloader distribution exception.
-- [Yubico python-fido2](https://github.com/Yubico/python-fido2) — Windows Hello integration; see bundled BSD and associated notices.
-- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) — offline pairing QR generation, MIT.
-- [jsQR](https://github.com/cozmo/jsQR) — QR decoding, Apache-2.0.
-- [pySerial](https://github.com/pyserial/pyserial) — serial support included in the Android preview, BSD.
-
-### Supporting libraries and development tools
-
-- [cryptography](https://cryptography.io/), [CFFI](https://cffi.readthedocs.io/) and [pycparser](https://github.com/eliben/pycparser) — dependency notices apply where bundled; Android uses Reticulum's supported internal crypto provider in this preview.
-- [SQLite](https://sqlite.org/copyright.html) — persistent local storage, public domain.
-- [OpenSSL](https://www.openssl.org/legal/license.html) — applicable runtime/dependency notices are retained with distributions.
-- [Prettier](https://prettier.io/), [esbuild](https://esbuild.github.io/) and [Ruff](https://docs.astral.sh/ruff/) — formatting, frontend bundling and code checks, MIT.
-
-See the [third-party notices](../THIRD_PARTY_NOTICES.md) and license files included with each package for the full details. Dependencies vary by platform.
-
-
-
-## Moving to another device
-
-Export the identity key and conversation archive separately in **Manage identity**. Import the key on the new device, select it, then import the conversation archive. Existing history is merged, and restored messages are not sent again. Archives include attachments and blocked contacts; they do not include settings or bookmarks. Both exported files are unencrypted. MeshChatX v2 JSON message exports can also be selected in Import conversations after importing the matching identity. See [the migration guide](../MIGRATION.md) for restored fields, limits and supported formats.
-
-
-### Converting another client's database
-
-The source tools can convert a closed Sideband or original MeshChat database into a ciXnet conversation archive. This currently runs on a computer, not directly from the Android interface. Follow the database conversion steps in [the migration guide](../MIGRATION.md), then import the resulting JSON file through Manage identity. Keep the original app data until the migration has been checked.
-
-
-### Full profile backup
-
-Choose **Manage identity → Back up profile** to save the key, conversations, bookmarks and preferences together. On the new installation, choose **Restore backup** on the first screen. Shared DNS and connection settings are restored only if selected; restart the app afterward if restoring those settings. The file is unencrypted. See [the migration guide](../MIGRATION.md) for contents and limits.
-
-## Groups
-
-Send an action with `/me waves` or a notice with `/notice Maintenance at 8 pm`.
-**Reported members** shows the latest member list supplied by the hub. Hub settings
-shows advertised capabilities and limits; the client applies lower message,
-nickname and room limits and the advertised message rate. Structured payloads
-appear as readable data when their format has no dedicated renderer.
-
-
-![Joined channels and unread counts](images/groups-compact.png)
-
-Open **Groups** for your joined channels. Each entry shows `#channel` with its hub name underneath. Unread channels have bold names and a message count; the Groups tab shows the total. Opening a channel clears its count. Read state is saved on this device, and server notices and your own messages do not count as unread.
-
-Press **List channels** to browse hubs and their cached public rooms. Select a hub, then choose **Join**, or use **Join room** to enter a room name. **Refresh rooms** requests that hub's current list. Sending becomes available after the hub confirms membership. The directory closes when you switch tabs or open a joined channel. Reconnecting saved hubs rejoins your rooms without requesting their directories.
-
-**Hub settings** contains Connect, Disconnect, Leave room and Remove from saved hubs. You can also paste a hub destination there. Connecting identifies your selected Reticulum identity to that hub.
-
-The initial client speaks the same RRC v1 protocol used by MeshChatX. Hubs, room choices and received text history survive restarts. Saved hubs reconnect on startup and after a dropped link, with a delay between attempts. Disconnect turns off automatic reconnection for that hub until you press Connect again. Room messages need a live connection; LXMF propagation does not carry them. The current profile backup does not yet include group history.
-
-## Station table and discovery age
-
-![Station distances and navigation links](images/station-table.png)
-
-Settings → **Saved stations and radio profiles** shows station names, distance, frequency, bandwidth, spreading factor, coding rate and last-heard date. Use your location or enter coordinates to sort by distance. **Map** opens Google Maps; **Navigate** asks the phone’s navigation app to open the coordinates. Directory updates are under **Update station directory**.
-
-Browse remembers discovered services across restarts, bounded to 10,000 destinations. The background fades in five stages: under 15 minutes, under one hour, under six hours, under 24 hours and older. The protocol colour remains the same. Last-heard time is retained; a saved service is not proof that it is currently reachable.
-
-Tap outside a popup to close it. Edited identity/settings forms offer **Save**, **Discard** or **Keep editing**. Invalid or failed saves leave the editor open.
-
-## USB RNode settings (working source)
-
-Settings → **Add USB RNode** connects a serial RNode on Windows or Linux. Save the radio draft, then save Settings. The connection dialog shows its online state and reported frequency/spreading factor. Enable **Receive only** to listen without sending.
-
-The **Use** button in the station table copies the selected radio profile into the RNode editor. Port, hardware band and TX power remain your choices. The app remembers the configuration across restarts; it does not write the device’s permanent configuration. On Android, choose Bluetooth LE or Classic in the same editor, scan for the radio and grant Bluetooth access. Android USB is not included yet.
-
-### Automatic LoRa mode
-
-With a configured USB or Android Bluetooth RNode connected, open **Settings → Saved stations and radio
-profiles → Automatic LoRa mode**. The client uses the entered position, or asks
-for a location fix if both fields are empty, then tries nearby compatible radio
-profiles without another settings save. Use **Use my location** after travelling.
-
-The status shows the station profile being tried and its frequency, bandwidth,
-spreading factor and coding rate. **Traffic heard** appears only after a validated
-announce arrives through that radio. Scanning listens for a minute per profile;
-after an unsuccessful scan it keeps the closest profile and retries in five
-minutes. Active links delay tuning. **Stop automatic mode** restores the original
-settings. The mode survives restarts. See [Radio station details](../STATIONS.md#automatic-lora-mode)
-for selection limits and recovery after a USB error.
-
-### Finding public group rooms
-
-**Fetch all rooms** contacts known hubs one at a time. Confirm the warning to start, watch the progress above the hub list, or press **Cancel fetch** to stop. A slow or unreachable hub can take up to 90 seconds before the client moves on. Recently checked hubs have a five-minute cooldown.
-
-Completed room lists are stored on this device and survive restarts. Open **List channels** to search cached room names and descriptions, including while offline. Joined channels stay at the top. Select a hub to see its public rooms and their Join buttons. The hub view shows when its cached list was checked.
-
-Fetching identifies you to the contacted hubs but does not join rooms or add automatic connections. Existing hub links stay open; temporary fetch links close afterward. Cancellation keeps completed results. The cache holds the 256 most recently checked hubs per identity; private rooms are not listed.
-
-To stop using a hub, select it through **List channels**, open **Hub settings** and press **Remove from saved hubs**. This closes its connection and stops automatic reconnection. Cached public rooms and chat history remain on the device.
+After restarting your phone or force-stopping ciXnet, open the app to start receiving messages again.
 
 ## Settings
 
@@ -589,43 +519,46 @@ To stop using a hub, select it through **List channels**, open **Hub settings** 
 - **Messages:** delivery preferences and announce timing. Expand Manage relay mailboxes to add or change relay addresses.
 - **Privacy:** identity locking and device authentication.
 
-Choose a section in the left sidebar. The settings window stays the same size; only the right pane scrolls, and each section remembers its place. Switching sections keeps your edits. Save settings applies changes from every tab; closing asks before discarding unsaved changes. Appearance changes apply immediately.
-
-### Reply to a message
-
-Open ⋯ beside a message and select **Reply**, then write your response. The quote appears above the composer; use × to cancel it. Received replies show their quote above the message. Quotes are included in conversation exports and profile backups.
-
-### Forward, pin and react
-
-- **Forward:** open ⋯ beside a message and choose **Forward**. Select a saved contact or enter an LXMF messaging address, then confirm. Text and attachments are sent as a new message.
-- **Pin:** use ☆ in the conversation header. Pinned conversations stay above the recent list; use ★ to unpin. Pins are saved per identity and included in backups.
-- **React:** open ⋯ and choose **React**, then select an emoji. Choose another emoji to replace your reaction, or **Remove reaction** to clear it. Reactions appear beneath the original message.
-
-Group unread badges count conversation messages and actions. Standard notices, recognised RMAP feeds, welcome-bot posts and automatic-away updates stay in history as notices and do not increase the badge or move a room up the list.
-
-### Deleting messages and chats
-
-Open the conversation’s ⋯ menu and choose **Delete chat**. For one message, use its ⋯ menu and choose **Delete**. Confirm to remove the local history and attachments and stop pending sends. Other people keep their copies. The message menu also offers **Copy**, **Reply**, **Forward**, and **React**.
-
-### Chat menu and notifications
-
-The ⋯ menu in the chat header contains **Info**, **Mute**, **Chat color**, and **Delete chat**. Mute lasts 1, 6 or 24 hours, until the next 8 am in your local time, or indefinitely. Choose **Notifications on** to unmute early. Muted chats still receive messages and show unread counts.
-
-Choose one of twelve soft chat colors to highlight the conversation in Contacts and tint its message background. **Default** removes the tint. These choices are saved separately for each identity.
-
-![Chat color choices](images/chat-colors.png)
-
-When you scroll up, the **↓** button returns to the newest unread message, or the latest message if everything is read. Its number shows how many incoming messages remain unread. Reaching the bottom of the visible chat marks received messages read locally. This does not send a read receipt to the other person.
-
-The message ⋯ menu includes **Info**, **Copy**, **Reply**, **Forward**, **Delete**, and **React**. Info shows the message ID, status, time and attachment count. Route details show the path currently known to Reticulum: hop count, interface and next hop. They describe the current route, which can change after a message was sent.
+Switch between sections to edit several settings at once. **Save settings** applies all your changes. Appearance changes take effect immediately.
 
 ### Memory and cache information
 
 Open a conversation’s **… → Info**, then expand **Memory and caches**. This shows
 retained discovery entries, site connections, active bridge requests, native links,
 browser jobs, saved source and image bytes, and receiver resident memory where
-available. Figures are sampled when the dialog opens. Receiver memory excludes
+available. Figures are sampled when you expand this section. Receiver memory excludes
 the separate Android interface and WebView processes.
 
 Client discovery entries expire after 48 hours without a fresh announce. Unknown
 announces expire after five minutes. Saved bookmarks remain available.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No local announces | Check both receivers are running, local IPv6/multicast, firewall rules and Wi-Fi device isolation. Try a known reachable TCP interface. |
+| Peers appear, but a service cannot be reached | A peer is not necessarily a transport server. Inspect the route and the service’s actual destination. |
+| Default gateway fails | Check Internet access, the hostname `gw.cixnet.org`, TCP port `4242`, and the gateway’s availability. |
+| Message remains queued | Check the recipient address, known identity and available route. For delayed delivery, configure reachable propagation mailboxes. |
+| Message says stored on relays | A mailbox has a copy. The recipient may still need to collect it. |
+| No locked-screen alert | Check Android notification permission and lock-screen settings, receiver notification and manufacturer battery controls. |
+| Messages seem missing | Check which identity you’re using. If you imported just the key, restore your conversation archive as well. |
+| A `.cix` name fails | Check the assigned DNS authority and suffix, its reachability and whether it serves that record. |
+| Bookmark seems missing | Check the selected identity. DNS assignments are shared; bookmarks are identity-specific. |
+| External browser page stops working | Keep the ciXnet receiver running, then reload the bookmark. If it asks for an unlock, unlock that identity in ciXnet. |
+| Pairing fails | Create a fresh invitation, check its expiry, the selected LAN address, firewall and device isolation; approve on the phone. |
+| Source is unavailable | Its captured response may have expired or navigation may be unsynchronised. Source view intentionally avoids refetching. |
+
+For a useful bug report, include your platform, app build, the action taken, expected result and actual result. Use demonstration data where possible. Remove private keys, pairing codes, API credentials and private message content before sharing diagnostics.
+
+## Protect your messages and backups
+
+Lock your device and keep your backups somewhere private. Anyone with a copy of your identity key can use your identity.
+
+ciXnet stores messages and keys unencrypted on your device. Windows Hello locks the app. Use disk encryption to protect the files themselves.
+
+Pair only with a computer you trust. The browser may keep a copy of messages you view there.
+
+## Project and credits
+
+Original ciXnet code and artwork are provided under the [MIT license](../LICENSE). Dependencies retain their own licenses. See [Third-party notices](../THIRD_PARTY_NOTICES.md) and the in-app **About** page for attribution and full bundled license texts.

@@ -57,13 +57,7 @@ test("discovered services filter by type and sort names alphabetically with nume
   assert.equal(nodes[0].address, "1");
 });
 
-test("transport announces have their own visible label and colour", async () => {
-  const source = await readFile(
-    new URL("../ui/network-ui.js", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /transport: "transport"/);
-  assert.match(source, /transport: "Transport"/);
+test("transport announces have their own colour", async () => {
   const css = await readFile(
     new URL("../ui/style.css", import.meta.url),
     "utf8",

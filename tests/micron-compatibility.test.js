@@ -228,3 +228,12 @@ test("divider padding does not discard the repeat character", () => {
     ["★", "★", null],
   );
 });
+
+test("the block limit also covers dividers and table rows", () => {
+  assert.equal(parseMicron("-\n".repeat(9999) + "-").blocks.length, 10000);
+  assert.throws(() => parseMicron("-\n".repeat(10000) + "-"), /too many lines/);
+  assert.throws(
+    () => parseMicron("`t\n" + "|cell|\n".repeat(10001) + "`t"),
+    /too many lines/,
+  );
+});

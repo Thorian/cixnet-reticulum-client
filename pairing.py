@@ -79,6 +79,10 @@ WRITES = {
 }
 
 
+class PhoneConnectionInterrupted(ValueError):
+    """The phone did not return a response before the request ended."""
+
+
 def encode(value):
     import RNS.vendor.umsgpack as msgpack
 
@@ -340,9 +344,7 @@ class Pairing:
             max_response_size=CHUNK + 4096,
         )
         if not receipt or not done.wait(50) or not result:
-            raise ValueError(
-                "Phone connection interrupted; check message history before sending again"
-            )
+            raise PhoneConnectionInterrupted("Connection to the phone was interrupted.")
         response = result[0]
         if not isinstance(response, dict):
             raise ValueError("Invalid paired-device response")
@@ -482,6 +484,45 @@ class Pairing:
         }
         return {"ok": True}
 
+    def _upload_chunk(self, device_hash, data):
+        key = (device_hash, data.get("id"))
+        part = data.get("data")
+        if (
+            not isinstance(key[1], str)
+            or len(key[1]) != 32
+            or not isinstance(part, bytes)
+            or len(part) > CHUNK
+        ):
+            raise ValueError("Invalid transfer chunk")
+        if key not in self.uploads:
+            if data.get("offset") != 0:
+                raise ValueError("Invalid transfer offset or size")
+            if len(self.uploads) >= 4:
+                raise ValueError("Too many pending transfers")
+            self.uploads[key] = [time.monotonic(), bytearray()]
+        target = self.uploads[key][1]
+        if data.get("offset") != len(target) or len(target) + len(part) > MAX_BYTES:
+            raise ValueError("Invalid transfer offset or size")
+        target.extend(part)
+        self.uploads[key][0] = time.monotonic()
+        return {"ok": True}
+
+    def _download_chunk(self, device_hash, data):
+        key = (device_hash, data.get("id"))
+        entry = self.downloads.get(key)
+        offset = data.get("offset")
+        if not entry or type(offset) is not int or not 0 <= offset < len(entry[1]):
+            raise ValueError("Transfer expired")
+        _, content, owner = entry
+        if owner:
+            self.app.protection.require_unlocked(owner)
+        chunk = content[offset : offset + CHUNK]
+        if offset + len(chunk) == len(content):
+            del self.downloads[key]
+        else:
+            self.downloads[key] = (time.monotonic(), content, owner)
+        return {"data": chunk}
+
     def _receive(self, path, data, request_id, link_id, remote_identity, requested_at):
         """Unauthenticated callers never enter the application dispatch queue."""
         try:
@@ -501,39 +542,9 @@ class Pairing:
                 self._expire_buffers()
                 operation = data.get("op")
                 if operation == "upload":
-                    key = (device_hash, data.get("id"))
-                    part = data.get("data")
-                    if (
-                        not isinstance(key[1], str)
-                        or len(key[1]) != 32
-                        or not isinstance(part, bytes)
-                        or len(part) > CHUNK
-                    ):
-                        raise ValueError("Invalid transfer chunk")
-                    if key not in self.uploads:
-                        if len(self.uploads) >= 4:
-                            raise ValueError("Too many pending transfers")
-                        self.uploads[key] = [time.monotonic(), bytearray()]
-                    target = self.uploads[key][1]
-                    if (
-                        data.get("offset") != len(target)
-                        or len(target) + len(part) > MAX_BYTES
-                    ):
-                        raise ValueError("Invalid transfer offset or size")
-                    target.extend(part)
-                    return {"ok": True}
+                    return self._upload_chunk(device_hash, data)
                 if operation == "chunk":
-                    entry = self.downloads.get((device_hash, data.get("id")))
-                    offset = data.get("offset")
-                    if (
-                        not entry
-                        or type(offset) is not int
-                        or not 0 <= offset < len(entry[1])
-                    ):
-                        raise ValueError("Transfer expired")
-                    if entry[2]:
-                        self.app.protection.require_unlocked(entry[2])
-                    return {"data": entry[1][offset : offset + CHUNK]}
+                    return self._download_chunk(device_hash, data)
                 if operation != "call":
                     raise ValueError("Unknown pairing operation")
                 payload = data.get("payload")
@@ -572,6 +583,9 @@ class Pairing:
 
     def tick(self):
         """Execute remote API operations on the same main thread as local HTTP."""
+        if self.uploads or self.downloads:
+            with self.lock:
+                self._expire_buffers()
         if self.invite and time.time() > self.invite["expires"]:
             self.invite = None
             if (
@@ -613,6 +627,41 @@ class Pairing:
                     daemon=True,
                 ).start()
 
+    def _reserve_operation(self, device_hash, request, digest):
+        """Reserve an ID before dispatch so a retry cannot repeat a write."""
+        request_id = request.get("id")
+        if (
+            not isinstance(request_id, str)
+            or len(request_id) != 32
+            or abs(time.time() - request.get("created", 0)) > 86400
+        ):
+            raise ValueError("Invalid or expired paired operation")
+        with self.lock, self.db:
+            row = self.db.execute(
+                "SELECT digest,result FROM requests WHERE device=? AND id=?",
+                (device_hash, request_id),
+            ).fetchone()
+            if row:
+                if row[0] != digest:
+                    raise ValueError(
+                        "Operation identifier reused with different content"
+                    )
+                if row[1] is None:
+                    raise ValueError(
+                        "Earlier operation was interrupted; check history before repeating it"
+                    )
+                return decode(row[1])
+            self.db.execute(
+                "DELETE FROM requests WHERE created<?", (time.time() - 172800,)
+            )
+            if self.db.execute("SELECT count(*) FROM requests").fetchone()[0] >= 10000:
+                raise ValueError("Paired operation journal is full")
+            self.db.execute(
+                "INSERT INTO requests VALUES (?,?,?,?,NULL)",
+                (device_hash, request_id, digest, time.time()),
+            )
+        return None
+
     def _dispatch(self, device_hash, request):
         with self.lock:
             device = self.db.execute(
@@ -648,42 +697,11 @@ class Pairing:
             return {"asset": self._asset(body)}
         mutation = path in WRITES
         request_id = request.get("id")
-        digest = hashlib.sha256(encode([path, body])).hexdigest()
         if mutation:
-            if (
-                not isinstance(request_id, str)
-                or len(request_id) != 32
-                or abs(time.time() - request.get("created", 0)) > 86400
-            ):
-                raise ValueError("Invalid or expired paired operation")
-            with self.lock:
-                row = self.db.execute(
-                    "SELECT digest,result FROM requests WHERE device=? AND id=?",
-                    (device_hash, request_id),
-                ).fetchone()
-                if row:
-                    if row[0] != digest:
-                        raise ValueError(
-                            "Operation identifier reused with different content"
-                        )
-                    if row[1] is None:
-                        raise ValueError(
-                            "Earlier operation was interrupted; check history before repeating it"
-                        )
-                    return decode(row[1])
-                self.db.execute(
-                    "DELETE FROM requests WHERE created<?", (time.time() - 172800,)
-                )
-                if (
-                    self.db.execute("SELECT count(*) FROM requests").fetchone()[0]
-                    >= 10000
-                ):
-                    raise ValueError("Paired operation journal is full")
-                self.db.execute(
-                    "INSERT INTO requests VALUES (?,?,?,?,NULL)",
-                    (device_hash, request_id, digest, time.time()),
-                )
-                self.db.commit()
+            digest = hashlib.sha256(encode([path, body])).hexdigest()
+            previous = self._reserve_operation(device_hash, request, digest)
+            if previous is not None:
+                return previous
         try:
             if path == "/api/browser/external":
                 body = {**body, "launch": False}
@@ -758,7 +776,7 @@ class Pairing:
             connection.close()
 
     def call(self, path, body=None):
-        """Serialize requests; chunk attachments with bounded transient storage."""
+        """Send one request at a time so attachment chunks stay together."""
         with self.rpc_lock:
             link = self.link
             if not link or link.status != RNS.Link.ACTIVE:
@@ -788,35 +806,45 @@ class Pairing:
                         },
                     )
                 envelope = {"op": "call", "upload": transfer}
-            response = self.request(link, "/rpc", envelope)
-            if "download" in response:
-                size = response.get("size")
-                if type(size) is not int or not 0 < size <= MAX_BYTES:
-                    raise ValueError("Invalid transfer size")
-                result = bytearray()
-                while len(result) < size:
-                    part = self.request(
-                        link,
-                        "/rpc",
-                        {
-                            "op": "chunk",
-                            "id": response["download"],
-                            "offset": len(result),
-                        },
-                    )["data"]
-                    if (
-                        not isinstance(part, bytes)
-                        or not part
-                        or len(part) > CHUNK
-                        or len(result) + len(part) > size
-                    ):
-                        raise ValueError("Invalid response chunk")
-                    result.extend(part)
-                response = {"data": bytes(result)}
-            answer = decode(response["data"])
-            if answer.get("error"):
-                raise ValueError(answer["error"])
-            return answer
+            try:
+                return self._call_phone(link, envelope)
+            except PhoneConnectionInterrupted as error:
+                if path in {"/api/messaging/send", "/api/messaging/forward"}:
+                    raise ValueError(
+                        f"{error} Check the conversation before sending again."
+                    ) from error
+                raise
+
+    def _call_phone(self, link, envelope):
+        response = self.request(link, "/rpc", envelope)
+        if "download" in response:
+            size = response.get("size")
+            if type(size) is not int or not 0 < size <= MAX_BYTES:
+                raise ValueError("Invalid transfer size")
+            result = bytearray()
+            while len(result) < size:
+                part = self.request(
+                    link,
+                    "/rpc",
+                    {
+                        "op": "chunk",
+                        "id": response["download"],
+                        "offset": len(result),
+                    },
+                )["data"]
+                if (
+                    not isinstance(part, bytes)
+                    or not part
+                    or len(part) > CHUNK
+                    or len(result) + len(part) > size
+                ):
+                    raise ValueError("Invalid response chunk")
+                result.extend(part)
+            response = {"data": bytes(result)}
+        answer = decode(response["data"])
+        if answer.get("error"):
+            raise ValueError(answer["error"])
+        return answer
 
     def proxy(self, path, body=None):
         answer = self.call(path, body)
@@ -882,6 +910,10 @@ class Pairing:
             self.db.execute("DELETE FROM devices WHERE hash=?", (device,))
             self.db.execute("DELETE FROM requests WHERE device=?", (device,))
             self.db.commit()
+            for buffers in (self.uploads, self.downloads):
+                for key in list(buffers):
+                    if key[0] == device:
+                        del buffers[key]
             for link in list(self.links.values()):
                 identity = link.get_remote_identity()
                 if identity and identity.hash.hex() == device:

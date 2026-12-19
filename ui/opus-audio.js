@@ -75,6 +75,11 @@ export async function recordingToOgg(blob) {
     throw new Error(
       "Voice recording needs a browser with Opus encoding support.",
     );
+  const pcm = await monoSamples(blob);
+  return encodeOpus(pcm);
+}
+
+async function monoSamples(blob) {
   const context = new AudioContext();
   let decoded;
   try {
@@ -84,13 +89,16 @@ export async function recordingToOgg(blob) {
   }
   const frames = Math.ceil(decoded.duration * 48000);
   if (!frames || frames > 61 * 48000)
-    throw new Error("Record between a moment and 60 seconds.");
+    throw new Error("Record a voice message up to 60 seconds long.");
   const offline = new OfflineAudioContext(1, frames, 48000);
   const source = offline.createBufferSource();
   source.buffer = decoded;
   source.connect(offline.destination);
   source.start();
-  const pcm = (await offline.startRendering()).getChannelData(0);
+  return (await offline.startRendering()).getChannelData(0);
+}
+
+async function encodeOpus(pcm) {
   const config = {
     codec: "opus",
     sampleRate: 48000,

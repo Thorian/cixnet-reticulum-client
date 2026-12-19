@@ -41,18 +41,30 @@ public final class FallbackInternet {
           new ConnectivityManager.NetworkCallback() {
             @Override
             public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
-              if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                cellular = network;
+              synchronized (FallbackInternet.this) {
+                if (callback != this) return;
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                  cellular = network;
+                } else if (network.equals(cellular)) {
+                  cellular = null;
+                }
+              }
             }
 
             @Override
             public void onLost(Network network) {
-              if (network.equals(cellular)) cellular = null;
+              synchronized (FallbackInternet.this) {
+                if (callback == this && network.equals(cellular)) cellular = null;
+              }
             }
 
             @Override
             public void onUnavailable() {
-              cellular = null;
+              synchronized (FallbackInternet.this) {
+                if (callback != this) return;
+                cellular = null;
+                callback = null;
+              }
             }
           };
       try {

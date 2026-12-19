@@ -1021,7 +1021,7 @@ dialog::backdrop {
     grid-template-columns: repeat(6, 1fr);
   }
 }
-/* Project information stays available without external scripts or fonts. */
+/* About */
 .about-link {
   color: var(--green);
   text-decoration: none;
@@ -1114,7 +1114,7 @@ dialog::backdrop {
   }
 }
 
-/* Attachment controls share the composer width; filenames may be untrusted. */
+/* Attachments */
 .attachment-controls,
 .selected-file {
   display: flex;
@@ -1234,7 +1234,7 @@ dialog::backdrop {
   border: none;
   border-radius: 50%;
 }
-/* Fixed icon boxes prevent flex shrinking and remove SVG baseline spacing. */
+/* Keep flex layouts from shrinking icons. */
 #send-message svg,
 #attach-open svg {
   display: block;
@@ -1275,7 +1275,7 @@ dialog::backdrop {
   white-space: nowrap;
 }
 
-/* TCP editor: name above host, port, and action on narrow screens. */
+/* TCP editor */
 .interface-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 80px auto;
@@ -1301,7 +1301,7 @@ dialog::backdrop {
   flex: none;
 }
 
-/* Native Micron pages are isolated document content, not executable HTML. */
+/* Micron pages */
 .nomad-browser {
   display: flex;
   flex-direction: column;
@@ -1514,7 +1514,7 @@ hr.micron-rule {
   gap: 8px;
 }
 
-/* Compact browser chrome: content gets the space, controls keep clear hit areas. */
+/* Browser toolbar */
 .browser-toolbar {
   padding: 7px 10px;
 }
@@ -1656,7 +1656,7 @@ body:has(.nomad-browser) .search {
   }
 }
 
-/* Adjustable workspace, with compact persistent application chrome. */
+/* Workspace */
 .rail {
   width: 44px;
   flex: 0 0 44px;
@@ -1817,7 +1817,7 @@ body:has(.nomad-browser) .search {
     monospace;
 }
 
-/* Shared service rows: the entire entry carries its protocol color. */
+/* Service rows */
 .entry-nomadnet {
   --entry-bg: #302b1d;
   --entry-hover: #403923;
@@ -1972,7 +1972,7 @@ body:has(.nomad-browser) .search {
   overflow-wrap: anywhere;
 }
 
-/* The desktop rail is hidden on phones, so settings need a visible top-bar entry. */
+/* Phones need a settings button when the desktop sidebar is hidden. */
 .mobile-settings {
   display: none;
 }
@@ -2006,7 +2006,7 @@ body:has(.nomad-browser) .search {
   }
 }
 
-/* Compact conversation bubbles keep delivery details available to assistive tools. */
+/* Message bubbles */
 .chat-messages {
   gap: 6px;
   padding: 10px;
@@ -2086,7 +2086,7 @@ body:has(.nomad-browser) .search {
   outline-offset: 2px;
 }
 
-/* The contact identity is one quiet, keyboard-accessible announce link. */
+/* Contact details */
 .chat-header .chat-contact {
   display: flex;
   align-items: center;
@@ -2106,7 +2106,7 @@ body:has(.nomad-browser) .search {
   margin-left: 10px;
 }
 
-/* Pairing uses the same restrained controls and spacing as other dialogs. */
+/* Pairing */
 #pairing-dialog {
   padding: 22px;
   max-width: 520px;
@@ -2310,7 +2310,7 @@ body.using-phone .identity-screen {
   height: calc(100dvh - 34px);
 }
 
-/* Keep long-running actions visible without blocking navigation or cancellation. */
+/* Transfer progress */
 .activity-indicator {
   position: fixed;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -2405,7 +2405,7 @@ body.using-phone .identity-screen {
   outline-offset: 2px;
 }
 
-/* Day palette shared with ciXnet Search: white, charcoal and forest green. */
+/* Light theme */
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;
@@ -2511,7 +2511,7 @@ body.using-phone .identity-screen {
   background: #edf3fa;
 }
 
-/* Background intensity shows announce age without dimming names or controls. */
+/* Fade the background as an announce ages so the text stays legible. */
 [data-freshness="0"] {
   --fresh-mix: 100%;
 }
@@ -2623,7 +2623,7 @@ body.using-phone .identity-screen {
   min-width: 110px;
 }
 
-/* Connections show listeners once, with their accepted clients underneath. */
+/* TCP listeners and connected clients */
 #connection-dialog {
   width: min(600px, calc(100vw - 24px));
 }
@@ -2648,7 +2648,7 @@ body.using-phone .identity-screen {
   font-size: 12px;
   color: var(--muted);
 }
-/* A room inbox stays separate from the optional channel directory. */
+/* Room inbox */
 .group-list-tools {
   padding: 6px;
   position: sticky;
@@ -2813,7 +2813,7 @@ body.using-phone .identity-screen {
   padding: 9px 2px;
 }
 
-/* Character pictures shrink as a single grid instead of wrapping their rows. */
+/* Scale character art as a grid to preserve column alignment. */
 .micron-art {
   overflow: hidden;
   min-width: 0;
@@ -2828,7 +2828,7 @@ body.using-phone .identity-screen {
   font-variant-ligatures: none;
 }
 
-/* A stable settings frame: navigation stays put while each section scrolls. */
+/* Settings navigation stays visible while the section scrolls. */
 #settings-dialog {
   width: min(900px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
@@ -3047,7 +3047,7 @@ body.using-phone .identity-screen {
   }
 }
 
-/* ASCII descenders must clear the background painted by the following row. */
+/* Leave room for descenders above the next row’s background. */
 .micron-ascii-grid {
   line-height: 1.25;
 }
@@ -3245,7 +3245,7 @@ body.using-phone .identity-screen {
   bottom: auto;
 }
 
-/* Soft contact tints use the active theme's panel and retain its text colors. */
+/* Contact colours */
 .conversation-item.chat-colored,
 .chat-messages.chat-colored,
 .chat-setting-choices .chat-colored {

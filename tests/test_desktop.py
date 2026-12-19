@@ -14,17 +14,10 @@ from desktop import InstanceLock, Receiver  # noqa: E402
 
 class DesktopTests(unittest.TestCase):
     def test_only_lan_port_conflict_retries_without_discovery(self):
-        """
-        Retry a local discovery bind conflict without masking other startup failures.
-        """
         with tempfile.TemporaryDirectory() as directory:
             receiver = Receiver(Path(directory))
 
             def start():
-                """
-                Simulate one receiver launch while recording the attempted startup
-                options.
-                """
                 if not receiver.no_local:
                     receiver.recent_output.extend(
                         [
@@ -41,10 +34,6 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("--lan-unavailable", receiver.command())
 
     def test_other_startup_errors_are_not_silently_retried(self):
-        """
-        Keep unrelated receiver failures visible instead of retrying with changed
-        settings.
-        """
         with tempfile.TemporaryDirectory() as directory:
             receiver = Receiver(Path(directory))
             with patch.object(
@@ -56,9 +45,6 @@ class DesktopTests(unittest.TestCase):
             self.assertFalse(receiver.no_local)
 
     def test_data_folder_lock_releases_and_blocks_a_second_window(self):
-        """
-        Prevent competing desktop windows from using the same persistent data folder.
-        """
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             with InstanceLock(directory):
@@ -70,9 +56,6 @@ class DesktopTests(unittest.TestCase):
 
     def test_receiver_restarts_on_same_port_with_saved_identity_and_exits_cleanly(self):
         # Uses installed dependencies, as the packaged application will.
-        """
-        Recover the receiver while preserving its address, data and shutdown behavior.
-        """
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             from profiles import ProfileStore

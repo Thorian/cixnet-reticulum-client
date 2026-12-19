@@ -41,47 +41,8 @@ class PairingIntegrationTests(unittest.TestCase):
                 "attachments": [{"name": "saved.txt", "data": attachment}],
             },
         )
-        status = self.get(0, "pairing/status")
-        if not status["addresses"]:
-            self.skipTest("No private LAN adapter available")
-        invitation = self.post(
-            0,
-            "pairing/invite",
-            {"host": status["addresses"][0], "name": "Test desktop"},
-        )
-        self.post(
-            1,
-            "pairing/connect",
-            {"code": invitation["code"], "owners": [owner], "name": "Test phone"},
-        )
-        wait_for(lambda: self.get(0, "pairing/status")["connected"], timeout=30)
-
-        def remote(path, body=None):
-            if body is None:
-                with urlopen(
-                    f"http://127.0.0.1:{self.ports[0]}/api/{path}", timeout=60
-                ) as response:
-                    return json.load(response)
-            request = Request(
-                f"http://127.0.0.1:{self.ports[0]}/api/{path}",
-                json.dumps(body).encode(),
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Cixnet-Token": desktop["token"],
-                },
-            )
-            try:
-                response = urlopen(request, timeout=60)
-            except HTTPError as error:
-                error.add_note(error.read().decode("utf-8", errors="replace"))
-                raise
-            with response:
-                return (
-                    response.read()
-                    if path == "messaging/attachment"
-                    else json.load(response)
-                )
-
+        self._connect_desktop(owner)
+        remote = self._desktop_api(desktop["token"])
         shared = remote("state")
         self.assertEqual([p["id"] for p in shared["profiles"]], [owner])
         self.assertEqual(shared["token"], desktop["token"])
@@ -102,7 +63,61 @@ class PairingIntegrationTests(unittest.TestCase):
         self.assertIn(
             peer, self.post(1, "messaging/history", {"owner": owner})["blocked"]
         )
-        # A larger outgoing attachment is chunked in the other direction.
+        self._check_upload(remote, owner, attachment)
+        self._check_restart(remote, owner, content)
+        self._check_paired_site(remote, owner)
+        device = self.get(1, "pairing/status")["devices"][0]
+        self.post(1, "pairing/revoke", {"id": device["id"]})
+        time.sleep(0.5)
+        with self.assertRaises(HTTPError):
+            remote("messaging/history", {"owner": owner})
+
+    def _connect_desktop(self, owner):
+        status = self.get(0, "pairing/status")
+        if not status["addresses"]:
+            self.skipTest("No private LAN adapter available")
+        invitation = self.post(
+            0,
+            "pairing/invite",
+            {"host": status["addresses"][0], "name": "Test desktop"},
+        )
+        self.post(
+            1,
+            "pairing/connect",
+            {"code": invitation["code"], "owners": [owner], "name": "Test phone"},
+        )
+        wait_for(lambda: self.get(0, "pairing/status")["connected"], timeout=30)
+
+    def _desktop_api(self, token):
+        def remote(path, body=None):
+            if body is None:
+                with urlopen(
+                    f"http://127.0.0.1:{self.ports[0]}/api/{path}", timeout=60
+                ) as response:
+                    return json.load(response)
+            request = Request(
+                f"http://127.0.0.1:{self.ports[0]}/api/{path}",
+                json.dumps(body).encode(),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Cixnet-Token": token,
+                },
+            )
+            try:
+                response = urlopen(request, timeout=60)
+            except HTTPError as error:
+                error.add_note(error.read().decode("utf-8", errors="replace"))
+                raise
+            with response:
+                return (
+                    response.read()
+                    if path == "messaging/attachment"
+                    else json.load(response)
+                )
+
+        return remote
+
+    def _check_upload(self, remote, owner, attachment):
         uploaded = remote(
             "messaging/send",
             {
@@ -119,7 +134,8 @@ class PairingIntegrationTests(unittest.TestCase):
                 for m in self.post(1, "messaging/history", {"owner": owner})["messages"]
             ],
         )
-        # Resume approved access after a complete phone receiver restart.
+
+    def _check_restart(self, remote, owner, content):
         self.stop_client(1)
         self.start_client(1)
         wait_for(lambda: self.get(0, "pairing/status")["connected"], timeout=40)
@@ -130,7 +146,8 @@ class PairingIntegrationTests(unittest.TestCase):
                 for m in remote("messaging/history", {"owner": owner})["messages"]
             ],
         )
-        # Host a real NomadPL/DNS node, then use only the paired desktop UI API.
+
+    def _check_paired_site(self, remote, owner):
         fixture_data = Path(self.temporary.name) / "paired-pages"
         fixture_port = fixtures.available_port()
         log = open(
@@ -176,43 +193,39 @@ class PairingIntegrationTests(unittest.TestCase):
                     for item in self.get(1, "network")["announces"]
                 )
             )
-            remote(
-                "dns/save", {"owner": owner, "suffix": "cix", "address": nodes["dns"]}
-            )
-            remote(
-                "browser/bookmark",
-                {"owner": owner, "url": "nomadpl://home.cix/", "name": "Home"},
-            )
-            self.assertTrue(remote("browser/bookmarks", {"owner": owner})["bookmarks"])
-            job = remote("browser/open", {"owner": owner, "url": "nomadpl://home.cix/"})
-
-            def loaded():
-                result = remote("browser/status", {"owner": owner, "id": job["id"]})
-                if result["phase"] == "failed":
-                    raise AssertionError(result)
-                return result if result["phase"] == "done" else None
-
-            page = wait_for(loaded, timeout=45)
-            from urllib.parse import urlsplit
-
-            frame = urlsplit(page["frame"])
-            request = Request(
-                f"http://127.0.0.1:{frame.port}{frame.path}",
-                headers={"Host": frame.netloc},
-            )
-            with urlopen(request, timeout=60) as response:
-                html = response.read().decode()
-            self.assertIn("<html", html.lower())
-            self.assertIn(f'data-parent="http://127.0.0.1:{self.ports[0]}"', html)
+            self._open_paired_site(remote, owner, nodes["dns"])
         finally:
             process.terminate()
             process.wait(timeout=10)
             log.close()
-        device = self.get(1, "pairing/status")["devices"][0]
-        self.post(1, "pairing/revoke", {"id": device["id"]})
-        time.sleep(0.5)
-        with self.assertRaises(HTTPError):
-            remote("messaging/history", {"owner": owner})
+
+    def _open_paired_site(self, remote, owner, dns):
+        remote("dns/save", {"owner": owner, "suffix": "cix", "address": dns})
+        remote(
+            "browser/bookmark",
+            {"owner": owner, "url": "nomadpl://home.cix/", "name": "Home"},
+        )
+        self.assertTrue(remote("browser/bookmarks", {"owner": owner})["bookmarks"])
+        job = remote("browser/open", {"owner": owner, "url": "nomadpl://home.cix/"})
+
+        def loaded():
+            result = remote("browser/status", {"owner": owner, "id": job["id"]})
+            if result["phase"] == "failed":
+                raise AssertionError(result)
+            return result if result["phase"] == "done" else None
+
+        page = wait_for(loaded, timeout=45)
+        from urllib.parse import urlsplit
+
+        frame = urlsplit(page["frame"])
+        request = Request(
+            f"http://127.0.0.1:{frame.port}{frame.path}",
+            headers={"Host": frame.netloc},
+        )
+        with urlopen(request, timeout=60) as response:
+            html = response.read().decode()
+        self.assertIn("<html", html.lower())
+        self.assertIn(f'data-parent="http://127.0.0.1:{self.ports[0]}"', html)
 
 
 if __name__ == "__main__":

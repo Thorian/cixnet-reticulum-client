@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chatSearch } from "../ui/chat-search.js";
 import { model } from "../ui/core.js";
 import {
   sortPinned,
@@ -23,7 +24,6 @@ test("pin sorting preserves recency within each section without mutating history
   assert.deepEqual(sortPinned(messages), messages);
 });
 
-/** Minimal controls let delayed responses be tested without a browser or a real send. */
 function dialogFixture() {
   const node = () => ({
     children: [],
@@ -239,4 +239,49 @@ test("Enter sends once; Shift+Enter and composition remain editable", () => {
   button.disabled = true;
   sendOnEnter(event(), form);
   assert.equal(sends, 1);
+});
+
+test("Enter waits for the selected search result to load", async (t) => {
+  const previous = globalThis.document;
+  const { active, conversation } = model;
+  const controls = {};
+  const getElementById = (id) => (controls[id] ??= {});
+  globalThis.document = { getElementById };
+  model.active = { id: "owner" };
+  model.conversation = "peer";
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+    Object.assign(model, { active, conversation });
+  });
+  const box = getElementById("chat-messages");
+  box.querySelectorAll = () => [];
+  box.children = [];
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ matches: [{ id: "first" }, { id: "second" }] }),
+  );
+  let search;
+  t.mock.method(globalThis, "setTimeout", (callback) => {
+    search = callback;
+  });
+  const loads = [];
+  let finish;
+  chatSearch("owner", "peer", (id) => {
+    loads.push(id);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  const field = getElementById("chat-search-text");
+  field.value = "sample";
+  field.oninput();
+  await search();
+  const enter = () => field.onkeydown({ key: "Enter", preventDefault() {} });
+  enter();
+  assert.deepEqual(loads, ["first"]);
+  finish();
+  await Promise.resolve();
+  enter();
+  assert.deepEqual(loads, ["first", "second"]);
+  finish();
 });

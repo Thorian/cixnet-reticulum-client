@@ -28,6 +28,12 @@ class MeshChatXMigrationTests(unittest.TestCase):
         self.store.db.close()
         self.temp.cleanup()
 
+    def test_invalid_contact_address_is_a_validation_error(self):
+        self.bundle["contacts"] = [{"name": "Invalid", "lxmf_address": ["bad"]}]
+        with self.assertRaisesRegex(ValueError, "contact address"):
+            import_history(self.store, self.owner, json.dumps(self.bundle))
+        self.assertEqual(self.store.history(self.owner), [])
+
     def test_upstream_bundle_imports_files_names_and_preserves_unknown_fields(self):
         self.assertEqual(
             import_history(self.store, self.owner, json.dumps(self.bundle))["imported"],

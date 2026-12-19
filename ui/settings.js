@@ -1,7 +1,6 @@
 import { initRNode } from "./rnode-ui.js";
 import { refreshProtection } from "./protection-ui.js";
 import { initStations } from "./stations-ui.js";
-/** Apply validated LAN/TCP settings without changing identity fields. */
 import { $, model, api, escapeHTML, showDialog, showToast } from "./core.js";
 
 let interfaceDrafts = [];
@@ -18,13 +17,22 @@ const LINK_NAMES = {
   AX25KISSInterface: "AX.25 KISS",
 };
 
+function saveInterfaceDraft(item, index) {
+  if (index === null) {
+    interfaceDrafts.push(item);
+  } else {
+    const original = interfaceDrafts[index];
+    item.enabled = original.enabled ?? Boolean(original.host);
+    interfaceDrafts[index] = item;
+  }
+  renderInterfaces();
+}
+
 /** Render editable network drafts alongside their currently applied interface state. */
 function renderInterfaces() {
   $("interface-list").replaceChildren();
   $("radio-interface-list").replaceChildren();
   interfaceDrafts.forEach((item, index) => {
-    /** Build controls and status text for one editable interface draft. */
-
     const row = document.createElement("div");
     row.className = "interface-row";
     const radio = item.type === "RNodeInterface";
@@ -189,7 +197,7 @@ async function saveSettings(event) {
     fallbackPort: Number($("fallback-port").value),
     media: $("media").value,
     announceMinutes: Number($("announce-minutes").value),
-    interfaces: interfaceDrafts,
+    interfaces: structuredClone(interfaceDrafts),
     propagationServers: $("propagation-servers")
       .value.split(/[\s,;]+/)
       .filter(Boolean),
@@ -198,7 +206,7 @@ async function saveSettings(event) {
   };
   try {
     const result = await api("settings", settings);
-    model.settings = structuredClone(settings);
+    model.settings = settings;
     $("settings-dialog").close();
     showToast(
       result.restartRequired
@@ -220,6 +228,21 @@ export function initSettings({ onManageIdentity }) {
       showToast(error.message);
     }
   };
+  bindSettingsTabs();
+  bindRadioSettings();
+  bindDeliverySettings();
+  bindInterfaceEditor();
+  $("settings-open").onclick = openSettings;
+  $("mobile-settings-open").onclick = openSettings;
+  $("settings-form").onsubmit = saveSettings;
+
+  $("settings-identity").onclick = () => {
+    $("settings-dialog").close();
+    onManageIdentity(model.active);
+  };
+}
+
+function bindSettingsTabs() {
   const tabs = [...document.querySelectorAll("[data-settings-tab]")];
   const sectionScroll = new Map();
   function selectTab(tab, focus = false) {
@@ -268,14 +291,10 @@ export function initSettings({ onManageIdentity }) {
     },
     true,
   );
+}
 
-  openRNode = initRNode({
-    onSave: (item, index) => {
-      if (index === null) interfaceDrafts.push(item);
-      else interfaceDrafts[index] = item;
-      renderInterfaces();
-    },
-  });
+function bindRadioSettings() {
+  openRNode = initRNode({ onSave: saveInterfaceDraft });
   $("interface-type").onchange = () => {
     const type = $("interface-type").value;
     const socket = [
@@ -305,7 +324,9 @@ export function initSettings({ onManageIdentity }) {
       );
     },
   });
-  /** Add the selected announced relay to the editable server list. */
+}
+
+function bindDeliverySettings() {
   $("propagation-add").onclick = () => {
     const address = $("propagation-discovered").value;
     if (!address) return;
@@ -315,7 +336,7 @@ export function initSettings({ onManageIdentity }) {
     if (!entries.includes(address)) entries.push(address);
     $("propagation-servers").value = entries.join("\n");
   };
-  /** Request a mailbox check for the explicitly selected identity. */
+
   $("propagation-sync").onclick = async () => {
     try {
       if (!model.active) throw new Error("Select an identity first");
@@ -326,7 +347,7 @@ export function initSettings({ onManageIdentity }) {
       $("propagation-status").textContent = error.message;
     }
   };
-  /** Ask the receiver to announce identities immediately. */
+
   $("announce-now").onclick = async () => {
     try {
       await api("identities/announce", {});
@@ -335,15 +356,9 @@ export function initSettings({ onManageIdentity }) {
       $("settings-error").textContent = error.message;
     }
   };
-  $("settings-open").onclick = openSettings;
-  $("mobile-settings-open").onclick = openSettings;
-  $("settings-form").onsubmit = saveSettings;
-  /** Leave settings and edit the active identity's metadata. */
-  $("settings-identity").onclick = () => {
-    $("settings-dialog").close();
-    onManageIdentity(model.active);
-  };
-  /** Validate and add or replace the interface currently being edited. */
+}
+
+function bindInterfaceEditor() {
   $("interface-add").onclick = () => {
     const name = $("interface-name").value.trim();
     if (!name) return $("interface-name").focus();
@@ -381,8 +396,7 @@ export function initSettings({ onManageIdentity }) {
       port,
       enabled: true,
     };
-    if (editingIndex === null) interfaceDrafts.push(item);
-    else interfaceDrafts[editingIndex] = item;
+    saveInterfaceDraft(item, editingIndex);
     editingIndex = null;
     $("interface-add").textContent = "Add";
     $("interface-name").value = "";
@@ -390,6 +404,5 @@ export function initSettings({ onManageIdentity }) {
     $("interface-port").value = "4242";
     $("interface-options").value = "";
     $("settings-error").textContent = "";
-    renderInterfaces();
   };
 }

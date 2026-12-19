@@ -1,4 +1,4 @@
-"""Start the loopback development client; this is not a native release server."""
+"""Run the ciXnet receiver and serve its UI on the loopback interface."""
 
 import argparse
 import json
@@ -11,8 +11,7 @@ from pathlib import Path
 
 class ClientServer(HTTPServer):
     def service_actions(self):
-        # HTTPServer invokes this on the main thread, including when idle.
-        """Advance background networking and delivery between HTTP requests."""
+        """Advance networking and delivery on the main thread, even when idle."""
         discovery = getattr(self.application, "local_discovery", None)
         if discovery is not None:
             discovery.tick()
@@ -77,41 +76,16 @@ def parse_arguments(argv=None):
     return parser.parse_args(argv)
 
 
-def main(
-    argv=None,
-    *,
-    on_ready=None,
-    on_message=None,
-    stop_event=None,
-    on_open_url=None,
-    private_api=False,
-    internet=None,
-    on_install_update=None,
-):
-    """Start the local services and serve the client on its loopback address."""
-    args = parse_arguments(argv)
-    os.environ["CIXNET_UI_ROOT"] = str(args.ui_root)
-    # Dependencies remain in their own source directories with their own licenses.
-    sys.path[:0] = [
-        source
-        for source in (
-            args.reticulum_source,
-            args.lxmf_path,
-            args.retdns_source,
-            args.nomadpl_source,
-        )
-        if source and Path(source).is_dir()
-    ]
-    from http_api import Application, Handler
+def _start_receiver(args, on_message):
+    # Reticulum and LXMF install signal handlers on the main thread.
     from messaging import Messaging
     from network import Network
     from profiles import ProfileStore
 
     profiles = ProfileStore(args.data)
     network = Network(profiles.directory, args.test_listen, args.test_connect)
-    # Reticulum and LXMF install signal handlers. Keep creation on the main thread;
-    # HTTPServer (not ThreadingHTTPServer) also executes activation on this thread.
-    saved_settings = profiles.read()["settings"]
+    config = profiles.read()
+    saved_settings = config["settings"]
     network.transport_enabled = saved_settings.get("transportEnabled", False)
     network.start(
         saved_settings["localDiscovery"] and not args.no_local,
@@ -125,37 +99,27 @@ def main(
     messaging = Messaging(profiles.directory)
     messaging.on_message = on_message
     messaging.outbox.configure(saved_settings)
-    messaging.announce_minutes = profiles.read()["settings"]["announceMinutes"]
-    for profile in profiles.read()["profiles"]:
+    messaging.announce_minutes = saved_settings["announceMinutes"]
+    for profile in config["profiles"]:
         messaging.activate(profile)
         messaging.announce(profile["id"])
-    try:
-        server = ClientServer(("127.0.0.1", args.port), Handler)
-    except OSError:
-        if not args.desktop_parent or args.port == 0:
-            raise
-        server = ClientServer(("127.0.0.1", 0), Handler)
-    port = server.server_address[1]
-    application = Application(
-        profiles,
-        network,
-        messaging,
-        args.ui_root,
-        port,
-        args.no_local,
-    )
-    last_gateway_announce = [float("-inf")]
+    return profiles, network, messaging
+
+
+def _announce_on_connect(application, profiles, messaging):
+    last_gateway_announce = float("-inf")
 
     def gateway_connected():
         # Identities announced before the TCP link existed are unknown to its
         # peers. Announce once on attachment, with a reconnect flood guard.
+        nonlocal last_gateway_announce
         import time
 
         now = time.monotonic()
-        if now - last_gateway_announce[0] >= 60:
+        if now - last_gateway_announce >= 60:
             for profile in profiles.read()["profiles"]:
                 messaging.announce(profile["id"])
-            last_gateway_announce[0] = now
+            last_gateway_announce = now
 
     def radio_connected(radio):
         for owner in list(messaging.routers):
@@ -163,21 +127,10 @@ def main(
 
     application.auto_lora.on_connected = radio_connected
     application.fallback.on_connected = gateway_connected
-    if internet is not None:
-        application.fallback.internet = internet
-    application.fallback.suspended = args.no_fallback
-    if private_api:
-        import secrets
 
-        application.access_key = secrets.token_urlsafe(32)
-    if on_open_url is not None:
-        application.open_browser = on_open_url
-    if on_install_update is not None:
-        application.updates.android_installer = on_install_update
-        application.updates.platform = "android"
-    application.updates.start()
-    application.groups.start()
-    server.application = application
+
+def _signal_ready(server, args, on_ready, stop_event):
+    port = server.server_address[1]
     print(f"ciXnet client: http://127.0.0.1:{port}", flush=True)
     if args.ready_file:
         temporary = args.ready_file.with_suffix(".tmp")
@@ -196,12 +149,72 @@ def main(
 
         def watch_parent():
             # EOF also occurs if the window process crashes. No orphan receiver.
-            """Stop the receiver when its supervising desktop process disappears."""
             sys.stdin.buffer.read()
             server.shutdown()
 
         threading.Thread(target=watch_parent, daemon=True).start()
+
+
+def main(
+    argv=None,
+    *,
+    on_ready=None,
+    on_message=None,
+    stop_event=None,
+    on_open_url=None,
+    private_api=False,
+    internet=None,
+    on_install_update=None,
+):
+    """Start the local services and serve the client on its loopback address."""
+    args = parse_arguments(argv)
+    os.environ["CIXNET_UI_ROOT"] = str(args.ui_root)
+    sys.path[:0] = [
+        source
+        for source in (
+            args.reticulum_source,
+            args.lxmf_path,
+            args.retdns_source,
+            args.nomadpl_source,
+        )
+        if source and Path(source).is_dir()
+    ]
+    from http_api import Application, Handler
+
+    profiles, network, messaging = _start_receiver(args, on_message)
     try:
+        server = ClientServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        if not args.desktop_parent or args.port == 0:
+            raise
+        server = ClientServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    application = Application(
+        profiles,
+        network,
+        messaging,
+        args.ui_root,
+        port,
+        args.no_local,
+    )
+    _announce_on_connect(application, profiles, messaging)
+    if internet is not None:
+        application.fallback.internet = internet
+    application.fallback.suspended = args.no_fallback
+    if private_api:
+        import secrets
+
+        application.access_key = secrets.token_urlsafe(32)
+    if on_open_url is not None:
+        application.open_browser = on_open_url
+    if on_install_update is not None:
+        application.updates.android_installer = on_install_update
+        application.updates.platform = "android"
+    server.application = application
+    try:
+        application.updates.start()
+        application.groups.start()
+        _signal_ready(server, args, on_ready, stop_event)
         server.serve_forever()
     finally:
         application.auto_lora.close()

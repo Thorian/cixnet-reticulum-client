@@ -30,6 +30,22 @@ class ReplyTests(unittest.TestCase):
         self.app.db.close()
         self.temp.cleanup()
 
+    def test_same_timestamp_keeps_replies_in_insertion_order(self):
+        with self.app.db:
+            self.app.db.executemany(
+                "INSERT INTO messages VALUES (?,?,?,?,?,?,?)",
+                [
+                    (str(i), self.owner, self.peer, "in", "same", 10, "received")
+                    for i in range(120)
+                ],
+            )
+        rows = self.app.history(self.owner)
+        self.assertEqual([row["id"] for row in rows[:-1]], [str(i) for i in range(120)])
+        window = self.app.history(self.owner, around="60")
+        self.assertEqual(
+            [row["id"] for row in window], [str(i) for i in range(10, 110)]
+        )
+
     def test_reply_uses_standard_fields_and_persists(self):
         with patch.object(self.app.outbox, "prepare", return_value=None):
             result = self.app.send(self.owner, self.peer, "Reply", reply_to=self.ident)

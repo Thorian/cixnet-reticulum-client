@@ -63,8 +63,7 @@ export function requestDialogClose(dialog) {
       const form = [...dialog.querySelectorAll("form")].find((f) =>
         guardedForms.has(f.id),
       );
-      // Existing submit handlers close only after a successful save. Validation
-      // and server errors leave the editor open with the user's draft intact.
+      // Keep the editor open until the form passes validation and saves.
       form?.requestSubmit();
     }
   };

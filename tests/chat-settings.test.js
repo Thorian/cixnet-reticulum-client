@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatColors, muteUntil, isMuted } from "../ui/chat-settings.js";
+import {
+  chatInfo,
+  chatColors,
+  muteUntil,
+  isMuted,
+} from "../ui/chat-settings.js";
 import { setupChatScroll, updateChatScroll } from "../ui/chat-scroll.js";
 import { model } from "../ui/core.js";
 
@@ -171,5 +176,34 @@ test("Jump can fetch an unread message outside the loaded history", async () => 
   } finally {
     globalThis.document = savedDocument;
     Object.assign(model, previous);
+  }
+});
+
+test("chat info stays readable if the optional memory check fails", async () => {
+  const { document, fetch } = globalThis;
+  const active = model.active;
+  const panel = { isConnected: true };
+  const details = { open: true, querySelector: () => panel };
+  const content = { querySelector: () => details, insertAdjacentHTML() {} };
+  const dialog = { open: true, querySelector: () => content };
+  const calls = [];
+  globalThis.document = { getElementById: () => dialog };
+  globalThis.fetch = async (path) => {
+    calls.push(path);
+    if (path.endsWith("debug/memory")) throw new Error("Memory unavailable");
+    return { ok: true, json: async () => ({ address: "contact-address" }) };
+  };
+  model.active = { id: "local" };
+  try {
+    await chatInfo("peer");
+    assert.equal(calls.length, 1);
+    assert.match(content.innerHTML, /contact-address/);
+    details.ontoggle();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(panel.textContent, "Memory unavailable");
+    assert.match(content.innerHTML, /contact-address/);
+  } finally {
+    model.active = active;
+    Object.assign(globalThis, { document, fetch });
   }
 });

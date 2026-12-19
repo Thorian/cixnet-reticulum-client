@@ -5,7 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_core  # noqa: F401 - configures supplied dependency sources.
@@ -24,7 +24,6 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(len(network.status()["announces"]), 1)
 
     def test_config_quotes_values_and_keeps_lan_and_tcp_separate(self):
-        """Generate safe interface configuration with distinct LAN and TCP entries."""
         item = {
             "name": "Gateway",
             "type": "TCPClientInterface",
@@ -48,7 +47,6 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(definitions(False, [{**item, "enabled": False}]), {})
 
     def test_rejects_injection_duplicate_names_and_invalid_ports(self):
-        """Reject unsafe interface text, duplicate entries and invalid port values."""
         item = {
             "name": "Gateway",
             "type": "TCPClientInterface",
@@ -128,7 +126,6 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(network.managed, {})
 
     def test_failed_attach_restores_previous_configuration(self):
-        """Roll back managed interface changes when attachment fails."""
         with tempfile.TemporaryDirectory() as directory:
             network = Network(Path(directory))
             network.config_path.parent.mkdir()
@@ -162,10 +159,7 @@ class InterfaceTests(unittest.TestCase):
                     {"type": "AutoInterface", "status": True, "peers": 2},
                 ]
             }
-            with patch.object(
-                network.stats_wake, "wait", side_effect=RuntimeError("end observation")
-            ):
-                network._observe()
+            network._refresh_stats()
             self.assertEqual(network.snapshot["peers"], 3)
             self.assertEqual(
                 [x["peers"] for x in network.snapshot["interfaces"]], [1, 0, 0, 2]

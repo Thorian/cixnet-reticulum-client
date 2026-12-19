@@ -57,7 +57,8 @@ test("malformed or oversized Codec2 recordings are rejected before decoding", ()
       /five minutes/,
     );
   }
-  assert.throws(() => codec2Format(99, 8), /Unknown/);
+  for (const mode of [99, "constructor", "toString"])
+    assert.throws(() => codec2Format(mode, 8), /Unknown/);
 });
 
 test("cancelling Codec2 decoding terminates its worker", async () => {

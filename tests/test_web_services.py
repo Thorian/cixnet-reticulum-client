@@ -1,4 +1,4 @@
-"""Authority selection is explicit, persistent, and scoped to an identity."""
+"""Device-wide DNS settings and per-identity browser sessions."""
 
 import sys
 import tempfile
@@ -42,8 +42,7 @@ class WebServicesTests(unittest.TestCase):
             self.assertEqual(after_removal.servers(owner)["saved"], [])
             after_removal.db.close()
 
-    def test_suffix_persistence_owner_isolation_and_resolution(self):
-        """Persist explicit DNS suffix choices and use them for the intended lookup."""
+    def test_shared_suffix_persistence_and_resolution(self):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("web_services.Discovery.start"),
@@ -103,7 +102,6 @@ class WebServicesTests(unittest.TestCase):
             web.db.close()
 
     def test_invalid_authorities_are_rejected(self):
-        """Reject malformed authority choices before modifying saved DNS settings."""
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("web_services.Discovery.start"),
@@ -151,8 +149,29 @@ class SourceRecordingTests(unittest.TestCase):
         self.assertEqual(recorder.sources, {})
         self.assertEqual(recorder.source_versions, {})
 
+    def test_close_while_reading_headers_cannot_restore_source(self):
+        from unittest.mock import Mock
+
+        from nomadpl import Request
+
+        from web_services import SourceRecordingClient
+
+        transport = Mock()
+        recorder = SourceRecordingClient(transport)
+
+        def headers():
+            recorder.close()
+            yield "Content-Type", "text/html"
+
+        transport.request.return_value = Mock(
+            status=200, headers=headers(), body=b"page"
+        )
+        with self.assertRaises(ConnectionError):
+            recorder.request(Request("GET", "/"))
+        self.assertEqual(recorder.sources, {})
+        self.assertEqual(recorder.source_versions, {})
+
     def test_close_revokes_requests_and_releases_transport_once(self):
-        """Locking blocks new requests and closes the retained transport link."""
         import threading
         from unittest.mock import Mock
 
@@ -173,7 +192,6 @@ class SourceRecordingTests(unittest.TestCase):
         transport.request.assert_not_called()
 
     def test_source_never_requests_the_page_again(self):
-        """Show saved HTML source without triggering a second remote fetch."""
         from unittest.mock import Mock
 
         from nomadpl import Request, Response
@@ -212,9 +230,6 @@ class NavigationInjectionTests(unittest.TestCase):
         self.assertIn(original, bridge_script_policy(original, source))
 
     def test_bridge_changes_display_response_but_not_saved_source(self):
-        """
-        Inject browser navigation support without changing the retained original HTML.
-        """
         from unittest.mock import Mock
 
         from nomadpl import Request, Response
@@ -239,9 +254,6 @@ class NavigationInjectionTests(unittest.TestCase):
         self.assertEqual(transport.request.call_count, 1)
 
     def test_source_versions_distinguish_get_and_post_at_the_same_url(self):
-        """
-        Keep form-response source distinct from a previous GET at the same address.
-        """
         from unittest.mock import Mock
 
         from nomadpl import Request, Response

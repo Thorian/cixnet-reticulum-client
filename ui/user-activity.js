@@ -1,4 +1,4 @@
-/** Report actual use, rather than treating background polling as activity. */
+/** Report activity on startup, when the tab becomes visible and on user input. */
 export function initUserActivity(document, report, now = () => Date.now()) {
   let lastSent = -Infinity;
   const touch = (force = false) => {

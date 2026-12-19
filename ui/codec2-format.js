@@ -13,7 +13,8 @@ export const codec2Modes = Object.freeze({
 
 export function codec2Format(mode, length) {
   const format = codec2Modes[mode];
-  if (!format) throw new Error("Unknown Codec2 audio mode");
+  if (!Object.prototype.hasOwnProperty.call(codec2Modes, mode))
+    throw new Error("Unknown Codec2 audio mode");
   if (!Number.isInteger(length) || length <= 0 || length % format.bytes)
     throw new Error("The Codec2 recording has an incomplete frame");
   const samples = (length / format.bytes) * format.samples;

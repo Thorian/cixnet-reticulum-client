@@ -31,6 +31,8 @@ class BluetoothTests(unittest.TestCase):
         bridge.initialise(service)
         stream = bridge.BluetoothSerial("AA:BB:CC:DD:EE:FF", "ble")
         self.assertTrue(stream.is_open)
+        self.assertEqual(stream.read(0), b"")
+        native.awaitRead.assert_not_called()
         self.assertEqual(stream.in_waiting, 5)
         self.assertEqual(stream.read(2), b"\xc0\x00")
         self.assertEqual(stream.in_waiting, 3)
@@ -46,7 +48,8 @@ class BluetoothTests(unittest.TestCase):
             pause.assert_not_called()
         native.awaitRead.assert_called_with(4096)
         stream.close()
-        self.assertFalse(stream.is_open)
+        with patch.object(bridge.time, "monotonic", return_value=stream.checked + 1):
+            self.assertFalse(stream.is_open)
         native.close.assert_called_once()
 
     def test_permission_request_is_only_made_for_an_explicit_scan(self):

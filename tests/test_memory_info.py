@@ -44,3 +44,14 @@ class MemoryInfoTests(unittest.TestCase):
         self.assertEqual(result["discovered"], 1)
         self.assertEqual(result["download_bytes"], 3)
         self.assertEqual(result["site_connections"], 1)
+
+        # The external browser also serves Micron pages without an HTML cache.
+        app.web.external_bridge = SimpleNamespace(
+            lock=threading.Lock(),
+            clients={"page": SimpleNamespace(lock=threading.Lock())},
+            active={"page": 1},
+        )
+        result = memory_info(app)
+        self.assertEqual(result["site_connections"], 2)
+        self.assertEqual(result["source_bytes"], len(body))
+        self.assertEqual(result["active_bridge_requests"], 1)

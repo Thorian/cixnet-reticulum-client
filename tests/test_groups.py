@@ -50,6 +50,31 @@ class GroupsTests(unittest.TestCase):
         self.manager.db.close()
         self.temp.cleanup()
 
+    def test_repeat_room_reads_release_writer_and_keep_tied_events_in_order(self):
+        with self.manager.db:
+            self.manager.db.executemany(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        self.owner,
+                        self.address,
+                        mid,
+                        "lobby",
+                        "peer",
+                        "Nick",
+                        mid,
+                        20,
+                        1,
+                        1,
+                    )
+                    for mid in ("z", "a")
+                ],
+            )
+        for _ in range(2):
+            result = self.manager.status(self.owner, self.address, "lobby", read=True)
+            self.assertFalse(self.manager.db.in_transaction)
+        self.assertEqual([m["id"] for m in result["messages"]], ["z", "a"])
+
     def test_unread_counts_exclude_notices_and_self_and_survive_restart(self):
         for mid, sender, kind in (
             ("a", "peer", 20),
@@ -491,7 +516,11 @@ class GroupsTests(unittest.TestCase):
         store = DiscoveryStore(self.directory, limit=2)
         for index in range(3):
             store.remember(
-                {"address": f"{index:032x}", "kind": "node", "received": time.time() + index}
+                {
+                    "address": f"{index:032x}",
+                    "kind": "node",
+                    "received": time.time() + index,
+                }
             )
         store.remember({"address": "f" * 32, "kind": "unknown", "received": 99})
         store = DiscoveryStore(self.directory, limit=2)

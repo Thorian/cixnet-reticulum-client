@@ -1,4 +1,3 @@
-/** Pure rendering tests complement the real-process Python integration tests. */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -7,10 +6,9 @@ import { iconMarkup, loadIcons } from "../ui/icons.js";
 
 // Load the bundled catalog without depending on an HTTP server or the internet.
 const originalFetch = globalThis.fetch;
-/** Provide the bundled icon catalog without making an external network request. */
 globalThis.fetch = async () => ({
   ok: true,
-  json: /** Decode the local icon catalog used by avatar-rendering fixtures. */ async () =>
+  json: async () =>
     JSON.parse(
       await readFile(
         new URL("../ui/vendor/mdi/icons.json", import.meta.url),
@@ -171,18 +169,9 @@ test("image reduction fits the longest edge without stretching or upscaling", ()
   });
 });
 test("attachment picker rejects oversized batches and shows useful sizes", () => {
-  assert.throws(
-    /** Submit an oversized attachment to check that selection validation rejects it. */ () =>
-      validateSelection([{ size: 8 * 1024 * 1024 + 1 }]),
-  );
-  assert.throws(
-    /** Submit too many files to exercise the attachment-count limit. */ () =>
-      validateSelection(Array(9).fill({ size: 0 })),
-  );
-  assert.doesNotThrow(
-    /** Accept a selection exactly at the supported byte limit. */ () =>
-      validateSelection([{ size: 8 * 1024 * 1024 }]),
-  );
+  assert.throws(() => validateSelection([{ size: 8 * 1024 * 1024 + 1 }]));
+  assert.throws(() => validateSelection(Array(9).fill({ size: 0 })));
+  assert.doesNotThrow(() => validateSelection([{ size: 8 * 1024 * 1024 }]));
   assert.equal(formatSize(2048), "2.0 KiB");
 });
 
@@ -190,23 +179,17 @@ import { stopCamera } from "../ui/camera-ui.js";
 test("closing or changing camera stops every video track", () => {
   let stopped = 0;
   stopCamera({
-    getTracks:
-      /** Provide controllable camera tracks so cleanup can be observed. */ () => [
-        {
-          stop: /** Provide controllable camera tracks so cleanup can be observed. */ () =>
-            stopped++,
-        },
-        {
-          stop: /** Provide controllable camera tracks so cleanup can be observed. */ () =>
-            stopped++,
-        },
-      ],
+    getTracks: () => [
+      {
+        stop: () => stopped++,
+      },
+      {
+        stop: () => stopped++,
+      },
+    ],
   });
   assert.equal(stopped, 2);
-  assert.doesNotThrow(
-    /** Check that camera cleanup also accepts an absent stream. */ () =>
-      stopCamera(null),
-  );
+  assert.doesNotThrow(() => stopCamera(null));
 });
 
 import { api } from "../ui/core.js";
@@ -216,7 +199,7 @@ test("an open page renews its token after service restart and retries the reject
   const calls = [];
   model.token = "expired-token";
   model.accessKey = "private-test-key";
-  /** Simulate token renewal and record the credentials used for each API attempt. */
+
   globalThis.fetch = async (url, options = {}) => {
     calls.push({
       url,
@@ -227,7 +210,7 @@ test("an open page renews its token after service restart and retries the reject
       return {
         ok: true,
         status: 200,
-        json: /** Return the renewed mutation token from the fixture's state endpoint. */ async () => ({
+        json: async () => ({
           token: "new-token",
         }),
       };
@@ -236,7 +219,7 @@ test("an open page renews its token after service restart and retries the reject
     return {
       ok: true,
       status: 200,
-      json: /** Return saved message data after the fixture accepts the renewed token. */ async () => ({
+      json: async () => ({
         messages: [{ id: "persisted" }],
       }),
     };
@@ -245,11 +228,7 @@ test("an open page renews its token after service restart and retries the reject
     const result = await api("messaging/history", { owner: "owner" });
     assert.equal(result.messages[0].id, "persisted");
     assert.deepEqual(
-      calls.map(
-        /** Extract the requested endpoint sequence for the token-retry assertion. */ (
-          call,
-        ) => call.url,
-      ),
+      calls.map((call) => call.url),
       ["/api/messaging/history", "/api/state", "/api/messaging/history"],
     );
     assert.equal(calls[2].token, "new-token");
@@ -266,7 +245,7 @@ test("failed history requests preserve the displayed saved messages and are not 
   let calls = 0;
   model.active = { id: "owner" };
   model.messages = [{ id: "saved-message" }];
-  /** Simulate a receiver outage while counting attempted history requests. */
+
   globalThis.fetch = async () => {
     calls++;
     throw new Error("Service offline");
@@ -283,21 +262,21 @@ test("failed history requests preserve the displayed saved messages and are not 
 test("a still-rejected request is not retried indefinitely", async () => {
   const savedFetch = globalThis.fetch;
   let calls = 0;
-  /** Return a fresh token followed by a still-rejected mutation response. */
+
   globalThis.fetch = async (url) => {
     calls++;
     return url === "/api/state"
       ? {
           ok: true,
           status: 200,
-          json: /** Provide the replacement token used in the bounded retry test. */ async () => ({
+          json: async () => ({
             token: "fresh",
           }),
         }
       : {
           ok: false,
           status: 403,
-          json: /** Return the explicit rejection body after the retry limit is reached. */ async () => ({
+          json: async () => ({
             error: "Request rejected",
           }),
         };
@@ -392,24 +371,17 @@ test("HTML navigation bridge reports state and rejects unrelated history command
   const reports = [];
   const moves = [];
   const parent = {
-    postMessage:
-      /** Collect the navigation reports emitted by the bridge under test. */ (
-        data,
-        origin,
-      ) => reports.push({ data, origin }),
+    postMessage: (data, origin) => reports.push({ data, origin }),
   };
   const history = {
     state: null,
     pushState(state) {
-      /** Save the fixture's history state when a new entry is pushed. */
       this.state = state;
     },
     replaceState(state) {
-      /** Replace the fixture's current history state in place. */
       this.state = state;
     },
     go(delta) {
-      /** Record the requested history offset without running a real browser. */
       moves.push(delta);
     },
   };
@@ -420,20 +392,15 @@ test("HTML navigation bridge reports state and rejects unrelated history command
         dataset: { parent: "http://127.0.0.1:8765", channel: "test" },
       },
       title: "Guide",
-      addEventListener() {
-        /** Provide deterministic identifiers and event listeners to the frame fixture. */
-      },
+      addEventListener() {},
     },
     location: { href: "http://site.localhost:8000/guide/?a=1#part" },
     parent,
     history,
     crypto: {
-      randomUUID:
-        /** Provide deterministic identifiers and event listeners to the frame fixture. */ () =>
-          String(++count),
+      randomUUID: () => String(++count),
     },
     addEventListener: (name, fn) => {
-      /** Provide deterministic identifiers and event listeners to the frame fixture. */
       listeners[name] = fn;
     },
   });
@@ -558,7 +525,11 @@ test("delivery marks distinguish relay storage from recipient receipt without cl
     deliveryStatus("stored_on_relays").tone,
     deliveryStatus("delivered").tone,
   );
-  assert.match(deliveryStatus("delivered").label, /recipient client/);
+  assert.equal(
+    deliveryStatus("delivered").label,
+    "Delivered to the recipient’s device",
+  );
+  assert.doesNotMatch(deliveryStatus("delivered").label, /read/i);
   assert.equal(deliveryStatus("failed").tone, "failed");
 });
 
@@ -931,4 +902,53 @@ test("Micron dividers retain their repeat character", () => {
     blocks.map((block) => block.marker),
     ["★", null, "═"],
   );
+});
+
+test("switching pairing tabs while permission is pending releases the camera", async (t) => {
+  const { initPairing } = await import("../ui/pairing-ui.js");
+  const elements = {};
+  let allow;
+  const globals = {
+    document: {
+      addEventListener() {},
+      getElementById: (id) =>
+        (elements[id] ??= {
+          addEventListener() {},
+          setAttribute() {},
+          play() {},
+        }),
+      createElement: () => ({ getContext() {} }),
+    },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: () =>
+          new Promise((resolve) => {
+            allow = resolve;
+          }),
+      },
+    },
+    fetch: async () => {
+      throw Error("offline");
+    },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    });
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  initPairing();
+  elements["pairing-dialog"].open = true;
+  elements["pairing-phone-tab"].onclick();
+  const pending = elements["pairing-scan"].onclick();
+  elements["pairing-computer-tab"].onclick();
+  let stopped = 0;
+  allow({ getTracks: () => [{ stop: () => stopped++ }] });
+  await pending;
+  assert.equal(stopped, 1);
+  assert.equal(elements["pairing-camera"].srcObject, null);
 });

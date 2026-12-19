@@ -194,142 +194,8 @@ public final class MainActivity extends Activity {
     browser.setDownloadListener(
         (url, agent, disposition, mime, size) ->
             downloads.download(url, URLUtil.guessFileName(url, disposition, mime), mime));
-    browser.setWebViewClient(
-        new WebViewClient() {
-          @Override
-          public void onPageFinished(WebView view, String url) {
-            if (isOwnOrigin(Uri.parse(url))) downloads.attach(view, origin);
-          }
-
-          @Override
-          public void onReceivedError(
-              WebView view, WebResourceRequest request, WebResourceError error) {
-            if (view == browser
-                && request.isForMainFrame()
-                && isOwnOrigin(request.getUrl())
-                && (error.getErrorCode() == ERROR_CONNECT
-                    || error.getErrorCode() == ERROR_TIMEOUT)) {
-              TextView waiting = new TextView(MainActivity.this);
-              waiting.setText("ciXnet · Waiting for receiver…");
-              waiting.setPadding(32, 64, 32, 32);
-              showContent(waiting);
-              view.destroy();
-              browser = null;
-              awaitReceiver(waiting);
-            }
-          }
-
-          @Override
-          public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            if (!request.isForMainFrame()) return false;
-            if (isOwnOrigin(request.getUrl())) return false;
-            openExternal(request.getUrl());
-            return true;
-          }
-
-          @Override
-          public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            // A crashed renderer is replaced without touching the receiver process.
-            view.destroy();
-            handler.post(MainActivity.this::openClient);
-            return true;
-          }
-        });
-    browser.setWebChromeClient(
-        new WebChromeClient() {
-          @Override
-          public boolean onCreateWindow(
-              WebView view, boolean dialog, boolean gesture, android.os.Message result) {
-            if (!gesture) return false;
-            WebView popup = new WebView(MainActivity.this);
-            popup.setWebViewClient(
-                new WebViewClient() {
-                  @Override
-                  public boolean shouldOverrideUrlLoading(
-                      WebView unused, WebResourceRequest request) {
-                    openExternal(request.getUrl());
-                    popup.destroy();
-                    return true;
-                  }
-                });
-            ((WebView.WebViewTransport) result.obj).setWebView(popup);
-            result.sendToTarget();
-            return true;
-          }
-
-          @Override
-          public boolean onShowFileChooser(
-              WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (files != null) files.onReceiveValue(null);
-            files = callback;
-            try {
-              startActivityForResult(params.createIntent(), 20);
-            } catch (ActivityNotFoundException unavailable) {
-              files.onReceiveValue(null);
-              files = null;
-            }
-            return true;
-          }
-
-          @Override
-          public void onGeolocationPermissionsShowPrompt(
-              String requestedOrigin, GeolocationPermissions.Callback callback) {
-            // Remote NomadPL frames must never inherit the client's location access.
-            if (!isOwnOrigin(Uri.parse(requestedOrigin))) {
-              callback.invoke(requestedOrigin, false, false);
-              return;
-            }
-            finishLocationRequest(false);
-            locationOrigin = requestedOrigin;
-            locationRequest = callback;
-            if (hasLocationPermission()) finishLocationRequest(true);
-            else
-              requestPermissions(
-                  new String[] {
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                  },
-                  12);
-          }
-
-          @Override
-          public void onGeolocationPermissionsHidePrompt() {
-            finishLocationRequest(false);
-          }
-
-          @Override
-          public void onPermissionRequest(PermissionRequest request) {
-            String[] resources = request.getResources();
-            boolean video =
-                resources.length == 1
-                    && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0]);
-            boolean audio =
-                resources.length == 1
-                    && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]);
-            if (!isOwnOrigin(request.getOrigin()) || (!video && !audio)) {
-              request.deny();
-              return;
-            }
-            String permission =
-                video ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
-            if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
-              request.grant(resources);
-            else {
-              // Keep the permission result tied to the request which opened it.
-              if (mediaRequest != null) {
-                request.deny();
-                return;
-              }
-              mediaRequest = request;
-              requestPermissions(new String[] {permission}, 11);
-            }
-          }
-
-          @Override
-          public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (mediaRequest == request) mediaRequest = null;
-          }
-        });
+    browser.setWebViewClient(createWebViewClient());
+    browser.setWebChromeClient(createWebChromeClient());
     showContent(browser);
     browser.loadUrl(clientUrl());
     handler.removeCallbacks(receiverMonitor);
@@ -341,6 +207,140 @@ public final class MainActivity extends Activity {
       browser.onPause();
       browser.pauseTimers();
     }
+  }
+
+  private WebViewClient createWebViewClient() {
+    return new WebViewClient() {
+      @Override
+      public void onPageFinished(WebView view, String url) {
+        if (isOwnOrigin(Uri.parse(url))) downloads.attach(view, origin);
+      }
+
+      @Override
+      public void onReceivedError(
+          WebView view, WebResourceRequest request, WebResourceError error) {
+        if (view == browser
+            && request.isForMainFrame()
+            && isOwnOrigin(request.getUrl())
+            && (error.getErrorCode() == ERROR_CONNECT || error.getErrorCode() == ERROR_TIMEOUT)) {
+          TextView waiting = new TextView(MainActivity.this);
+          waiting.setText("ciXnet · Waiting for receiver…");
+          waiting.setPadding(32, 64, 32, 32);
+          showContent(waiting);
+          view.destroy();
+          browser = null;
+          awaitReceiver(waiting);
+        }
+      }
+
+      @Override
+      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        if (!request.isForMainFrame()) return false;
+        if (isOwnOrigin(request.getUrl())) return false;
+        openExternal(request.getUrl());
+        return true;
+      }
+
+      @Override
+      public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        // A crashed renderer is replaced without touching the receiver process.
+        view.destroy();
+        handler.post(MainActivity.this::openClient);
+        return true;
+      }
+    };
+  }
+
+  private WebChromeClient createWebChromeClient() {
+    return new WebChromeClient() {
+      @Override
+      public boolean onCreateWindow(
+          WebView view, boolean dialog, boolean gesture, android.os.Message result) {
+        if (!gesture) return false;
+        WebView popup = new WebView(MainActivity.this);
+        popup.setWebViewClient(
+            new WebViewClient() {
+              @Override
+              public boolean shouldOverrideUrlLoading(WebView unused, WebResourceRequest request) {
+                openExternal(request.getUrl());
+                popup.destroy();
+                return true;
+              }
+            });
+        ((WebView.WebViewTransport) result.obj).setWebView(popup);
+        result.sendToTarget();
+        return true;
+      }
+
+      @Override
+      public boolean onShowFileChooser(
+          WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+        if (files != null) files.onReceiveValue(null);
+        files = callback;
+        try {
+          startActivityForResult(params.createIntent(), 20);
+        } catch (ActivityNotFoundException unavailable) {
+          files.onReceiveValue(null);
+          files = null;
+        }
+        return true;
+      }
+
+      @Override
+      public void onGeolocationPermissionsShowPrompt(
+          String requestedOrigin, GeolocationPermissions.Callback callback) {
+        // Remote NomadPL frames must never inherit the client's location access.
+        if (!isOwnOrigin(Uri.parse(requestedOrigin))) {
+          callback.invoke(requestedOrigin, false, false);
+          return;
+        }
+        finishLocationRequest(false);
+        locationOrigin = requestedOrigin;
+        locationRequest = callback;
+        if (hasLocationPermission()) finishLocationRequest(true);
+        else
+          requestPermissions(
+              new String[] {
+                Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
+              },
+              12);
+      }
+
+      @Override
+      public void onGeolocationPermissionsHidePrompt() {
+        finishLocationRequest(false);
+      }
+
+      @Override
+      public void onPermissionRequest(PermissionRequest request) {
+        String[] resources = request.getResources();
+        boolean video =
+            resources.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0]);
+        boolean audio =
+            resources.length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]);
+        if (!isOwnOrigin(request.getOrigin()) || (!video && !audio)) {
+          request.deny();
+          return;
+        }
+        String permission = video ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+          request.grant(resources);
+        else {
+          // Keep the permission result tied to the request which opened it.
+          if (mediaRequest != null) {
+            request.deny();
+            return;
+          }
+          mediaRequest = request;
+          requestPermissions(new String[] {permission}, 11);
+        }
+      }
+
+      @Override
+      public void onPermissionRequestCanceled(PermissionRequest request) {
+        if (mediaRequest == request) mediaRequest = null;
+      }
+    };
   }
 
   private void monitorReceiver() {

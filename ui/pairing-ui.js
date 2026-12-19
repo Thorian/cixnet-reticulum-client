@@ -6,9 +6,11 @@ import { $, api, model, showDialog, showToast } from "./core.js";
 let timer;
 let stream;
 let scanFrame;
+let scanVersion = 0;
 let remoteAtOpen = false;
 
 function stopScan() {
+  scanVersion++;
   cancelAnimationFrame(scanFrame);
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
@@ -173,51 +175,7 @@ export function initPairing() {
       $("pairing-status").textContent = error.message;
     }
   };
-  $("pairing-scan").onclick = async () => {
-    stopScan();
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
-        audio: false,
-      });
-      if (!$("pairing-dialog").open) {
-        stopScan();
-        return;
-      }
-      const video = $("pairing-camera");
-      video.srcObject = stream;
-      video.hidden = false;
-      await video.play();
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      let last = 0;
-      const scan = (now) => {
-        if (!stream || !$("pairing-dialog").open) return;
-        if (video.videoWidth && now - last > 200) {
-          last = now;
-          canvas.width = Math.min(800, video.videoWidth);
-          canvas.height = Math.round(
-            (video.videoHeight * canvas.width) / video.videoWidth,
-          );
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const image = context.getImageData(0, 0, canvas.width, canvas.height);
-          const code = jsQR(image.data, image.width, image.height);
-          if (code) {
-            $("pairing-code").value = code.data;
-            stopScan();
-            reviewCode();
-            return;
-          }
-        }
-        scanFrame = requestAnimationFrame(scan);
-      };
-      scanFrame = requestAnimationFrame(scan);
-    } catch (error) {
-      stopScan();
-      $("pairing-status").textContent =
-        "Camera unavailable. You can paste the desktop pairing code instead.";
-    }
-  };
+  $("pairing-scan").onclick = scanCode;
   $("pairing-approve").onclick = async () => {
     const owners = [
       ...$("pairing-owners").querySelectorAll("input:checked"),
@@ -243,4 +201,59 @@ export function initPairing() {
     }
   };
   refresh().catch(() => {});
+}
+
+async function scanCode() {
+  stopScan();
+  const version = scanVersion;
+  try {
+    const camera = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false,
+    });
+    if (
+      version !== scanVersion ||
+      document.hidden ||
+      !$("pairing-dialog").open
+    ) {
+      camera.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    stream = camera;
+    const video = $("pairing-camera");
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    if (version !== scanVersion) return;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    let last = 0;
+    const scan = (now) => {
+      if (version !== scanVersion || !stream || !$("pairing-dialog").open)
+        return;
+      if (video.videoWidth && now - last > 200) {
+        last = now;
+        canvas.width = Math.min(800, video.videoWidth);
+        canvas.height = Math.round(
+          (video.videoHeight * canvas.width) / video.videoWidth,
+        );
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(image.data, image.width, image.height);
+        if (code) {
+          $("pairing-code").value = code.data;
+          stopScan();
+          reviewCode();
+          return;
+        }
+      }
+      scanFrame = requestAnimationFrame(scan);
+    };
+    scanFrame = requestAnimationFrame(scan);
+  } catch {
+    if (version !== scanVersion) return;
+    stopScan();
+    $("pairing-status").textContent =
+      "Camera unavailable. You can paste the desktop pairing code instead.";
+  }
 }

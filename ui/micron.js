@@ -1,5 +1,5 @@
-/** Micron is data, never HTML. Parse to a small tree and build DOM nodes safely.
- * Formatting state deliberately carries between lines, as in regular NomadNet.
+/** Build DOM nodes from Micron tokens.
+ * NomadNet formatting carries over to the next line.
  */
 export function micronColor(value) {
   if (/^g[0-9]{2}$/.test(value || "")) {
@@ -11,7 +11,31 @@ export function micronColor(value) {
     : null;
 }
 
-/** Parse inline Micron constructs into data tokens rather than remote markup. */
+function fieldToken(description, value, style) {
+  const spec = description.split("|");
+  const flags = spec.length > 1 ? spec[0] : "";
+  const name = spec.length > 1 ? spec[1] : spec[0];
+  const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
+  return {
+    type: "field",
+    style: { ...style },
+    kind: flags.includes("^")
+      ? "radio"
+      : flags.includes("?")
+        ? "checkbox"
+        : flags.includes("!")
+          ? "password"
+          : "text",
+    name,
+    value,
+    choice: spec[2],
+    checked: spec[3] === "*",
+    width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
+    rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1))),
+  };
+}
+
+/** Tokenize inline links, fields and formatting. */
 function inline(text, state) {
   const result = [];
   let buffer = "";
@@ -89,27 +113,13 @@ function inline(text, state) {
         buffer += "`<";
         continue;
       }
-      const spec = text.slice(i, middle).split("|");
-      const flags = spec.length > 1 ? spec[0] : "";
-      const name = spec.length > 1 ? spec[1] : spec[0];
-      const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
-      result.push({
-        type: "field",
-        style: { ...state.style },
-        kind: flags.includes("^")
-          ? "radio"
-          : flags.includes("?")
-            ? "checkbox"
-            : flags.includes("!")
-              ? "password"
-              : "text",
-        name,
-        value: text.slice(middle + 1, end),
-        choice: spec[2],
-        checked: spec[3] === "*",
-        width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
-        rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1))),
-      });
+      result.push(
+        fieldToken(
+          text.slice(i, middle),
+          text.slice(middle + 1, end),
+          state.style,
+        ),
+      );
       i = end + 1;
     } else buffer += "`" + command;
   }
@@ -155,12 +165,21 @@ export function parseMicron(source) {
   const state = { style: {}, align: "left", depth: 0 };
   let literal = null,
     table = null;
+  let remaining = 10000;
+  function countLine() {
+    if (--remaining < 0)
+      throw new Error("This page has too many lines to render.");
+  }
+  function append(block) {
+    countLine();
+    document.blocks.push(block);
+  }
   for (let line of source.split("\n")) {
     if (line === "`=") {
       if (literal) literal = null;
       else {
         literal = { type: "pre", text: "", depth: state.depth };
-        document.blocks.push(literal);
+        append(literal);
       }
       continue;
     }
@@ -189,7 +208,7 @@ export function parseMicron(source) {
             { l: "left", c: "center", r: "right" }[options[1]] || state.align,
           maxWidth: Math.max(1, Math.min(1000, Number(options[2]) || 100)),
         };
-        document.blocks.push(table);
+        append(table);
       }
       continue;
     }
@@ -206,107 +225,112 @@ export function parseMicron(source) {
         );
         continue;
       }
+      countLine();
       table.rows.push(cells.map((cell) => inline(cell, state)));
       continue;
     }
-    let escaped = line.startsWith("\\"),
-      folded = null;
-    if (escaped) {
-      line = line.slice(1);
-      if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
-    }
-    if (!escaped && /^`[+-]>/.test(line)) {
-      folded = line[1] === "-";
-      line = line.slice(2);
-    }
-    if (!escaped && line.startsWith("<")) {
-      state.depth = 0;
-      line = line.slice(1);
-    }
-    const heading =
-      !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
-    if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
-      line = line.replace(/^>+/, "");
-    if (heading) {
-      state.depth = Math.min(20, heading[1].length);
-      line = heading[2];
-    }
-    if (heading && !line) continue;
-    if (!escaped && line.startsWith("-")) {
-      const divider = Array.from(line.trimEnd());
-      document.blocks.push({
-        type: "rule",
-        depth: state.depth,
-        marker: divider.length === 2 ? divider[1] : null,
-        style: { ...state.style },
-      });
-      continue;
-    }
-    if (!escaped && line.startsWith("`(")) {
-      const parts = line.slice(2, line.lastIndexOf(")")).split("`");
-      if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
-        const properties = Object.fromEntries(
-          parts.slice(1, -1).map((value) => value.split("=")),
-        );
-        document.blocks.push({
-          type: "image",
-          alt: parts[0].trim(),
-          target: parts.at(-1).trim(),
-          width: properties.w,
-          height: properties.h,
-          align:
-            {
-              c: "center",
-              l: "left",
-              r: "right",
-              center: "center",
-              left: "left",
-              right: "right",
-            }[properties.a] || state.align,
-          depth: state.depth,
-        });
-      }
-      continue;
-    }
-    if (!escaped && line.startsWith("`{")) {
-      const parts = line.slice(2, line.lastIndexOf("}")).split("`");
-      const interval = Number(parts[1]);
-      document.blocks.push({
-        type: "partial",
-        target: parts[0],
-        interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
-        fields: (parts[2] || "").split("|").filter(Boolean),
-        depth: state.depth,
-        align: state.align,
-      });
-      continue;
-    }
-    const previousStyle = heading ? { ...state.style } : null;
-    const tokens = inline(line, state);
-    if (heading) state.style = previousStyle;
-    const block = {
-      type: heading ? "heading" : "line",
-      depth: state.depth,
-      align: state.align,
-      inlines: tokens,
-    };
-    if (heading) {
-      block.anchor = tokens
-        .map((token) => token.text || token.label || "")
-        .join("")
-        .replace(/[^A-Za-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .toLowerCase();
-      block.folded = folded;
-    }
-    document.blocks.push(block);
-    if (document.blocks.length > 10000)
-      throw new Error("This page has too many lines to render.");
+    parseContentLine(line, state, append);
   }
   return document;
 }
 
-/** Apply the supported text-style properties to a locally created element. */
+function parseContentLine(line, state, append) {
+  let escaped = line.startsWith("\\"),
+    folded = null;
+  if (escaped) {
+    line = line.slice(1);
+    if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
+  }
+  if (!escaped && /^`[+-]>/.test(line)) {
+    folded = line[1] === "-";
+    line = line.slice(2);
+  }
+  if (!escaped && line.startsWith("<")) {
+    state.depth = 0;
+    line = line.slice(1);
+  }
+  const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
+  if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
+    line = line.replace(/^>+/, "");
+  if (heading) {
+    state.depth = Math.min(20, heading[1].length);
+    line = heading[2];
+  }
+  if (heading && !line) return;
+  if (!escaped && line.startsWith("-")) {
+    const divider = Array.from(line.trimEnd());
+    append({
+      type: "rule",
+      depth: state.depth,
+      marker: divider.length === 2 ? divider[1] : null,
+      style: { ...state.style },
+    });
+    return;
+  }
+  if (!escaped && line.startsWith("`(")) {
+    appendImage(line, state, append);
+    return;
+  }
+  if (!escaped && line.startsWith("`{")) {
+    const parts = line.slice(2, line.lastIndexOf("}")).split("`");
+    const interval = Number(parts[1]);
+    append({
+      type: "partial",
+      target: parts[0],
+      interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
+      fields: (parts[2] || "").split("|").filter(Boolean),
+      depth: state.depth,
+      align: state.align,
+    });
+    return;
+  }
+  const previousStyle = heading ? { ...state.style } : null;
+  const tokens = inline(line, state);
+  if (heading) state.style = previousStyle;
+  const block = {
+    type: heading ? "heading" : "line",
+    depth: state.depth,
+    align: state.align,
+    inlines: tokens,
+  };
+  if (heading) {
+    block.anchor = tokens
+      .map((token) => token.text || token.label || "")
+      .join("")
+      .replace(/[^A-Za-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .toLowerCase();
+    block.folded = folded;
+  }
+  append(block);
+}
+
+function appendImage(line, state, append) {
+  const parts = line.slice(2, line.lastIndexOf(")")).split("`");
+  if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
+    const properties = Object.fromEntries(
+      parts.slice(1, -1).map((value) => value.split("=")),
+    );
+    append({
+      type: "image",
+      alt: parts[0].trim(),
+      target: parts.at(-1).trim(),
+      width: properties.w,
+      height: properties.h,
+      align:
+        {
+          c: "center",
+          l: "left",
+          r: "right",
+          center: "center",
+          left: "left",
+          right: "right",
+        }[properties.a] || state.align,
+      depth: state.depth,
+    });
+  }
+}
+
 function styleElement(element, style = {}) {
   if (style.bold) element.style.fontWeight = "bold";
   if (style.italic) element.style.fontStyle = "italic";
@@ -458,6 +482,80 @@ export function disposeMicron(root) {
   }
 }
 
+function renderArt(parent, block, onLink) {
+  const element = document.createElement("div");
+  const grid = document.createElement("div");
+  grid.className = "micron-art-grid";
+  if (block.ascii) grid.classList.add("micron-ascii-grid");
+  for (const tokens of block.lines) {
+    const row = document.createElement("div");
+    appendTokens(row, tokens, onLink);
+    // Fallback fonts can give Braille glyphs a different advance than ASCII.
+    for (const span of row.querySelectorAll("span")) {
+      if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
+        continue;
+      const parts = span.textContent.split(/([\u2800-\u28ff])/);
+      span.replaceChildren();
+      for (const part of parts) {
+        if (!part) continue;
+        if (/^[\u2800-\u28ff]$/.test(part)) {
+          const cell = document.createElement("span");
+          cell.className = "micron-braille-cell";
+          cell.textContent = part;
+          span.append(cell);
+        } else span.append(document.createTextNode(part));
+      }
+    }
+    grid.append(row);
+  }
+  element.append(grid);
+  parent.append(element);
+  return element;
+}
+
+function renderImage(parent, block, onImage) {
+  const element = document.createElement("div");
+  const image = document.createElement("img");
+  image.alt = block.alt;
+  image.style.maxWidth = "100%";
+  image.style.objectFit = "contain";
+  for (const dimension of ["width", "height"]) {
+    const value = block[dimension];
+    if (value === "n") image.style[dimension] = "auto";
+    else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
+      image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
+    else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
+      image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
+  }
+  element.append(image);
+  parent.append(element);
+  if (onImage) onImage(block.target, image);
+  return element;
+}
+
+function renderTable(parent, block, onLink) {
+  const element = document.createElement("table");
+  element.style.maxWidth = `${block.maxWidth}ch`;
+  element.style.width = "100%";
+  element.style.tableLayout = "fixed";
+  if (block.align === "center") element.style.marginInline = "auto";
+  else if (block.align === "right") element.style.marginLeft = "auto";
+  block.rows.forEach((row, index) => {
+    const tr = document.createElement("tr");
+    row.forEach((tokens, column) => {
+      const td = document.createElement(
+        block.header && index === 0 ? "th" : "td",
+      );
+      td.style.textAlign = block.columns?.[column] || "left";
+      appendTokens(td, tokens, onLink);
+      tr.append(td);
+    });
+    element.append(tr);
+  });
+  parent.append(element);
+  return element;
+}
+
 /** Render parsed page blocks into the selected document root. */
 export function renderMicron(
   root,
@@ -479,33 +577,7 @@ export function renderMicron(
     let parent = folds.length ? folds[folds.length - 1].node : root;
     let element;
     if (block.type === "art") {
-      element = document.createElement("div");
-      const grid = document.createElement("div");
-      grid.className = "micron-art-grid";
-      if (block.ascii) grid.classList.add("micron-ascii-grid");
-      for (const tokens of block.lines) {
-        const row = document.createElement("div");
-        appendTokens(row, tokens, onLink);
-        // Fallback fonts can give Braille glyphs a different advance than ASCII.
-        for (const span of row.querySelectorAll("span")) {
-          if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
-            continue;
-          const parts = span.textContent.split(/([\u2800-\u28ff])/);
-          span.replaceChildren();
-          for (const part of parts) {
-            if (!part) continue;
-            if (/^[\u2800-\u28ff]$/.test(part)) {
-              const cell = document.createElement("span");
-              cell.className = "micron-braille-cell";
-              cell.textContent = part;
-              span.append(cell);
-            } else span.append(document.createTextNode(part));
-          }
-        }
-        grid.append(row);
-      }
-      element.append(grid);
-      parent.append(element);
+      element = renderArt(parent, block, onLink);
     } else if (block.type === "partial") {
       element = document.createElement("div");
       element.textContent = "Loading embedded page…";
@@ -513,24 +585,7 @@ export function renderMicron(
       if (onPartial) onPartial(block, element);
       else element.textContent = "Embedded page loading is unavailable";
     } else if (block.type === "image") {
-      element = document.createElement("div");
-      const image = document.createElement("img");
-      image.alt = block.alt;
-      image.style.maxWidth = "100%";
-      image.style.objectFit = "contain";
-      for (const dimension of ["width", "height"]) {
-        const value = block[dimension];
-        if (value === "n") image.style[dimension] = "auto";
-        else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
-          image.style[dimension] =
-            `${Math.min(100, Number(value.slice(0, -1)))}%`;
-        else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
-          image.style[dimension] =
-            `${value}${dimension === "width" ? "ch" : "em"}`;
-      }
-      element.append(image);
-      parent.append(element);
-      if (onImage) onImage(block.target, image);
+      element = renderImage(parent, block, onImage);
     } else if (block.type === "heading" && block.folded !== null) {
       const details = document.createElement("details");
       details.open = !block.folded;
@@ -558,25 +613,7 @@ export function renderMicron(
       element.textContent = block.marker.repeat(512);
       parent.append(element);
     } else if (block.type === "table") {
-      element = document.createElement("table");
-      element.style.maxWidth = `${block.maxWidth}ch`;
-      element.style.width = "100%";
-      element.style.tableLayout = "fixed";
-      if (block.align === "center") element.style.marginInline = "auto";
-      else if (block.align === "right") element.style.marginLeft = "auto";
-      block.rows.forEach((row, index) => {
-        const tr = document.createElement("tr");
-        row.forEach((tokens, column) => {
-          const td = document.createElement(
-            block.header && index === 0 ? "th" : "td",
-          );
-          td.style.textAlign = block.columns?.[column] || "left";
-          appendTokens(td, tokens, onLink);
-          tr.append(td);
-        });
-        element.append(tr);
-      });
-      parent.append(element);
+      element = renderTable(parent, block, onLink);
     } else {
       element = document.createElement(
         block.type === "pre"

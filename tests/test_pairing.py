@@ -8,14 +8,14 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import test_core  # noqa: F401, I001 - bootstrap local upstream paths first
 
 import RNS
 
-from pairing import Pairing, load_pairing_identity, validate_invite
+from pairing import CHUNK, Pairing, load_pairing_identity, validate_invite
 
 
 class PairingPolicyTests(unittest.TestCase):
@@ -55,6 +55,19 @@ class PairingPolicyTests(unittest.TestCase):
             **changes,
         }
 
+    def test_interrupted_requests_only_show_resend_advice_for_messages(self):
+        self.pairing.rpc_lock = threading.Lock()
+        link = self.pairing.link = Mock(status=RNS.Link.ACTIVE)
+        link.request.return_value = None
+        for path in ("attachment", "history", "send", "forward"):
+            with self.subTest(path=path), self.assertRaises(ValueError) as raised:
+                self.pairing.call("/api/messaging/" + path, {})
+            self.assertIn("interrupted", str(raised.exception))
+            self.assertEqual(
+                "sending again" in str(raised.exception), path in {"send", "forward"}
+            )
+        self.assertEqual(link.request.call_count, 4)
+
     def test_paired_desktop_can_request_local_discovery_scan(self):
         request = self.request("/api/settings/discovery/scan", body={})
         self.pairing._dispatch("desktop", request)
@@ -71,6 +84,67 @@ class PairingPolicyTests(unittest.TestCase):
             self.pairing.db.execute("SELECT count(*) FROM requests").fetchone()[0], 0
         )
         self.assertEqual(self.pairing.app.post.call_count, 2)
+
+    def test_finished_download_releases_slot_and_active_transfer_stays_alive(self):
+        pairing = self.pairing
+        peer = SimpleNamespace(hash=b"desktop")
+        pairing._device = Mock(return_value=(None, None, None, None, "desktop"))
+        pairing.uploads = {}
+        key = (peer.hash.hex(), "file")
+        pairing.downloads = {key: (10, b"a" * CHUNK + b"b", "owner")}
+
+        def read(offset, now):
+            with patch("pairing.time.monotonic", return_value=now):
+                return pairing._receive(
+                    "/rpc",
+                    {"op": "chunk", "id": "file", "offset": offset},
+                    None,
+                    None,
+                    peer,
+                    0,
+                )
+
+        self.assertEqual(read(0, 110), {"data": b"a" * CHUNK})
+        self.assertEqual(read(CHUNK, 160), {"data": b"b"})
+        self.assertFalse(pairing.downloads)
+
+    def test_upload_expiry_counts_idle_time_only(self):
+        pairing = self.pairing
+        pairing.uploads = {}
+        pairing.downloads = {}
+        key = ("desktop", "a" * 32)
+        data = {"id": key[1], "offset": 0, "data": b"abc"}
+        with patch("pairing.time.monotonic", return_value=10):
+            pairing._upload_chunk(key[0], data)
+        with patch("pairing.time.monotonic", return_value=110):
+            pairing._upload_chunk(key[0], {**data, "offset": 3})
+        with patch("pairing.time.monotonic", return_value=160):
+            pairing._expire_buffers()
+        self.assertEqual(pairing.uploads[key][1], b"abcabc")
+        with patch("pairing.time.monotonic", return_value=231):
+            pairing._expire_buffers()
+        self.assertFalse(pairing.uploads)
+
+    def test_revoking_a_device_releases_only_its_transfers(self):
+        pairing = self.pairing
+        pairing.links = {}
+        pairing.uploads = {("desktop", "first"): [], ("other", "second"): []}
+        pairing.downloads = dict(pairing.uploads)
+        pairing.revoke("desktop")
+        for buffers in (pairing.uploads, pairing.downloads):
+            self.assertEqual(list(buffers), [("other", "second")])
+
+    def test_full_journal_releases_database_writer(self):
+        db = self.pairing.db
+        with db:
+            db.executemany(
+                "INSERT INTO requests VALUES ('desktop', ?, 'digest', ?, NULL)",
+                ((str(i), time.time()) for i in range(10000)),
+            )
+        with self.assertRaisesRegex(ValueError, "journal is full"):
+            self.pairing._dispatch("desktop", self.request())
+        self.assertFalse(db.in_transaction)
+        self.pairing.app.post.assert_not_called()
 
     def test_mutations_are_deduplicated_and_changed_payload_rejected(self):
         request = self.request()

@@ -63,6 +63,18 @@ class Updates:
             else ("windows" if sys.platform == "win32" else "source")
         )
         self.state = {"checked": 0, "latest": None, "dismissed": ""}
+        self._load_state()
+        self.phase = "idle"
+        self.error = ""
+        self.downloaded = 0
+
+    @property
+    def asset_name(self):
+        return (
+            "ciXnet-debug.apk" if self.platform == "android" else "ciXnet-windows.zip"
+        )
+
+    def _load_state(self):
         try:
             cached = json.loads(self.path.read_text("utf-8"))
             checked = cached["checked"]
@@ -75,10 +87,10 @@ class Updates:
                 asset = latest.get("asset")
                 if latest["url"] != RELEASES + "/tag/" + tag:
                     raise ValueError("Invalid cached release URL")
-                if asset:
+                if asset is not None:
                     name = asset["name"]
                     if (
-                        name not in ("ciXnet-debug.apk", "ciXnet-windows.zip")
+                        name != self.asset_name
                         or asset["url"] != f"{RELEASES}/download/{tag}/{name}"
                         or not re.fullmatch(r"[0-9a-f]{64}", asset["sha256"])
                         or type(asset["size"]) is not int
@@ -90,11 +102,8 @@ class Updates:
                 latest=latest,
                 dismissed=str(cached.get("dismissed", ""))[:64],
             )
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
             pass
-        self.phase = "idle"
-        self.error = ""
-        self.downloaded = 0
 
     def _save(self):
         temporary = self.path.with_suffix(".tmp")
@@ -196,9 +205,7 @@ class Updates:
         version_number(tag)
         if release.get("draft") or release.get("prerelease"):
             raise ValueError("This release is not a stable version")
-        asset_name = (
-            "ciXnet-debug.apk" if self.platform == "android" else "ciXnet-windows.zip"
-        )
+        asset_name = self.asset_name
         asset = next(
             (
                 item
@@ -288,12 +295,15 @@ class Updates:
                 raise ValueError("Download and verify the update first")
             asset = self.state["latest"]["asset"]
             package = self.directory / asset["name"]
-            with package.open("rb") as downloaded:
-                if (
-                    hashlib.file_digest(downloaded, "sha256").hexdigest()
-                    != asset["sha256"]
-                ):
+            try:
+                with package.open("rb") as downloaded:
+                    digest = hashlib.file_digest(downloaded, "sha256").hexdigest()
+                if digest != asset["sha256"]:
                     raise ValueError("The downloaded update has changed")
+            except (OSError, ValueError):
+                self.phase = "idle"
+                self.downloaded = 0
+                raise
             if self.android_installer:
                 self.android_installer(str(package))
             elif sys.platform == "win32" and getattr(sys, "frozen", False):

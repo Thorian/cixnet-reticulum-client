@@ -13,6 +13,7 @@ public final class RadioLocation implements LocationListener {
   private final LocationManager manager;
   private volatile boolean requested;
   private boolean active;
+  private boolean closed;
   private volatile Location latest;
   private volatile String error = "Waiting for location";
   private final Runnable finish = this::finishFix;
@@ -29,7 +30,7 @@ public final class RadioLocation implements LocationListener {
   }
 
   public void resume() {
-    if (!requested || active) return;
+    if (closed || !requested || active) return;
     try {
       if (service.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
               != PackageManager.PERMISSION_GRANTED
@@ -45,7 +46,7 @@ public final class RadioLocation implements LocationListener {
   }
 
   private void requestFix() {
-    if (!active) return;
+    if (!requested || !active) return;
     finishFix();
     int providers = 0;
     for (String provider :
@@ -65,6 +66,7 @@ public final class RadioLocation implements LocationListener {
 
   @Override
   public void onLocationChanged(Location location) {
+    if (!requested || !active) return;
     latest = new Location(location);
     error = "";
     if (location.hasAccuracy() && location.getAccuracy() <= 100) finishFix();
@@ -90,12 +92,24 @@ public final class RadioLocation implements LocationListener {
     requested = false;
     main.post(
         () -> {
-          main.removeCallbacks(refresh);
-          finishFix();
-          active = false;
-          latest = null;
+          if (closed || requested) return;
+          clearLocation();
           service.locationForeground(false);
         });
+  }
+
+  // Called on the service thread. A queued stop must not restart foreground mode.
+  void close() {
+    closed = true;
+    requested = false;
+    clearLocation();
+  }
+
+  private void clearLocation() {
+    main.removeCallbacks(refresh);
+    active = false;
+    latest = null;
+    finishFix();
   }
 
   @Override

@@ -77,64 +77,66 @@ class SourceRecordingClient:
         content_type = next(
             (v for k, v in response.headers if k.lower() == "content-type"), ""
         )
-        source_id = None
         if (
-            request.method != "HEAD"
-            and 200 <= response.status < 300
-            and "html" in content_type.lower()
+            request.method == "HEAD"
+            or not 200 <= response.status < 300
+            or "html" not in content_type.lower()
         ):
-            with self.lock:
-                self.sources.pop(request.target, None)
-                self.sources[request.target] = (
-                    response.body if len(response.body) <= 1024 * 1024 else None
-                )
-                source_id = secrets.token_hex(16)
-                self.source_versions[source_id] = (
-                    request.target,
-                    self.sources[request.target],
-                )
-                while len(self.source_versions) > 8:
-                    self.source_versions.pop(next(iter(self.source_versions)))
-                while len(self.sources) > 8:
-                    self.sources.pop(next(iter(self.sources)))
-                self._trim_sources()
-        if (
-            self.bridge_markup
-            and request.method != "HEAD"
-            and 200 <= response.status < 300
-            and "html" in content_type.lower()
-        ):
-            encoded = any(
-                k.lower() == "content-encoding" and v.lower() != "identity"
-                for k, v in response.headers
+            return response
+        source_id = self._record_source(request.target, response.body)
+        if self.bridge_markup:
+            response = self._inject_bridge(response, source_id)
+        if self.closed.is_set():
+            raise ConnectionError("This browser bridge was closed")
+        return response
+
+    def _record_source(self, target, body):
+        with self.lock:
+            if self.closed.is_set():
+                raise ConnectionError("This browser bridge was closed")
+            self.sources.pop(target, None)
+            self.sources[target] = body if len(body) <= 1024 * 1024 else None
+            source_id = secrets.token_hex(16)
+            self.source_versions[source_id] = (
+                target,
+                self.sources[target],
             )
-            if not encoded:
-                body = response.body
-                closing = body.lower().find(b"</head>")
-                if closing < 0:
-                    closing = 0
-                body = (
-                    body[:closing]
-                    + self.bridge_markup.replace(
-                        b"__CIXNET_SOURCE__", (source_id or "").encode()
+            while len(self.source_versions) > 8:
+                self.source_versions.pop(next(iter(self.source_versions)))
+            while len(self.sources) > 8:
+                self.sources.pop(next(iter(self.sources)))
+            self._trim_sources()
+            return source_id
+
+    def _inject_bridge(self, response, source_id):
+        encoded = any(
+            k.lower() == "content-encoding" and v.lower() != "identity"
+            for k, v in response.headers
+        )
+        if not encoded:
+            body = response.body
+            closing = body.lower().find(b"</head>")
+            if closing < 0:
+                closing = 0
+            body = (
+                body[:closing]
+                + self.bridge_markup.replace(b"__CIXNET_SOURCE__", source_id.encode())
+                + body[closing:]
+            )
+            response = replace(
+                response,
+                body=body,
+                headers=[
+                    (
+                        k,
+                        bridge_script_policy(v, self.bridge_source)
+                        if k.lower() == "content-security-policy" and self.bridge_source
+                        else v,
                     )
-                    + body[closing:]
-                )
-                response = replace(
-                    response,
-                    body=body,
-                    headers=[
-                        (
-                            k,
-                            bridge_script_policy(v, self.bridge_source)
-                            if k.lower() == "content-security-policy"
-                            and self.bridge_source
-                            else v,
-                        )
-                        for k, v in response.headers
-                        if k.lower() != "content-length"
-                    ],
-                )
+                    for k, v in response.headers
+                    if k.lower() != "content-length"
+                ],
+            )
         return response
 
     def _trim_sources(self):
@@ -295,7 +297,7 @@ class WebServices:
         return self.servers(owner)
 
     def canonical(self, owner, value):
-        """Resolve only explicitly pinned suffixes; discovery is never trust."""
+        """Resolve names through the DNS server saved for their suffix."""
         if re.fullmatch(r"[0-9a-fA-F]{32}:/.*", value):
             return value
         is_html = value.startswith("nomadpl://")

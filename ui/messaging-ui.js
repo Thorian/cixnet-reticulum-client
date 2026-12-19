@@ -21,7 +21,7 @@ import {
   messageActions,
 } from "./conversation-actions.js";
 import { beginActivity } from "./activity.js";
-/** Conversations and LXMF UI. Transport work stays in the Python service. */
+/** Conversations and attachments */
 import { conversationMatches } from "./conversation-search.js";
 import { deliveryStatus } from "./delivery-status.js";
 import {
@@ -59,6 +59,8 @@ let searchContext = null;
 let contextVersion = 0;
 let conversationSearch = null;
 let recentMessages = [];
+let historyRequest = 0;
+let appliedHistory = 0;
 
 /** Fetch all-history matches only after typing pauses, ignoring stale responses. */
 function scheduleSearch(query) {
@@ -88,7 +90,7 @@ function scheduleSearch(query) {
   }, 250);
 }
 
-/** Opening an old hit loads its conversation context instead of losing it at the snapshot limit. */
+/** Older search results can fall outside the loaded message history. */
 async function openSearchResult(message) {
   const owner = model.active?.id;
   const version = ++contextVersion;
@@ -125,8 +127,6 @@ export function initMessaging(callbacks) {
   onBack = callbacks.onBack;
   $("compose").onclick = showCompose;
   document.addEventListener("click", (event) => {
-    /** Dismiss the attachment menu when the user clicks outside its controls. */
-
     if (!event.target.closest(".attachment-controls")) closeAttachmentMenu();
     if (!event.target.closest(".message-actions"))
       document
@@ -134,8 +134,6 @@ export function initMessaging(callbacks) {
         .forEach((menu) => (menu.open = false));
   });
   document.addEventListener("keydown", (event) => {
-    /** Dismiss an open attachment menu when Escape is pressed. */
-
     if (
       event.key === "Escape" &&
       $("attachment-menu") &&
@@ -158,8 +156,10 @@ export async function activateMessaging(profile) {
 export async function refreshHistory() {
   const owner = model.active?.id;
   if (!owner) return;
+  const request = ++historyRequest;
   const result = await api("messaging/history", { owner });
-  if (model.active?.id !== owner) return;
+  if (model.active?.id !== owner || request <= appliedHistory) return;
+  appliedHistory = request;
   recentMessages = result.messages;
   if (
     searchContext?.owner === owner &&
@@ -274,37 +274,32 @@ export function renderConversations() {
       ${model.ownAddress ? `<p>Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}
     </div>`;
   }
-  for (const {
-    message,
-    name,
-    avatar,
-    pinned,
-    date,
-    preference,
-    muted,
-  } of rows) {
-    const button = document.createElement("button");
-    button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
-    button.title = name;
-    applyChatColor(button, preference.color);
-    const timestamp = new Date(message.timestamp * 1000);
-    const time = date
-      ? `<time datetime="${timestamp.toISOString()}" title="${escapeHTML(timestamp.toLocaleString())}">${escapeHTML(date)}</time>`
-      : "";
-    button.innerHTML = `<span class="avatar">${avatar}</span>
-      <span class="conversation-label"><span class="conversation-heading"><strong>${pinned ? "★ " : ""}${escapeHTML(name)}</strong>${muted ? `<span class="chat-muted" title="Notifications muted" aria-label="Notifications muted">🔕</span>` : ""}${preference.unread ? `<span class="chat-unread" aria-label="${preference.unread} unread messages">${preference.unread}</span>` : ""}${time}</span>
-      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span>`;
-    /** Open the conversation associated with this row. */
-    button.onclick = () =>
-      message.id &&
-      (query || (model.pinnedContacts || []).includes(message.peer))
-        ? openSearchResult(message)
-        : openConversation(message.peer);
-    $("list-content").append(button);
-  }
+  for (const row of rows) list.append(conversationButton(row, query));
   if ($("list-content").firstElementChild)
     $("list-content").firstElementChild.dataset.conversationList = "true";
   list.scrollTop = scrollTop;
+}
+
+function conversationButton(
+  { message, name, avatar, pinned, date, preference, muted },
+  query,
+) {
+  const button = document.createElement("button");
+  button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
+  button.title = name;
+  applyChatColor(button, preference.color);
+  const timestamp = new Date(message.timestamp * 1000);
+  const time = date
+    ? `<time datetime="${timestamp.toISOString()}" title="${escapeHTML(timestamp.toLocaleString())}">${escapeHTML(date)}</time>`
+    : "";
+  button.innerHTML = `<span class="avatar">${avatar}</span>
+      <span class="conversation-label"><span class="conversation-heading"><strong>${pinned ? "★ " : ""}${escapeHTML(name)}</strong>${muted ? `<span class="chat-muted" title="Notifications muted" aria-label="Notifications muted">🔕</span>` : ""}${preference.unread ? `<span class="chat-unread" aria-label="${preference.unread} unread messages">${preference.unread}</span>` : ""}${time}</span>
+      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span>`;
+  button.onclick = () =>
+    message.id && (query || (model.pinnedContacts || []).includes(message.peer))
+      ? openSearchResult(message)
+      : openConversation(message.peer);
+  return button;
 }
 
 /** Show one peer's messages and start with a clean attachment draft. */
@@ -335,6 +330,27 @@ export function openConversation(peer, context = null) {
   model.conversation = peer;
   model.draftPeer = peer;
   document.querySelector(".app-body").classList.add("mobile-content");
+  renderChatForm(peer);
+  bindChatActions(peer);
+  setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
+  conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
+  $("send-form").onsubmit = sendMessage;
+  textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
+  $("message-body").oninput = () => {
+    const field = $("message-body");
+    field.style.height = "auto";
+    field.style.height = `${Math.min(160, Math.max(44, field.scrollHeight + 2))}px`;
+  };
+  $("message-body").oninput();
+  $("message-body").onkeydown = (event) => sendOnEnter(event, $("send-form"));
+  bindFilePickers();
+  bindRecorder(peer);
+  bindCamera(peer);
+  renderMessages();
+  renderConversations();
+}
+
+function renderChatForm(peer) {
   $("detail").innerHTML = `<header class="chat-header">
     <button id="chat-back" aria-label="Back to contacts">←</button>
     <button id="chat-contact" class="chat-contact" title="View contact announce" aria-label="View contact announce"><span id="chat-peer-avatar" class="avatar">${peerAvatar(peer)}</span>
@@ -352,6 +368,9 @@ export function openConversation(peer, context = null) {
       <input type="file" id="camera-picker" accept="image/*" capture="user" hidden>
       </div><button class="primary" id="send-message" aria-label="Send message" title="Send message"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button></div></div>
       <p id="send-error" role="alert" class="error"></p></form>`;
+}
+
+function bindChatActions(peer) {
   $("send-form").hidden = (model.blockedContacts || []).includes(peer);
   $("chat-contact").onclick = () =>
     document.dispatchEvent(
@@ -393,35 +412,49 @@ export function openConversation(peer, context = null) {
       },
     ),
   );
-  setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
-  conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
-  $("send-form").onsubmit = sendMessage;
-  textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
-  /** Resize the composer within its allowed height as text changes. */
-  $("message-body").oninput = () => {
-    const field = $("message-body");
-    field.style.height = "auto";
-    field.style.height = `${Math.min(160, Math.max(44, field.scrollHeight + 2))}px`;
-  };
-  $("message-body").oninput();
-  $("message-body").onkeydown = (event) => sendOnEnter(event, $("send-form"));
-  /** Toggle the attachment menu and its accessible expanded state. */
+}
+
+function bindFilePickers() {
   $("attach-open").onclick = () => {
     const menu = $("attachment-menu");
     menu.hidden = !menu.hidden;
     $("attach-open").setAttribute("aria-expanded", String(!menu.hidden));
     if (!menu.hidden) $("attach-file").focus();
   };
-  /** Open the generic file picker after closing the attachment menu. */
   $("attach-file").onclick = () => {
     closeAttachmentMenu();
     $("file-picker").click();
   };
-  /** Open the image picker after closing the attachment menu. */
   $("attach-image").onclick = () => {
     closeAttachmentMenu();
     $("image-picker").click();
   };
+  for (const [id, image] of [
+    ["file-picker", false],
+    ["image-picker", true],
+  ]) {
+    $(id).onchange = () => {
+      const added = [...$(id).files].map((file) => ({
+        file,
+        original: file,
+        image,
+        sizeChoice: "original",
+      }));
+      try {
+        if (selectedFiles.length + added.length > 8)
+          throw new Error("Choose at most 8 attachments.");
+        selectedFiles.push(...added);
+        renderSelectedFiles();
+        $("send-error").textContent = "";
+      } catch (error) {
+        $("send-error").textContent = error.message;
+      }
+      $(id).value = "";
+    };
+  }
+}
+
+function bindRecorder(peer) {
   $("record-audio").onclick = () => {
     closeAttachmentMenu();
     const owner = model.active.id;
@@ -444,8 +477,10 @@ export function openConversation(peer, context = null) {
       }
     });
   };
+}
+
+function bindCamera(peer) {
   const cameraOwner = model.active.id;
-  /** Attach a captured image only while its original identity and conversation remain active. */
   const addPhoto = (file) => {
     if (model.active?.id !== cameraOwner || model.conversation !== peer) return;
     if (selectedFiles.length >= 8) {
@@ -460,46 +495,17 @@ export function openConversation(peer, context = null) {
     });
     renderSelectedFiles();
   };
-  /** Add the selected capture and reset the picker for a later selection. */
   $("camera-picker").onchange = () => {
     const file = $("camera-picker").files[0];
     if (file) addPhoto(file);
     $("camera-picker").value = "";
   };
-  /** Choose the native capture picker or desktop camera flow for this device. */
   $("take-photo").onclick = () => {
     closeAttachmentMenu();
-    /** Open the platform image-capture picker when that control is available. */
     const picker = () => $("camera-picker")?.click();
     if (/Android|iPhone|iPad/i.test(navigator.userAgent)) picker();
     else openCamera(addPhoto, picker);
   };
-  for (const [id, image] of [
-    ["file-picker", false],
-    ["image-picker", true],
-  ]) {
-    /** Validate newly picked files before adding them to the current draft. */
-    $(id).onchange = () => {
-      const added = [...$(id).files].map((file) => ({
-        file,
-        original: file,
-        image,
-        sizeChoice: "original",
-      }));
-      try {
-        if (selectedFiles.length + added.length > 8)
-          throw new Error("Choose at most 8 attachments.");
-        selectedFiles.push(...added);
-        renderSelectedFiles();
-        $("send-error").textContent = "";
-      } catch (error) {
-        $("send-error").textContent = error.message;
-      }
-      $(id).value = "";
-    };
-  }
-  renderMessages();
-  renderConversations();
 }
 
 /** Display attachment drafts and their remove or image-size controls. */
@@ -532,7 +538,6 @@ function renderSelectedFiles() {
       }
       size.value = item.sizeChoice;
       size.disabled = item.processing;
-      /** Create the requested image-size copy while keeping the original available. */
       size.onchange = async () => {
         item.sizeChoice = size.value;
         item.processing = true;
@@ -592,12 +597,10 @@ export async function sendMessage(event) {
     ...$("send-form").querySelectorAll("input, textarea, select, button"),
   ];
   controls.forEach((control) => {
-    /** Prevent duplicate composer actions while the message is being submitted. */
-
     control.disabled = true;
   });
   $("send-error").textContent = "";
-  /** Check whether the original composer still owns this asynchronous send result. */
+  // Reopening the same peer creates a different form.
   const stillHere = () =>
     model.active?.id === owner &&
     model.conversation === peer &&
@@ -673,6 +676,41 @@ function createMessageBubble(message, rowSignature) {
   const content = document.createElement("p");
   // Message content is text, never executable HTML.
   content.textContent = message.content;
+  const meta = deliveryDetails(message);
+  if (message.reply) {
+    const quote = document.createElement("blockquote");
+    quote.className = "message-quote";
+    quote.textContent = message.reply.quote || "Attachment";
+    bubble.append(quote);
+  }
+  meta.append(bubbleActions(message));
+  bubble.append(content);
+  for (const item of message.attachments || [])
+    bubble.append(attachmentView(model.active.id, message.id, item));
+  bubble.append(meta);
+  if (message.reactions?.length) bubble.append(reactionChips(message));
+  if (message.direction === "out" && message.send_progress) {
+    const work = document.createElement("div");
+    work.className = "message-work";
+    const label = document.createElement("span");
+    const bar = document.createElement("progress");
+    bar.max = 100;
+    if (message.send_progress.phase === "stamping") {
+      label.textContent = "Generating stamp…";
+    } else {
+      const percent = message.send_progress.percent;
+      label.textContent =
+        percent > 0 ? `Sending… ${percent}%` : "Connecting and sending…";
+      if (percent > 0) bar.value = percent;
+    }
+    bar.setAttribute("aria-label", label.textContent);
+    work.append(label, bar);
+    bubble.append(work);
+  }
+  return bubble;
+}
+
+function deliveryDetails(message) {
   const meta = document.createElement("small");
   const status = deliveryStatus(message.status);
   const time = document.createElement("span");
@@ -704,7 +742,6 @@ function createMessageBubble(message, rowSignature) {
     cancel.setAttribute("aria-label", "Stop retries");
     cancel.title =
       "Stops pending work; already delivered copies cannot be recalled";
-    /** Cancel this queued outgoing message and refresh its displayed state. */
     cancel.onclick = async () => {
       try {
         await api("messaging/cancel", {
@@ -719,69 +756,41 @@ function createMessageBubble(message, rowSignature) {
     };
     meta.append(cancel);
   }
-  if (message.reply) {
-    const quote = document.createElement("blockquote");
-    quote.className = "message-quote";
-    quote.textContent = message.reply.quote || "Attachment";
-    bubble.append(quote);
-  }
-  meta.append(
-    messageActions(message, {
-      Reply: () => {
-        replyTo = message;
-        renderReplyPreview();
-        $("message-body")?.focus();
-      },
-      Info: () => chatInfo(message.peer, message),
-      Copy: () => copyMessage(message),
-      Forward: () => forwardMessage(message, refreshHistory, openConversation),
-      Delete: () =>
-        deleteHistory(message.peer, message, async () => {
-          searchVersion++;
-          searchState = { key: "", matches: [] };
-          if (searchContext)
-            searchContext.messages = searchContext.messages.filter(
-              (item) => item.id !== message.id,
-            );
-          if (replyTo?.id === message.id) {
-            replyTo = null;
-            renderReplyPreview();
-          }
-          await refreshHistory();
-          renderConversations();
-          renderMessages();
-        }),
-      React: () =>
-        reactToMessage(message, async () => {
-          await refreshHistory();
-          renderMessages();
-        }),
-    }),
-  );
-  bubble.append(content);
-  for (const item of message.attachments || [])
-    bubble.append(attachmentView(model.active.id, message.id, item));
-  bubble.append(meta);
-  if (message.reactions?.length) bubble.append(reactionChips(message));
-  if (message.direction === "out" && message.send_progress) {
-    const work = document.createElement("div");
-    work.className = "message-work";
-    const label = document.createElement("span");
-    const bar = document.createElement("progress");
-    bar.max = 100;
-    if (message.send_progress.phase === "stamping") {
-      label.textContent = "Generating stamp…";
-    } else {
-      const percent = message.send_progress.percent;
-      label.textContent =
-        percent > 0 ? `Sending… ${percent}%` : "Connecting and sending…";
-      if (percent > 0) bar.value = percent;
-    }
-    bar.setAttribute("aria-label", label.textContent);
-    work.append(label, bar);
-    bubble.append(work);
-  }
-  return bubble;
+  return meta;
+}
+
+function bubbleActions(message) {
+  return messageActions(message, {
+    Reply: () => {
+      replyTo = message;
+      renderReplyPreview();
+      $("message-body")?.focus();
+    },
+    Info: () => chatInfo(message.peer, message),
+    Copy: () => copyMessage(message),
+    Forward: () => forwardMessage(message, refreshHistory, openConversation),
+    Delete: () =>
+      deleteHistory(message.peer, message, async () => {
+        searchVersion++;
+        searchState = { key: "", matches: [] };
+        if (searchContext)
+          searchContext.messages = searchContext.messages.filter(
+            (item) => item.id !== message.id,
+          );
+        if (replyTo?.id === message.id) {
+          replyTo = null;
+          renderReplyPreview();
+        }
+        await refreshHistory();
+        renderConversations();
+        renderMessages();
+      }),
+    React: () =>
+      reactToMessage(message, async () => {
+        await refreshHistory();
+        renderMessages();
+      }),
+  });
 }
 
 /** Fetch a missing unread row without replacing the open composer or its files. */
@@ -816,6 +825,34 @@ function refreshChatAppearance() {
   const label = $("chat-peer-status");
   if (label)
     label.textContent = `${model.conversation} · Encrypted LXMF${isMuted(preference) ? " · Notifications muted" : ""}`;
+}
+
+function updateBubble(message, rowSignature, old) {
+  let bubble = createMessageBubble(message, rowSignature);
+  if (old) {
+    // Delivery status and reactions can change without replacing loaded media.
+    const sameAttachments =
+      JSON.stringify(message.attachments || []) === old.dataset.attachments;
+    const previews = [...old.querySelectorAll(":scope > .attachment")];
+    if (sameAttachments && previews.length) {
+      old.className = bubble.className;
+      old.dataset.signature = rowSignature;
+      for (const child of [...old.children]) {
+        if (!child.classList.contains("attachment")) child.remove();
+      }
+      for (const child of [...bubble.children]) {
+        if (child.classList.contains("attachment")) continue;
+        if (child.tagName === "P" || child.tagName === "BLOCKQUOTE")
+          old.insertBefore(child, previews[0]);
+        else old.append(child);
+      }
+      bubble = old;
+    } else {
+      clearAttachmentPreviews(old);
+      old.replaceWith(bubble);
+    }
+  }
+  return bubble;
 }
 
 /** Render the active peer's history with safe text and bounded attachment controls. */
@@ -860,31 +897,8 @@ export function renderMessages() {
       previous.delete(message.id);
       continue;
     }
-    let bubble = createMessageBubble(message, rowSignature);
-    if (old) {
-      // Delivery status and reactions can change without replacing loaded media.
-      const sameAttachments =
-        JSON.stringify(message.attachments || []) === old.dataset.attachments;
-      const previews = [...old.querySelectorAll(":scope > .attachment")];
-      if (sameAttachments && previews.length) {
-        old.className = bubble.className;
-        old.dataset.signature = rowSignature;
-        for (const child of [...old.children]) {
-          if (!child.classList.contains("attachment")) child.remove();
-        }
-        for (const child of [...bubble.children]) {
-          if (child.classList.contains("attachment")) continue;
-          if (child.tagName === "P" || child.tagName === "BLOCKQUOTE")
-            old.insertBefore(child, previews[0]);
-          else old.append(child);
-        }
-        bubble = old;
-      } else {
-        clearAttachmentPreviews(old);
-        old.replaceWith(bubble);
-      }
-      previous.delete(message.id);
-    }
+    const bubble = updateBubble(message, rowSignature, old);
+    previous.delete(message.id);
     if (box.children[index] !== bubble)
       box.insertBefore(bubble, box.children[index] || null);
     index++;
@@ -918,7 +932,6 @@ export function showCompose() {
     <p class="muted">Use the recipient’s messaging address, not their identity hash.</p>
     <p class="error" id="compose-error"></p><button class="primary">Open conversation</button></form>
     ${model.ownAddress ? `<p class="muted">Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}`;
-  /** Validate the destination before opening its conversation. */
   $("conversation-form").onsubmit = (event) => {
     event.preventDefault();
     const peer = $("destination").value.trim().toLowerCase();
@@ -947,6 +960,7 @@ export function clearMessageDraft() {
   contextVersion++;
   searchState = { key: "", matches: [] };
   searchContext = null;
+  appliedHistory = historyRequest;
   recentMessages = [];
   conversationSearch = null;
   selectedFiles = [];

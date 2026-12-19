@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.12 — Field test
+
+- Fixed a chat search bug where pressing Enter twice loaded two results at once.
+- Paired devices now show resend advice only for interrupted sends and forwards.
+- Windows updates preserve older backup folders and allow failed downloads to be retried.
+- Fixed cleanup after a failed identity save and during gateway shutdown.
+- Active file transfers between paired devices no longer time out while data is moving.
+
 ## 0.2.11 — 16 December 2026
 
 - Close a failed NomadNet browser connection so the next page request establishes a fresh link instead of reusing a connection left stale by a remote restart.

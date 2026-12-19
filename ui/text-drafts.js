@@ -9,6 +9,8 @@ export class TextDrafts {
       this.timer = setTimeout(() => this.flush(), 400);
     };
     this.saved = new Map();
+    this.unsaved = new Map();
+    this.revision = 0;
     this.key = null;
     this.input = null;
   }
@@ -17,17 +19,18 @@ export class TextDrafts {
     if (this.key === key && this.input === input) return;
     this.flush();
     this.input?.removeEventListener?.("input", this.changed);
+    const revision = ++this.revision;
     this.key = key;
     this.input = input;
     input.value = key ? this.saved.get(key) || "" : "";
     input.addEventListener?.("input", this.changed);
-    if (key && this.store && !this.saved.has(key)) {
+    if (key && this.store && !this.saved.has(key) && !this.unsaved.has(key)) {
       const initial = input.value;
       this.pending
         .then(() => this.store.load(key))
         .then((text) => {
           if (
-            this.key !== key ||
+            revision !== this.revision ||
             this.input !== input ||
             input.value !== initial
           )
@@ -38,7 +41,7 @@ export class TextDrafts {
             input.dispatchEvent(new Event("input"));
         })
         .catch((error) => {
-          if (this.key === key && this.input === input) this.store.error(error);
+          if (revision === this.revision) this.store.error(error);
         });
     }
   }
@@ -46,11 +49,19 @@ export class TextDrafts {
   write(key, text) {
     if (text) this.saved.set(key, text);
     else this.saved.delete(key);
-    if (this.store) {
-      this.pending = this.pending
-        .then(() => this.store.save(key, text))
-        .catch(this.store.error);
-    }
+    if (this.key === key) this.revision++;
+    if (!this.store) return;
+    const change = { text, failed: false };
+    this.unsaved.set(key, change);
+    this.pending = this.pending.then(async () => {
+      try {
+        await this.store.save(key, text);
+        if (this.unsaved.get(key) === change) this.unsaved.delete(key);
+      } catch (error) {
+        change.failed = true;
+        this.store.error(error);
+      }
+    });
   }
 
   flush() {
@@ -61,6 +72,9 @@ export class TextDrafts {
       this.input.value !== (this.saved.get(this.key) || "")
     )
       this.write(this.key, this.input.value);
+    for (const [key, change] of this.unsaved) {
+      if (change.failed) this.write(key, change.text);
+    }
     return this.pending;
   }
 
@@ -81,6 +95,8 @@ export class TextDrafts {
   clear() {
     this.flush();
     this.input?.removeEventListener?.("input", this.changed);
+    this.revision++;
+    this.unsaved.clear();
     this.saved.clear();
     this.key = this.input = null;
   }

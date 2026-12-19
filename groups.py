@@ -143,12 +143,11 @@ class Groups:
             )
             if read and hub and room:
                 # A row watermark also handles messages with equal timestamps.
-                changed = self.db.execute(
+                self.db.execute(
                     "INSERT INTO room_reads VALUES(?,?,?,COALESCE((SELECT MAX(rowid) FROM events WHERE owner=? AND hub=? AND room=?),0)) ON CONFLICT(owner,hub,room) DO UPDATE SET last_event=excluded.last_event WHERE excluded.last_event>room_reads.last_event",
                     (owner, hub, room, owner, hub, room),
-                ).rowcount
-                if changed:
-                    self.db.commit()
+                )
+                self.db.commit()
             unread, activity = {}, {}
             for address, channel, count, latest in self.db.execute(
                 "SELECT e.hub,e.room,SUM(CASE WHEN e.sender<>? AND e.rowid>COALESCE(r.last_event,0) THEN 1 ELSE 0 END),MAX(e.received) FROM events e LEFT JOIN room_reads r ON r.owner=e.owner AND r.hub=e.hub AND r.room=e.room WHERE e.owner=? AND rrc_message_kind(e.kind,e.body) IN (20,22) GROUP BY e.hub,e.room",
@@ -195,32 +194,6 @@ class Groups:
                     }
                 )
             saved_addresses = {item["address"] for item in hubs}
-            messages = []
-            if hub:
-                rows = self.db.execute(
-                    "SELECT mid,room,sender,nick,body,kind,received,confirmed FROM events WHERE owner=? AND hub=? AND room IN (?, '*') ORDER BY received DESC LIMIT 200",
-                    (owner, hub, room or "*"),
-                )
-                messages = [
-                    dict(
-                        zip(
-                            (
-                                "id",
-                                "room",
-                                "sender",
-                                "nick",
-                                "body",
-                                "kind",
-                                "received",
-                                "confirmed",
-                            ),
-                            row,
-                        )
-                    )
-                    for row in rows
-                ][::-1]
-                for message in messages:
-                    message["kind"] = message_kind(message["kind"], message["body"])
             return {
                 "hubs": hubs
                 + [
@@ -228,9 +201,25 @@ class Groups:
                     for address, item in cached.items()
                     if address not in saved_addresses
                 ],
-                "messages": messages,
+                "messages": self._room_messages(owner, hub, room),
                 "fetch": self.catalog.status(owner),
             }
+
+    def _room_messages(self, owner, hub, room):
+        if not hub:
+            return []
+        rows = self.db.execute(
+            "SELECT mid,room,sender,nick,body,kind,received,confirmed FROM events "
+            "WHERE owner=? AND hub=? AND room IN (?, '*') "
+            "ORDER BY received DESC,rowid DESC LIMIT 200",
+            (owner, hub, room or "*"),
+        )
+        keys = ("id", "room", "sender", "nick", "body", "kind", "received", "confirmed")
+        messages = [dict(zip(keys, row)) for row in rows]
+        for message in messages:
+            message["kind"] = message_kind(message["kind"], message["body"])
+        messages.reverse()
+        return messages
 
     def connect(self, owner, address, name=None):
         profile = self._profile(owner)
@@ -402,7 +391,7 @@ class Groups:
                 )
             # A busy room cannot make memory or disk history grow indefinitely.
             self.db.execute(
-                "DELETE FROM events WHERE owner=? AND rowid NOT IN (SELECT rowid FROM events WHERE owner=? ORDER BY received DESC LIMIT 10000)",
+                "DELETE FROM events WHERE owner=? AND rowid NOT IN (SELECT rowid FROM events WHERE owner=? ORDER BY received DESC,rowid DESC LIMIT 10000)",
                 (session.owner, session.owner),
             )
             self.db.commit()

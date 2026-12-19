@@ -66,6 +66,14 @@ test("NomadPL blob downloads report byte progress and deliver the complete file 
   const result = await done;
   assert.equal(result.type, "cixnet-download-ready");
   assert.equal(result.name, "photo.png");
+  const next = new Promise((resolve) => {
+    complete = resolve;
+  });
+  const original = new Anchor();
+  original.href = "http://page.localhost/100%.pdf";
+  original.download = "";
+  original.click();
+  assert.equal((await next).name, "100%.pdf");
   assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), bytes);
   assert(
     reports.some(
@@ -75,4 +83,51 @@ test("NomadPL blob downloads report byte progress and deliver the complete file 
         item.total === 6,
     ),
   );
+});
+
+test("leaving Browse while a download is being read discards the late result", async (t) => {
+  const { model } = await import("../ui/core.js");
+  const { leaveBrowser, openBrowserURL } = await import("../ui/browser-ui.js");
+  const previous = { ...model };
+  const { document, fetch } = globalThis;
+  t.after(() => {
+    leaveBrowser();
+    Object.assign(model, previous);
+    Object.assign(globalThis, { document, fetch });
+  });
+  const elements = {};
+  let links = 0;
+  globalThis.document = {
+    hidden: true,
+    getElementById: (id) => (elements[id] ??= { setAttribute() {} }),
+    querySelector: () => ({ classList: { add() {} } }),
+    createElement: () => {
+      links++;
+      throw Error("unexpected download");
+    },
+  };
+  Object.assign(model, { active: { id: "alice" }, tab: "browse" });
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(url);
+    return {
+      ok: true,
+      json: async () => ({
+        id: 42,
+        phase: "done",
+        identify: false,
+        download: { name: "page.txt", size: 1 },
+      }),
+      blob: async () => {
+        leaveBrowser();
+        elements["browser-status"].textContent = "Cancelled";
+        return new Blob(["x"]);
+      },
+    };
+  };
+  await openBrowserURL("nomadpl://0123456789abcdef0123456789abcdef/");
+  assert.ok(calls.includes("/api/browser/download"));
+  assert.equal(calls.filter((url) => url === "/api/browser/cancel").length, 1);
+  assert.equal(links, 0);
+  assert.equal(elements["browser-status"].textContent, "Cancelled");
 });

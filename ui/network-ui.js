@@ -32,7 +32,7 @@ export function initAnnounces(callbacks) {
 
 /** Fetch the latest receiver snapshot and update the connection summary. */
 export async function refreshNetwork() {
-  // Connection counters change quickly; the full discovery list can be megabytes.
+  // Poll counters separately because the discovery list can span several megabytes.
   const interval = ["browse", "announces"].includes(model.tab) ? 10000 : 30000;
   const refreshDiscovery = Date.now() - lastDiscoveryRefresh >= interval;
   const snapshot = refreshDiscovery
@@ -147,6 +147,17 @@ export function renderAnnounces() {
     return;
   list.dataset.announcePage = signature;
   list.replaceChildren();
+  if (!entries.length) {
+    $("list-content").innerHTML =
+      `<div class="list-empty"><strong>${query ? "No matches" : "No announces received"}</strong>
+      ${model.network.phase === "running" ? "Listening for live Reticulum announces." : "The network is not running."}</div>`;
+    return;
+  }
+  appendAnnounceNavigation(list, pages, entries.length);
+  for (const entry of visible) list.append(announceButton(entry));
+}
+
+function appendAnnounceNavigation(list, pages, total) {
   const navigation = document.createElement("div");
   navigation.className = "announce-page";
   navigation.setAttribute("aria-label", "Announce pages");
@@ -166,52 +177,45 @@ export function renderAnnounces() {
     navigation.append(button);
   }
   const count = document.createElement("span");
-  count.textContent = `${announcePage + 1} / ${pages} · ${entries.length}`;
+  count.textContent = `${announcePage + 1} / ${pages} · ${total}`;
   navigation.insertBefore(count, navigation.lastChild);
   list.append(navigation);
-  if (!entries.length) {
-    $("list-content").innerHTML =
-      `<div class="list-empty"><strong>${query ? "No matches" : "No announces received"}</strong>
-      ${model.network.phase === "running" ? "Listening for live Reticulum announces." : "The network is not running."}</div>`;
-  }
-  for (const entry of visible) {
-    const button = document.createElement("button");
-    button.className = "announce-item compact-announce";
-    const kind =
-      {
-        node: "nomadnet",
-        lxmf: "station",
-        nomadpl: "nomadpl",
-        dns: "dns",
-        group: "group",
-        relay: "relay",
-        transport: "transport",
-      }[entry.kind] || "unknown";
-    const label = {
-      nomadnet: "NomadNet",
-      station: "Station",
-      nomadpl: "NomadPL",
-      dns: "DNS",
-      group: "Group hub",
-      relay: "Relay",
-      transport: "Transport",
-      unknown: "Other",
-    }[kind];
-    button.classList.add("entry-" + kind);
-    button.classList.toggle(
-      "entry-selected",
-      selectedAnnounce === entry.address,
-    );
-    button.title = label + " · " + entry.address;
-    applyFreshness(button, entry.received);
-    button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1000).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
-    /** Show the details belonging to this announced destination. */
-    button.onclick = () => showAnnounce(entry);
-    $("list-content").append(button);
-  }
 }
 
-/** Use the latest known announce; saved contacts remain manageable without one. */
+function announceButton(entry) {
+  const button = document.createElement("button");
+  button.className = "announce-item compact-announce";
+  const kind =
+    {
+      node: "nomadnet",
+      lxmf: "station",
+      nomadpl: "nomadpl",
+      dns: "dns",
+      group: "group",
+      relay: "relay",
+      transport: "transport",
+    }[entry.kind] || "unknown";
+  const label = {
+    nomadnet: "NomadNet",
+    station: "Station",
+    nomadpl: "NomadPL",
+    dns: "DNS",
+    group: "Group hub",
+    relay: "Relay",
+    transport: "Transport",
+    unknown: "Other",
+  }[kind];
+  button.classList.add("entry-" + kind);
+  button.classList.toggle("entry-selected", selectedAnnounce === entry.address);
+  button.title = label + " · " + entry.address;
+  applyFreshness(button, entry.received);
+  button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1000).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
+
+  button.onclick = () => showAnnounce(entry);
+  return button;
+}
+
+/** Saved contacts may have no recent announce. */
 export function openContactAnnounce(address, onBack) {
   const entry = [...(model.network.announces || [])]
     .filter((item) => item.address === address && item.kind === "lxmf")
@@ -291,7 +295,7 @@ function showAnnounce(entry, onBack = null) {
     const open = document.createElement("button");
     open.className = "primary";
     open.textContent = "Open site";
-    /** Open the selected site using the URL format belonging to its protocol. */
+
     open.onclick = () =>
       document.dispatchEvent(
         new CustomEvent("cixnet-open-node", {
@@ -304,7 +308,7 @@ function showAnnounce(entry, onBack = null) {
     $("detail").querySelector(".browse-panel").append(open);
   }
   document.querySelector(".app-body").classList.add("mobile-content");
-  /** Return from announcement details to the mobile list view. */
+
   $("announce-back").onclick =
     onBack ||
     (() =>
@@ -317,8 +321,6 @@ export function updateAnnounceTimes() {
   document
     .querySelectorAll("time[data-announce-received]")
     .forEach((element) => {
-      /** Update this announcement's age from its saved receipt timestamp. */
-
       element.textContent = announceTime(
         Number(element.dataset.announceReceived),
       );

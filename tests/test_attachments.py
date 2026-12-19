@@ -14,7 +14,6 @@ import attachments
 
 class AttachmentTests(unittest.TestCase):
     def test_names_and_active_content(self):
-        """Treat filenames as display metadata and refuse unsafe attachment content."""
         self.assertEqual(attachments.safe_name("../../secret.txt"), "secret.txt")
         self.assertEqual(attachments.safe_name("C:\\folder\\name\r\n.txt"), "name.txt")
         item = attachments.validate(
@@ -24,9 +23,6 @@ class AttachmentTests(unittest.TestCase):
         self.assertIsNone(attachments.image_type(item["data"]))
 
     def test_limits_and_malformed_fields(self):
-        """
-        Enforce attachment limits before accepting malformed or excessive payloads.
-        """
         for upload in ([{"name": "x", "data": "not base64!"}], [{}], "invalid"):
             with self.assertRaises(ValueError):
                 attachments.from_upload(upload)
@@ -47,7 +43,6 @@ class AttachmentTests(unittest.TestCase):
         )
 
     def test_standard_file_and_image_fields(self):
-        """Round-trip supported attachments through the standard LXMF field layout."""
         data = b"\x89PNG\r\n\x1a\nimage fixture"
         original = attachments.validate(
             [

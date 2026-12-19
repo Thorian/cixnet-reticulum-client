@@ -71,6 +71,15 @@ class BrowserTests(unittest.TestCase):
         browser._cancel(job)
         link.teardown.assert_not_called()
 
+    def test_late_progress_cannot_reopen_a_finished_request(self):
+        browser = NomadBrowser.__new__(NomadBrowser)
+        browser.lock = threading.RLock()
+        for phase in ("done", "error"):
+            job = dict(phase=phase, stop=threading.Event(), progress=1)
+            browser._update(job, phase="receiving", progress=0.8)
+            self.assertEqual(job["phase"], phase)
+            self.assertEqual(job["progress"], 1)
+
     def test_failed_request_closes_idle_link_but_preserves_shared_request(self):
         for shared in (False, True):
             with self.subTest(shared=shared):
@@ -78,8 +87,7 @@ class BrowserTests(unittest.TestCase):
                 browser.lock = threading.RLock()
                 link = Mock()
                 browser.jobs = (
-                    {"other": {"link": link, "phase": "requesting"}}
-                    if shared else {}
+                    {"other": {"link": link, "phase": "requesting"}} if shared else {}
                 )
                 job = {"url": NODE + ":/page/index.mu", "phase": "requesting"}
                 browser._open_web_page = Mock(return_value=False)
@@ -120,7 +128,6 @@ class BrowserTests(unittest.TestCase):
         )
 
     def test_native_addresses_and_relative_paths(self):
-        """Resolve native page and file links while rejecting unsupported URL shapes."""
         self.assertEqual(resolve_url(NODE), NODE + ":/page/index.mu")
         self.assertEqual(resolve_url("nomadnet://" + NODE), NODE + ":/page/index.mu")
         self.assertEqual(
@@ -216,7 +223,6 @@ class BrowserTests(unittest.TestCase):
             browser.db.close()
 
     def test_bookmarks_survive_restart_and_remain_per_identity(self):
-        """Persist bookmarks without exposing one identity's list to another."""
         with tempfile.TemporaryDirectory() as directory:
             profiles = ProfileStore(directory)
             first, second = profiles.create("First"), profiles.create("Second")
@@ -240,9 +246,6 @@ class BrowserTests(unittest.TestCase):
 
 class AnnounceDecodingTests(unittest.TestCase):
     def test_binary_metadata_is_not_lossy_utf8(self):
-        """
-        Decode structured announce metadata without corrupting binary data as text.
-        """
         import RNS.vendor.umsgpack as msgpack
 
         from network import readable_announce

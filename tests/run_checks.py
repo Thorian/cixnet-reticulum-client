@@ -29,11 +29,11 @@ AREAS = {
     "desktop.py": {"test_desktop", "test_updates"},
     "external_bridge.py": {"test_external_browser", "test_web_services"},
     "micron_gateway.py": {"test_external_browser"},
+    "group_catalog.py": {"test_groups"},
+    "group_history.py": {"test_groups"},
     "groups.py": {"test_groups"},
     "rrc_features.py": {"test_groups"},
     "rrc_protocol.py": {"test_groups"},
-    "group_catalog.py": {"test_groups"},
-    "group_history.py": {"test_groups"},
     "chat_preferences.py": {"test_chat_preferences", "test_notifications"},
     "messaging.py": {"test_integration", "test_incoming", "test_outbox", "test_search"},
     "outbox.py": {"test_outbox", "test_integration"},
@@ -48,18 +48,25 @@ def main():
     parser.add_argument("--base", default=os.environ.get("CHECK_BASE") or "HEAD~1")
     args = parser.parse_args()
     os.chdir(ROOT)
-    files = subprocess.check_output(
-        ["git", "diff", "--name-only", args.base, "HEAD"], text=True
-    ).splitlines()
-    full = (
-        args.full
-        or os.environ.get("CHECK_FULL") == "true"
-        or any(
+    full = args.full or os.environ.get("CHECK_FULL") == "true"
+    files = []
+    if not full:
+        files = subprocess.check_output(
+            ["git", "diff", "--name-only", args.base, "HEAD"], text=True
+        ).splitlines()
+        full = any(
             p.startswith("requirements")
-            or p in {"desktop.spec", "build_support.py", "pyproject.toml"}
+            or p
+            in {
+                "desktop.spec",
+                "build_support.py",
+                "pyproject.toml",
+                "tests/run_checks.py",
+                "package.json",
+                "package-lock.json",
+            }
             for p in files
         )
-    )
     python = set()
     javascript = set()
     for path in files:
@@ -76,6 +83,8 @@ def main():
                     "tests/composer.test.js",
                 }
             )
+        if path.startswith("ui/micron"):
+            javascript.add("tests/micron-compatibility.test.js")
         if path == "ui/app.js":
             javascript.add("tests/poll-visibility.test.js")
         if path == "ui/network-ui.js":
@@ -105,7 +114,7 @@ def main():
         javascript = {str(p) for p in Path("tests").glob("*.test.js")}
     print("Full rebuild checks" if full else "Affected feature checks", flush=True)
     print("Python: " + ", ".join(sorted(python)), flush=True)
-    sys.path.insert(0, str(ROOT / "tests"))
+    sys.path[:0] = [str(ROOT / "tests"), str(ROOT)]
     if python:
         suite = unittest.defaultTestLoader.loadTestsFromNames(sorted(python))
         if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():

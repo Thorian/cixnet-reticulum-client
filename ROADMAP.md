@@ -4,25 +4,24 @@ The goal is to let people change clients and communicate across them without los
 
 ## Agreed 1.0 scope
 
-The client will cover everyday communication and connection troubleshooting. MeshChatX is an interoperability reference; its server and administration features are outside this release.
+The release focuses on messaging, browsing and reliable connections on Windows and Android.
 
-- Messaging: quoted replies, reactions, unread counts, pinned conversations, folders and forwarding.
-- Audio: interoperable voice messages, recording, playback and low-bandwidth formats.
-- Connections: interface settings, path inspection, ping and transfer progress.
-- Appearance: day, night and device-following modes using ciXnet colours.
-- Reliability: background reception, battery use, notifications, durable history, backups, upgrades and exchanges with independent clients.
-
-Offline maps are excluded from 1.0. The existing nearby-station list remains available, with station-list refresh over Reticulum required for mesh-only users. Groups now targets RRC interoperability with MeshChatX. The initial client supports discovering hubs, connecting, joining/leaving rooms and text history; ciXnet hub hosting remains a separate service. Page hosting, a page editor, local propagation hosting, remote shells, bot hosting and plugins are excluded. ciXnet's separately hosted services are separate projects.
-
-The milestones below track the implementation and validation work. A feature is complete only after its user workflow and applicable cross-client exchanges have been checked.
+| Area | In the current client | Still to check or finish |
+| --- | --- | --- |
+| Conversations | Replies, reactions, unread counts, pinned chats and forwarding | Conversation folders and exchanges with other clients |
+| Audio | Ogg/Opus recording and playback, Codec2 playback | Microphone tests on phones and voice exchanges with other clients |
+| Connections | Interface settings, route details and transfer progress | User-initiated ping |
+| Radio | Nearby stations, directory updates over Reticulum, USB on desktop and Bluetooth on Android | Field tests with nearby peers |
+| Appearance | Day, night and device themes | Check contrast on different screens |
+| Groups | RRC hub discovery, rooms and message history | Live exchanges with MeshChatX |
+| Reliability | Background receiver, notifications, backups and updates | Overnight reception, battery use, upgrades and profile restores on devices |
 
 ## Current work order
 
-1. Conversation tools: quoted replies, forwarding, pinned conversations and reactions.
-2. Audio: voice-message recording and playback, then independent-client audio checks.
-3. Identity protection: Android biometric unlock and password-encrypted backups.
-
-Quoted replies, forwarding, pinned conversations and standard LXMF reactions are implemented in the working source. Focused checks cover persistence, archives, delivery retries and identity boundaries. Next: independent-client exchanges and the audio milestone.
+1. Verify upgrades and restores with existing profiles.
+2. Check conversation folders and ping against the agreed release scope.
+3. Test messaging, groups and audio with independent clients.
+4. Test password-protected backups and recovery on a second device.
 
 ## 1. Identity and history portability — in progress
 
@@ -48,7 +47,7 @@ Acceptance: migrate a test identity and supported history into ciXnet, retain it
 - Test text, titles, Unicode, appearance, files, images, stamps, delivery proofs and duplicate delivery in both directions.
 - Ogg/Opus playback and 60-second voice recording are implemented in the working source. Test exchanges with independent clients and physical Android microphones next; Playback for all nine LXMF Codec2 modes is implemented; independent-client audio checks remain.
 - Show unsupported content clearly and preserve it for export. Do not silently discard unknown fields.
-- Quoted replies use standard LXMF reply fields. Add reactions using the standard reaction fields and check both against independent clients.
+- Quoted replies use standard LXMF reply fields. Reactions use LXMF reaction fields. Check both against independent clients.
 
 Acceptance: fixtures plus real independent-client exchanges; no ciXnet extension is required to receive an ordinary message.
 
@@ -78,7 +77,7 @@ Current state: the existing ciXnet website publishes the station file and its na
 ## 5. Platform reliability and distribution
 
 - Test locked-screen Android reception overnight, reconnects and battery use on real devices.
-- Add Android biometric unlocking and test reboot reception behaviour before enabling it.
+- Check that the Android receiver starts after a reboot and receives messages with the screen locked.
 - Package and test Linux; continue testing Windows and Android upgrades with saved identities/history.
 - USB and Android Bluetooth LoRa tuning are implemented; test reception with nearby peers and add Android USB support.
 - Publish the compatibility matrix, migration instructions and known limits with each release.
@@ -90,3 +89,7 @@ Later: live calls and push-to-talk, onion connectivity and further service integ
 Implemented: RRC v1 numeric CBOR envelopes, authenticated hub links, hub discovery, join/part, text/notice/action display, ping replies, public room listings, startup reconnection with backoff, per-identity saved hubs/rooms and bounded history. A real exchange against the independent rrcd reference hub passed.
 
 Next: live MeshChatX-to-ciXnet exchanges, unread notifications, moderation/keyed-room UI, resource notices, and group data in profile backups. RRC rooms use live hub connections; they do not provide LXMF offline delivery.
+
+## Deferred
+
+Android biometric unlocking can wait until we have a suitable test device. It is outside the 1.0 release scope.

@@ -1,29 +1,19 @@
-# Use a phone from the desktop
+# Use your phone from a computer
 
-Pairing gives the desktop access to the phone's existing messages, attachments, contacts, browsing, bookmarks and DNS settings. The phone remains the receiver and stores the history.
+Pair your computer with your phone to read and send messages, open attachments, manage contacts and browse sites. Your phone keeps the message history and continues receiving when you disconnect.
 
 ## Connect
 
-1. On the desktop, choose Pair with phone, or open Settings → Phone pairing.
-2. Select the desktop's reachable LAN IPv4 address and create an invitation. Use the offered firewall allowance if required.
-3. On the phone, open Phone pairing → On the phone and scan the desktop code.
-4. Review the requesting computer, select unlocked identities and approve access.
-5. Choose Open phone client on the desktop.
+1. Connect the phone and computer to the same local network.
+2. On the computer, choose **Pair with phone**. Select the address for that network and create an invitation. Allow the connection through the firewall if prompted.
+3. On your phone, open **Phone pairing → On the phone** and scan the code. Each code works once and expires after five minutes.
+4. Check the computer’s name, select the unlocked identities you want to share and approve the request.
+5. On the computer, choose **Open phone client**. The **Using phone** banner shows when you’re working with your phone’s messages.
 
-Invitations expire after five minutes and can be used once. The desktop shows a Using phone banner with Disconnect. Revoke a computer on the phone to remove its saved access. Disconnecting returns to the desktop's local identities and history.
+## Disconnect or remove a computer
 
-## Access
+Choose **Disconnect** to return to the computer’s own identities and conversations. To withdraw approval, open **Phone pairing** on your phone and revoke the computer.
 
-Sessions use authenticated Reticulum Links and pinned device identities. The phone connects outward to the desktop's LAN listener; its HTTP API is not exposed on Wi-Fi. Messaging keys and the phone's API credential remain on the phone.
+Only pair with a computer you trust. Its browser may keep copies of content you viewed. Manage identity keys and unlock protected identities on the phone.
 
-The paired interface can search and fetch old messages and attachments, send messages, manage contacts and use network pages. Identity creation/import/export, unlocking and protection changes stay on the phone. These restrictions are enforced by the receiver's API allowlist.
-
-One active desktop per phone is the tested scope. The phone continues receiving if the desktop disconnects. Content already displayed on a computer can still be captured there; revoke prevents subsequent access.
-
-## Transport and retries
-
-Requests use bounded 48 KiB chunks with a 16 MiB envelope limit. Phone history is fetched on demand; the pairing service does not write a desktop copy of message history or attachments. Rendered content can remain in the webview's memory or browser storage.
-
-Mutating requests have a durable per-device journal. Repeated completed request IDs return their saved response; altered or expired requests are rejected. If a crash leaves acceptance uncertain, the desktop asks you to check history instead of automatically sending again.
-
-The preview has been tested with independent clients and Android emulators. Physical-device pairing and long battery tests remain on the test list.
+If the connection drops while sending, check the conversation before sending the message again.

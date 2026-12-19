@@ -21,6 +21,7 @@ offline on the operator page; do not add that mailbox as an operational preset.
 
 - Current operator-published endpoint and an explicit public connection offer.
 - One successful TCP connection to each listed endpoint, including RMAP 4343.
+
 ## Suggested app behaviour
 
 - Keep all third-party entries disabled until the user chooses one.
@@ -33,8 +34,6 @@ offline on the operator page; do not add that mailbox as an operational preset.
 
 ## Excluded from the initial shortlist
 
-Old Amsterdam/Dublin testnet addresses and mirrored testnet pages do not provide
-current deployment evidence. BetweenTheBorders appeared in historical material,
-but the operator-hosted page found during this review is a dated mirror, so it
-was not promoted into this shortlist. Other directory-only entries were excluded
-where current operator instructions could not be established in this review.
+The Amsterdam and Dublin testnet entries and the BetweenTheBorders mirror
+were dated. Other directory listings lacked current connection instructions
+from the operator.

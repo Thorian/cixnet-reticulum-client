@@ -22,36 +22,81 @@ export function initRNode({ onSave }) {
     <p id="rnode-error" role="alert" class="error"></p><button type="submit" class="primary">Save radio settings</button></form>`;
   document.body.append(dialog);
   let editing = null;
-  function bandLimits() {
-    const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[
-      $("rnode-band").value
-    ];
-    $("rnode-frequency").min = min;
-    $("rnode-frequency").max = max;
-  }
   $("rnode-band").onchange = bandLimits;
+  const refresh = bindRadioDevices(dialog);
+  $("rnode-form").onsubmit = (event) => {
+    event.preventDefault();
+    let options;
+    try {
+      options = JSON.parse($("rnode-options").value || "{}");
+    } catch {
+      $("rnode-error").textContent = "Advanced options must be valid JSON.";
+      return;
+    }
+    const item = {
+      options,
+      name: $("rnode-name").value.trim(),
+      type: "RNodeInterface",
+      enabled: true,
+      serialPort: $("rnode-port").value.trim(),
+      transport: $("rnode-transport").value,
+      band: $("rnode-band").value,
+      frequency: Math.round(Number($("rnode-frequency").value) * 1e6),
+      bandwidth: Number($("rnode-bandwidth").value),
+      sf: Number($("rnode-sf").value),
+      cr: Number($("rnode-cr").value),
+      txpower: Number($("rnode-power").value),
+      receiveOnly: $("rnode-receive").checked,
+    };
+    onSave(item, editing);
+    dialog.close();
+    showToast("Radio draft saved; save Settings to apply it");
+  };
+  return async function open(item = null, index = null, station = null) {
+    editing = index;
+    populateRadio(item, station);
+    showDialog("rnode-dialog");
+    try {
+      await refresh();
+    } catch (error) {
+      $("rnode-error").textContent = error.message;
+    }
+  };
+}
 
+function bandLimits() {
+  const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[
+    $("rnode-band").value
+  ];
+  $("rnode-frequency").min = min;
+  $("rnode-frequency").max = max;
+}
+function connectionControls() {
+  const bluetooth = $("rnode-transport").value !== "usb";
+  $("rnode-port-label").textContent = bluetooth
+    ? "Bluetooth device address"
+    : "USB port";
+  $("rnode-port").placeholder = bluetooth
+    ? "AA:BB:CC:DD:EE:FF"
+    : "COM3 or /dev/ttyUSB0";
+  $("rnode-refresh").textContent = bluetooth
+    ? "Scan for RNodes"
+    : "Refresh USB ports";
+}
+
+function bindRadioDevices(dialog) {
+  let revision = 0;
   let timer;
   let waitingForBluetooth = false;
   let permissionDeadline = 0;
   let radioDevices = [];
   dialog.addEventListener("close", () => {
+    revision++;
     clearTimeout(timer);
     waitingForBluetooth = false;
   });
-  function connectionControls() {
-    const bluetooth = $("rnode-transport").value !== "usb";
-    $("rnode-port-label").textContent = bluetooth
-      ? "Bluetooth device address"
-      : "USB port";
-    $("rnode-port").placeholder = bluetooth
-      ? "AA:BB:CC:DD:EE:FF"
-      : "COM3 or /dev/ttyUSB0";
-    $("rnode-refresh").textContent = bluetooth
-      ? "Scan for RNodes"
-      : "Refresh USB ports";
-  }
   async function refresh(scan = false) {
+    const request = ++revision;
     clearTimeout(timer);
     const selectedTransport = $("rnode-transport").value;
     const bluetooth = selectedTransport !== "usb";
@@ -59,10 +104,15 @@ export function initRNode({ onSave }) {
       bluetooth ? "radio/bluetooth" : "radio/ports",
       bluetooth ? { scan } : {},
     );
-    if (!dialog.open || $("rnode-transport").value !== selectedTransport)
+    if (
+      request !== revision ||
+      !dialog.open ||
+      $("rnode-transport").value !== selectedTransport
+    )
       return;
     if (!bluetooth && !result.supported) {
       const available = await api("radio/bluetooth", {});
+      if (request !== revision || !dialog.open) return;
       if (available.supported) {
         $("rnode-transport").value = "ble";
         $("rnode-port").value = "";
@@ -74,7 +124,7 @@ export function initRNode({ onSave }) {
       !result.supported;
     $("rnode-ports").replaceChildren();
     radioDevices = result.devices || [];
-    for (const device of bluetooth ? radioDevices : result.ports)
+    for (const device of bluetooth ? radioDevices : result.ports || [])
       $("rnode-ports").append(
         new Option(
           bluetooth
@@ -114,7 +164,7 @@ export function initRNode({ onSave }) {
         );
     } else {
       $("rnode-bluetooth-status").textContent = "";
-      if (!$("rnode-port").value && result.ports.length === 1)
+      if (!$("rnode-port").value && result.ports?.length === 1)
         $("rnode-port").value = result.ports[0].port;
     }
   }
@@ -132,77 +182,44 @@ export function initRNode({ onSave }) {
   };
   $("rnode-refresh").onclick = () =>
     refresh(true).catch((error) => showToast(error.message));
-  $("rnode-form").onsubmit = (event) => {
-    event.preventDefault();
-    let options;
-    try {
-      options = JSON.parse($("rnode-options").value || "{}");
-    } catch {
-      $("rnode-error").textContent = "Advanced options must be valid JSON.";
-      return;
-    }
-    const item = {
-      options,
-      name: $("rnode-name").value.trim(),
-      type: "RNodeInterface",
-      enabled: true,
-      serialPort: $("rnode-port").value.trim(),
-      transport: $("rnode-transport").value,
-      band: $("rnode-band").value,
-      frequency: Math.round(Number($("rnode-frequency").value) * 1e6),
-      bandwidth: Number($("rnode-bandwidth").value),
-      sf: Number($("rnode-sf").value),
-      cr: Number($("rnode-cr").value),
-      txpower: Number($("rnode-power").value),
-      receiveOnly: $("rnode-receive").checked,
-    };
-    onSave(item, editing);
-    dialog.close();
-    showToast("Radio draft saved; save Settings to apply it");
+  return refresh;
+}
+
+function populateRadio(item, station) {
+  $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
+  const radio = {
+    name: "RNode",
+    transport: "usb",
+    serialPort: "",
+    band: "900",
+    frequency: 915000000,
+    bandwidth: 500000,
+    sf: 10,
+    cr: 5,
+    txpower: 0,
+    receiveOnly: false,
+    ...item,
   };
-  return async function open(item = null, index = null, station = null) {
-    editing = index;
-    $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
-    const radio = {
-      name: "RNode",
-      transport: "usb",
-      serialPort: "",
-      band: "900",
-      frequency: 915000000,
-      bandwidth: 500000,
-      sf: 10,
-      cr: 5,
-      txpower: 0,
-      receiveOnly: false,
-      ...item,
-    };
-    if (station)
-      for (const key of ["frequency", "bandwidth", "sf", "cr"])
-        radio[key] = station[key];
-    for (const [id, key] of [
-      ["name", "name"],
-      ["transport", "transport"],
-      ["port", "serialPort"],
-      ["band", "band"],
-      ["bandwidth", "bandwidth"],
-      ["sf", "sf"],
-      ["cr", "cr"],
-      ["power", "txpower"],
-    ])
-      $("rnode-" + id).value = radio[key];
-    $("rnode-frequency").value = radio.frequency / 1e6;
-    bandLimits();
-    $("rnode-receive").checked = radio.receiveOnly;
-    $("rnode-profile").textContent = station
-      ? "Profile from " + station.name
-      : "";
-    $("rnode-error").textContent = "";
-    connectionControls();
-    showDialog("rnode-dialog");
-    try {
-      await refresh();
-    } catch (error) {
-      $("rnode-error").textContent = error.message;
-    }
-  };
+  if (station)
+    for (const key of ["frequency", "bandwidth", "sf", "cr"])
+      radio[key] = station[key];
+  for (const [id, key] of [
+    ["name", "name"],
+    ["transport", "transport"],
+    ["port", "serialPort"],
+    ["band", "band"],
+    ["bandwidth", "bandwidth"],
+    ["sf", "sf"],
+    ["cr", "cr"],
+    ["power", "txpower"],
+  ])
+    $("rnode-" + id).value = radio[key];
+  $("rnode-frequency").value = radio.frequency / 1e6;
+  bandLimits();
+  $("rnode-receive").checked = radio.receiveOnly;
+  $("rnode-profile").textContent = station
+    ? "Profile from " + station.name
+    : "";
+  $("rnode-error").textContent = "";
+  connectionControls();
 }

@@ -45,7 +45,13 @@ function nativeRequest(message) {
       clearTimeout(timeout);
       reply.error ? reject(new Error(reply.error)) : resolve(reply);
     });
-    nativePort.postMessage(JSON.stringify({ ...message, request }));
+    try {
+      nativePort.postMessage(JSON.stringify({ ...message, request }));
+    } catch (error) {
+      clearTimeout(timeout);
+      pending.delete(request);
+      reject(error);
+    }
   });
 }
 
@@ -128,11 +134,14 @@ export function offerPhotoSave(image, load, name) {
     cancel.onclick = () => dialog.close();
     save.onclick = async () => {
       dialog.close();
+      let blob;
       try {
-        await saveBlob(await load(), name);
-      } catch {
-        /* Reported by saveBlob. */
+        blob = await load();
+      } catch (error) {
+        showToast(error.message);
+        return;
       }
+      await saveBlob(blob, name).catch(() => {});
     };
     dialog.onclose = () => dialog.remove();
     dialog.append(save, cancel);

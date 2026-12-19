@@ -2,7 +2,7 @@
 
 ## Desktop package
 
-The source preview loads the external libraries described below. The portable desktop package bundles Python, Reticulum, LXMF, retdns, NomadPL and the desktop runtime dependencies instead. Its licenses directory retains installed license files; Reticulum/LXMF notices are additionally present under _internal/ui/licenses. Dependency versions are recorded in dependency-versions.json. Those components retain their own licenses.
+The portable desktop package includes Python, Reticulum, LXMF, retdns, NomadPL and the desktop runtime libraries. See `dependency-versions.json` for versions and `licenses` for the bundled license files. Reticulum and LXMF notices also appear in `_internal/ui/licenses`.
 
 pywebview 6.2.1 supplies the desktop window under its MIT license. Windows uses the separately installed Microsoft Edge WebView2 runtime and pythonnet/CLR loader; Linux selects GTK/WebKitGTK. The package includes pywebview's upstream WebView2 DLL notices and other discovered dependency licenses. PyInstaller 6.22.3 is a build tool under GPL with its bootloader distribution exception; its complete license is retained in the package. Neither pywebview nor the original ciXnet desktop launcher introduces a license fee. Platform runtimes retain their own terms. This does not change Reticulum's license restrictions.
 
@@ -31,7 +31,7 @@ The retdns and NomadPL libraries (pinned Git revisions in requirements.txt) are 
 
 ## Identity protection and camera review
 
-Windows desktop identity locks use Yubico python-fido2 2.2.1 (BSD, with included Apache 2.0 and MPL 2.0 notices) and Windows Hello. Fingerprint, face or PIN depends on the device. Enable protection in Settings; use Lock identity or switch identities to lock. Protected identities start locked after restarting. Reception and relay synchronization continue while locked. Saved identity keys and message files remain unencrypted on disk. Back up identity keys before enabling protection: loss of the Windows Hello credential prevents this interface from unlocking. Android biometric support remains unfinished in the Android testing preview.
+Windows desktop identity locks use Yubico python-fido2 2.2.1 (BSD, with included Apache 2.0 and MPL 2.0 notices) and Windows Hello. Fingerprint, face or PIN depends on the device. Enable protection in Settings; use Lock identity or switch identities to lock. Protected identities start locked after restarting. Reception and relay synchronization continue while locked. Saved identity keys and message files remain unencrypted on disk. Back up identity keys before enabling protection: loss of the Windows Hello credential prevents this interface from unlocking.
 
 Camera capture now offers review, Retake and Use photo. Use photo attaches to the draft; existing size reduction and Send remain separate. Closing capture releases the camera.
 

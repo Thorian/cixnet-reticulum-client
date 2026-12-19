@@ -80,6 +80,8 @@ class FallbackGateway:
         self.generation = 0
         self.worker = False
         self.results = queue.Queue(maxsize=1)
+        self.result_lock = threading.Lock()
+        self.closed = False
         self.route = "idle"
         self.phase = "discovering"
         self.error = None
@@ -199,7 +201,15 @@ class FallbackGateway:
             connection.settimeout(None)
         except OSError as failure:
             error = str(failure)[:160]
-        self.results.put((generation, connection, error))
+            if connection is not None:
+                connection.close()
+                connection = None
+        with self.result_lock:
+            if self.closed:
+                if connection is not None:
+                    connection.close()
+                return
+            self.results.put_nowait((generation, connection, error))
 
     def _collect(self, now):
         try:
@@ -308,7 +318,10 @@ class FallbackGateway:
             ).start()
 
     def close(self):
-        self.enabled = False
+        with self.result_lock:
+            self.closed = True
+            self.enabled = False
+            self._collect(self.clock())
         self.generation += 1
         self._detach()
         self.internet.prepare(False)

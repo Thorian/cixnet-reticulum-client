@@ -2,13 +2,13 @@
 
 ## Full profile backup and restore
 
-In **Manage identity → Back up profile**, save one JSON file containing the private identity key, profile appearance, conversations and attachments, contact names and blocking, bookmarks, saved identification choices, DNS authorities and connection settings.
+In **Manage identity → Back up profile**, save one JSON file containing the private identity key, profile appearance, conversations and attachments, unsent text drafts, contact names and blocking, bookmarks, saved identification choices, DNS authorities and connection settings.
 
 On another installation, choose **Restore backup** on the identity screen, select the file and restore it. There is no need to import the key separately. Restoring the same identity again merges history and bookmarks without overwriting existing entries or sending old messages. Profile names and avatar choices are restored from the backup.
 
 **Also restore shared DNS and connection settings** is optional and off by default. Those settings affect the whole installation. When selected, they replace the saved device preferences; restart ciXnet afterward to apply the connection changes. Local interface device paths may need adjusting on another machine.
 
-A backup covers one identity. Repeat for other identities. It is an unencrypted file containing a private key. The 16 MB/10,000-message archive limits apply; export fails instead of truncating data. Device unlock credentials, paired-device access, caches, current transfers and queued delivery jobs are not restored. Set up device unlocking and pairing again on the destination. Restored history is marked imported and is not proof of a new delivery.
+A backup covers one identity. Repeat for other identities. It is an unencrypted file containing a private key. Export stops if the archive exceeds 16 MiB or 10,000 messages. Device unlock credentials, paired-device access, caches, current transfers and queued delivery jobs are not restored. Set up device unlocking and pairing again on the destination. Restored messages carry the imported status.
 
 All contents are validated before the live merge. A failed restore rolls back changes across the profile and message/browser/DNS databases. Keep the backup until the restored profile has been checked.
 
@@ -20,7 +20,7 @@ This is Reticulum's key-file format, not a ciXnet-specific wrapper. Another app 
 
 ## Conversation archives
 
-Open **Manage identity → Export conversations**. The JSON archive includes all saved sent/received messages for that identity, their timestamps, attachments, contact names used in those conversations and blocked contacts. It does not use the main screen's 1,000-message display limit.
+Open **Manage identity → Export conversations**. The JSON archive includes all saved sent/received messages for that identity, their timestamps, attachments, unsent text drafts, contact names used in those conversations and blocked contacts. It does not use the main screen's 1,000-message display limit.
 
 To restore:
 
@@ -30,11 +30,11 @@ To restore:
 
 Existing messages and attachments are kept. Restored messages have `imported` status and are not sent again. Import does not generate notifications or mark a message as newly delivered. Keys, profile settings, bookmarks, DNS settings, appearance and pending delivery jobs are not in this archive. The receiver can continue running during export or restore.
 
-Archives are unencrypted JSON. Version 1 supports up to 10,000 messages and a 16 MB archive, including base64-encoded attachments. An oversized export fails explicitly instead of silently leaving messages out. Export/import is currently a local-client operation; paired remote sessions do not expose these new endpoints.
+Archives are unencrypted JSON. Version 1 supports up to 10,000 messages and a 16 MiB archive, including base64-encoded attachments. An oversized export fails explicitly instead of silently leaving messages out. Export/import is currently a local-client operation; paired remote sessions do not expose these new endpoints.
 
 ## Other clients
 
-Raw identity files are supported now. **Import conversations** also recognises MeshChatX's `meshchatx/messages/v2` JSON export. First import/select the same raw Reticulum identity, then choose the messages export from MeshChatX's maintenance settings. Every message must name that identity's LXMF destination as sender or recipient; mixed-identity exports are rejected.
+**Import conversations** recognises MeshChatX's `meshchatx/messages/v2` JSON export. First import/select the same raw Reticulum identity, then choose the messages export from MeshChatX's maintenance settings. Every message must name that identity's LXMF destination as sender or recipient; mixed-identity exports are rejected.
 
 The importer restores text, timestamps, files, images, explicit LXMF contact names and announce-derived display names. Original per-message records are retained in archive metadata, including titles, audio, reactions and other fields that ciXnet does not display yet. They survive a subsequent ciXnet export/restore. Imported Ogg/Opus voice notes can be played in the client; other audio modes are retained for export. Folders, read markers, contact icons and unrelated contact settings are not restored. The original export should be kept.
 
@@ -73,4 +73,4 @@ Schema references: [Sideband core](https://github.com/markqvist/Sideband/blob/1d
 
 The root contains `format: "cixnet-history"`, `version: 1`, the owning Reticulum identity hash, `messages`, `names` and `blocked`. Each message contains its original message hash, peer LXMF destination, `in`/`out` direction, content, Unix timestamp, recorded status and attachments. Attachment records hold a name, base64 data and an image flag. Status in the file is historical information; restore uses `imported` locally. Optional per-message `metadata` dictionaries preserve imported source records without executing or rendering their contents.
 
-These records are local history, not signed LXMF wire messages. Importing them does not establish signature validity or prove delivery. Unknown archive versions are rejected. A malformed archive is rejected before any rows are inserted.
+The archive stores local message history without the original LXMF signatures. Unknown archive versions are rejected. A malformed archive is rejected before any rows are inserted.

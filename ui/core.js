@@ -1,6 +1,5 @@
 import { openDialog } from "./dialogs.js";
 import { beginActivity } from "./activity.js";
-/** Shared UI state. Private keys never belong here; export is an explicit action. */
 export const model = {
   token: null,
   accessKey: new URLSearchParams(globalThis.location?.hash?.slice(1) || "").get(
@@ -21,7 +20,6 @@ export const model = {
   network: { phase: "not_started", interfaces: [], announces: [], peers: 0 },
 };
 
-/** Find a client control by its stable element identifier. */
 export const $ = (id) => document.getElementById(id);
 
 /** Escape peer-controlled text before placing it inside an HTML template. */
@@ -82,8 +80,6 @@ export async function apiResponse(path, body) {
         throw new Error("Invalid service response.");
       model.token = state.token;
     })().finally(() => {
-      /** Allow a later restart to begin a fresh token-recovery attempt. */
-
       tokenRefresh = null;
     });
   }
@@ -91,7 +87,6 @@ export async function apiResponse(path, body) {
   return send();
 }
 
-/** Keep mutations on the local origin and include the per-process request token. */
 const pendingActions = new Map();
 const actionLabels = {
   settings: "Saving settings",
@@ -148,7 +143,6 @@ export function showToast(message) {
   toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
 }
 
-/** Open a modal dialog only when it is not already open. */
 export function showDialog(id) {
   openDialog($(id));
 }
@@ -163,7 +157,6 @@ export function peerName(address) {
   );
 }
 
-/** Format a message timestamp using the user's local clock settings. */
 export function shortTime(timestamp) {
   return new Date(timestamp * 1000).toLocaleTimeString([], {
     hour: "2-digit",

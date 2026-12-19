@@ -1,4 +1,4 @@
-/** Local credits stay in the client, preserving conversations and page state. */
+/** About dialog */
 import { $, showDialog } from "./core.js";
 
 /** Wire the About dialog and load bundled credits only when requested. */
@@ -7,14 +7,12 @@ export function initAbout() {
   let page = null;
   const back = $("about-back");
 
-  /** Restore the credits view after reading a bundled license. */
   function showCredits() {
     content.replaceChildren(page);
     back.hidden = true;
   }
 
   for (const link of document.querySelectorAll('a[href="about.html"]')) {
-    /** Open the About dialog and load its local page on first use. */
     link.onclick = async (event) => {
       event.preventDefault();
       showDialog("about-dialog");
@@ -23,7 +21,7 @@ export function initAbout() {
           const response = await fetch("about.html");
           if (!response.ok)
             throw new Error("Could not load local project information");
-          // This is our bundled, trusted document, never a Reticulum page.
+          // Only load the bundled About page here.
           const document = new DOMParser().parseFromString(
             await response.text(),
             "text/html",
@@ -39,7 +37,7 @@ export function initAbout() {
     };
   }
   back.onclick = showCredits;
-  /** Open the selected bundled license inside the existing dialog. */
+
   content.onclick = async (event) => {
     const link = event.target.closest('a[href^="licenses/"]');
     if (!link) return;

@@ -32,7 +32,7 @@ function paint() {
     : "";
 }
 
-/** Return an idempotent completion function; always call it in finally. */
+/** The returned callback can finish the same activity more than once. */
 export function beginActivity(label) {
   const id = Symbol();
   activities.set(id, { label, started: Date.now() });

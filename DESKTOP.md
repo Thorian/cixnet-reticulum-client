@@ -1,16 +1,33 @@
 # ciXnet desktop
 
-Run ciXnet.exe on Windows, or ciXnet on Linux. Keep the entire portable folder together. Python is included in a packaged build. Windows requires the Microsoft Edge WebView2 runtime; Linux uses GTK and WebKitGTK 4.1. The app checks GitHub for updates once a day; Settings includes the update switch and a manual check. The Windows package is unsigned.
+On Windows, extract the ZIP and open **ciXnet.exe**. Keep the whole folder together. You’ll need Microsoft Edge WebView2. The Windows package is unsigned.
 
-If another Reticulum instance already occupies the Windows LAN discovery port, the launcher retries once with LAN discovery disabled for that session. Saved discovery preferences remain unchanged; TCP connections remain available. The client shows LAN unavailable and explains how to restore it after closing the conflicting instance and restarting. Other startup failures are not silently retried.
+On Linux, run **ciXnet** with GTK and WebKitGTK 4.1 installed.
 
-The receiver runs in a separate supervised process. Minimize the window to continue receiving. Quitting closes the receiver cleanly; reception resumes next time you open ciXnet.
+ciXnet checks GitHub for updates once a day. Open **Settings** to check now or turn off automatic checks.
 
-Data lives in %LOCALAPPDATA%/ciXnet on Windows, or $XDG_DATA_HOME/cixnet (normally ~/.local/share/cixnet) on Linux. The app does not import or overwrite development-preview identities automatically. Use a full profile backup to transfer an identity and its conversations, or identity export/import to transfer only the key. --data PATH selects a separate profile folder. Only one desktop instance can use a folder at a time.
+If you see **LAN unavailable**, another copy of Reticulum may be using the discovery port. Close it and restart ciXnet. You can still use TCP connections in the meantime.
 
-Keys and message history are still unencrypted at rest. The app uses a token-protected loopback API and separate origins for NomadPL pages. It exposes no custom Python bridge to page scripts. Logs rotate at 2 MiB with two backups; receiver.log is in the data folder. Desktop browser state stays in its webview subdirectory.
+Minimise the window to keep receiving messages. Closing ciXnet stops the receiver.
 
-The receiver normally reuses its last local port to preserve browser preferences; if another process occupies it, a new loopback port is allocated. Conversation history, DNS configuration and bookmarks remain in their databases independently of this port.
+## Where your data lives
+
+- Windows — `%LOCALAPPDATA%/ciXnet`
+- Linux — `$XDG_DATA_HOME/cixnet`, usually `~/.local/share/cixnet`
+
+Use **Back up profile** to move your identity and conversations to another computer. **Export identity** saves just the key.
+
+To use a different data folder, launch ciXnet with `--data PATH`. Only one copy can use a folder at a time.
+
+## Lock your identity
+
+On Windows, enable Windows Hello in **Settings**. Choose **Lock identity** or switch identities to lock the current one. Protected identities start locked each time you open ciXnet. You’ll still receive messages while locked.
+
+Make a profile backup before enabling Windows Hello in case you lose access to your credential. Keys and messages are stored unencrypted on disk.
+
+## Troubleshooting
+
+Look for `receiver.log` in your data folder. ciXnet keeps two older logs and starts a new one at 2 MiB. Browser preferences live in the `webview` folder. If another app takes the local port, ciXnet picks a new one. Your chats and bookmarks stay in the same folder.
 
 ## Build from source
 
@@ -18,15 +35,6 @@ Use Python 3.12 in an isolated environment. Install desktop-requirements.txt; it
 
     python build_desktop.py --dist /path/to/output --work /path/to/build-cache
 
-Run python desktop.py for source development. --smoke-test starts and checks the receiver without opening a window, then shuts it down. Use --data PATH --no-local for an isolated test.
-
-Windows and Linux build instructions share the same entry point and spec. Linux needs an actual Linux build and GUI verification before release. Android uses a separate foreground receiver; see ANDROID.md.
+Run `python desktop.py` during development. Use `python desktop.py --smoke-test --data PATH --no-local` to start and stop the receiver with a separate data folder.
 
 licenses/ retains discovered dependency license files, and dependency-versions.json records the build environment. SHA256SUMS.json lists built-file hashes. The ciXnet MIT license covers original code only; dependency licenses remain separate. See THIRD_PARTY_NOTICES.md and the application's About page.
-
-
-## Identity protection and camera review
-
-Windows desktop identity locks use Yubico python-fido2 2.2.1 (BSD, with included Apache 2.0 and MPL 2.0 notices) and Windows Hello. Fingerprint, face or PIN depends on the device. Enable protection in Settings; use Lock identity or switch identities to lock. Protected identities start locked after restarting. Reception and relay synchronization continue while locked. Saved identity keys and message files remain unencrypted on disk. Back up identity keys before enabling protection: loss of the Windows Hello credential prevents this interface from unlocking. Android biometric support is unfinished.
-
-Camera capture now offers review, Retake and Use photo. Use photo attaches to the draft; existing size reduction and Send remain separate. Closing capture releases the camera.

@@ -9,6 +9,39 @@ from network import DISCOVERY_IDLE_SECONDS, MessagingAnnounces, Network
 
 
 class DiscoveryIdleTests(unittest.TestCase):
+    def test_statistics_resume_after_a_temporary_read_failure(self):
+        class StopObserver(BaseException):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            network = Network(directory)
+            network.phase = "running"
+            network.core = Mock()
+            network.core.get_interface_stats.side_effect = [
+                OSError("busy"),
+                {"rxb": 42},
+            ]
+            network.stats_wake = Mock()
+            network.stats_wake.wait.side_effect = [False, StopObserver()]
+            with (
+                self.assertLogs("network", level="WARNING"),
+                self.assertRaises(StopObserver),
+            ):
+                network._observe()
+            self.assertEqual(network.snapshot["rx"], 42)
+            self.assertEqual(network.phase, "running")
+
+    def test_rejected_configuration_allows_startup_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            network = Network(directory)
+            with patch("network.definitions", side_effect=ValueError("bad interface")):
+                with self.assertRaisesRegex(ValueError, "bad interface"):
+                    network.start()
+            self.assertEqual(network.phase, "not_started")
+            with patch.object(network, "_start") as start:
+                network.start(local=False)
+                start.assert_called_once()
+
     def test_connection_window_expires_without_reconnect_extensions(self):
         with tempfile.TemporaryDirectory() as directory:
             network = Network(directory)

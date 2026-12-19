@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from desktop_update import extract_bundle
+from desktop_update import INSTALL_SCRIPT, extract_bundle
 from updates import DAY, RELEASES, Updates, version_number
 
 
@@ -78,6 +78,21 @@ class UpdateTests(unittest.TestCase):
         opener = Mock()
         opener.open.return_value = io.BytesIO(data)
         return patch("updates.build_opener", return_value=opener), opener
+
+    def test_changed_package_can_be_downloaded_again(self):
+        updates = self.updates
+        updates.state["latest"] = updates.parse_release(release())
+        updates.phase = "ready"
+        (updates.directory / "ciXnet-windows.zip").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            updates.install()
+        self.assertEqual(updates.status()["phase"], "idle")
+
+    def test_platform_switch_ignores_incompatible_cached_asset(self):
+        self.updates.state["latest"] = self.updates.parse_release(release())
+        self.updates._save()
+        android = Updates(self.profiles, install_android=Mock())
+        self.assertFalse(android.status()["available"])
 
     def test_daily_check_is_persisted_across_restart(self):
         context, opener = self.response(json.dumps(release()).encode())
@@ -177,6 +192,56 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.updates.phase, "idle")
         self.assertIn("checksum", self.updates.error)
         self.assertFalse((self.updates.directory / asset["name"]).exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows installer")
+    def test_folder_swap_preserves_existing_backup_and_rolls_back(self):
+        for complete in (False, True):
+            with self.subTest(complete=complete), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                target = root / "ciXnet"
+                backup = root / "ciXnet.previous"
+                stage = root / ".cixnet-update-test"
+                for folder in (target, backup, stage):
+                    folder.mkdir()
+                (backup / "notes").write_text("keep")
+                (target / "version").write_text("old")
+                if complete:
+                    (stage / "ciXnet").mkdir()
+                    (stage / "ciXnet" / "version").write_text("new")
+                config = root / "install.json"
+                config.write_text(
+                    json.dumps(dict(target=str(target), stage=str(stage), pids=[]))
+                )
+                script = root / "test.ps1"
+                # Exercise the folder swap without launching a desktop client.
+                script.write_text(
+                    INSTALL_SCRIPT.replace(
+                        "    Start-Process -FilePath",
+                        "    return\n    Start-Process -FilePath",
+                    )
+                )
+                subprocess.run(
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        str(script),
+                        str(config),
+                    ],
+                    check=True,
+                    timeout=20,
+                )
+                self.assertEqual((backup / "notes").read_text(), "keep")
+                self.assertEqual(
+                    (target / "version").read_text(), "new" if complete else "old"
+                )
+                self.assertEqual((root / "install-error.txt").exists(), not complete)
+                if complete:
+                    (saved,) = root.glob("ciXnet.previous.*")
+                    self.assertEqual((saved / "version").read_text(), "old")
 
     def test_archive_traversal_and_missing_executables_are_rejected(self):
         package = Path(self.temp.name) / "update.zip"

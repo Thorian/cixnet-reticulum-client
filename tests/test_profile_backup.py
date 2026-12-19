@@ -70,6 +70,16 @@ class ProfileBackupTests(unittest.TestCase):
 
         self.temp.cleanup()
 
+    def test_unicode_history_keeps_its_utf8_size_during_restore(self):
+        text = "\U0001f642" * 1000
+        self.source.messaging.store(
+            "34" * 32, self.owner, "ab" * 16, "in", text, "received"
+        )
+        data = export_profile(self.source, self.owner)
+        with patch("history_archive.MAX_BYTES", len(data)):
+            restore_profile(self.target, data.decode())
+        self.assertEqual(self.target.messaging.history(self.owner)[-1]["content"], text)
+
     def test_drafts_restore_without_overwriting_a_newer_local_draft(self):
         key = json.dumps([self.owner, "ab" * 16])
         self.source.messaging.drafts.save(self.owner, key, "Unsent text")

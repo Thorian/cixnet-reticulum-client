@@ -1,8 +1,4 @@
-"""Run a loopback client with cheap, valid network stamps for protocol tests.
-
-Production keeps upstream stamp costs. Cold production stamps are deliberately
-expensive and would turn every isolated test identity into minutes of CPU work.
-"""
+"""Lower stamp costs for temporary identities in loopback tests."""
 
 import runpy
 import sqlite3

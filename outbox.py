@@ -4,6 +4,7 @@ Relay storage receipts complete one copy only. Direct delivery or an authenticat
 ciXnet receipt completes the message and cancels remaining local work.
 """
 
+import logging
 import secrets
 import threading
 import time
@@ -73,6 +74,8 @@ class Outbox:
             self.servers = list(settings.get("propagationServers", []))
             self.mode = settings.get("deliveryMode", "auto")
             self.mailbox_interval = settings.get("mailboxCheckMinutes", 5) * 60
+            self.sync_index.clear()
+            self.sync_rounds.clear()
             self.sync_next.clear()
             self.sync_priority.clear()
             self.messaging.db.execute("UPDATE outbox SET due=0")
@@ -171,7 +174,8 @@ class Outbox:
             ).fetchone():
                 return {"id": ident}
             count, size = app.db.execute(
-                "SELECT count(*),coalesce(sum(length(packed)+length(fields)),0) FROM outbox"
+                "SELECT count(*), coalesce(sum(length(packed)), 0) "
+                "+ coalesce(sum(length(fields)), 0) FROM outbox"
             ).fetchone()
             file_size = app.db.execute(
                 "SELECT coalesce(sum(length(data)),0) FROM attachments WHERE EXISTS (SELECT 1 FROM outbox WHERE outbox.id=attachments.message AND outbox.owner=attachments.owner)"
@@ -275,8 +279,18 @@ class Outbox:
             if batch:
                 self.active.discard(owner)
         if batch:
-            for router, message in batch["routes"].values():
+            self._cancel_routes(batch)
+
+    @staticmethod
+    def _cancel_routes(batch):
+        # Local state is already committed. A disconnected router can reject cancellation.
+        for router, message in batch["routes"].values():
+            try:
                 router.cancel_outbound(message.hash)
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "Could not cancel outgoing route", exc_info=True
+                )
 
     def receive_receipt(self, owner, peer, wire_hash):
         """Accept a receipt only when its signature and recipient match the message."""
@@ -409,75 +423,79 @@ class Outbox:
                     return
                 self.retry(ident, owner, "Waiting for reachable relays")
                 return
-            initial_routes = list(routes.items())
-            batch = dict(
-                owner=owner, routes=routes, done=False, finished=set(), started=False
-            )
-            with app.lock:
-                if not app.db.execute(
-                    "SELECT 1 FROM outbox WHERE id=? AND owner=?", (ident, owner)
-                ).fetchone():
-                    self.active.discard(owner)
-                    return
-                app.db.execute(
-                    "UPDATE outbox SET packed=?,fields=? WHERE id=? AND owner=?",
-                    (base.packed, b"", ident, owner),
-                )
-                app.db.execute(
-                    "INSERT OR REPLACE INTO sent_messages VALUES (?,?,?,?)",
-                    (ident, owner, base.hash.hex(), peer),
-                )
-                app.db.execute(
-                    "UPDATE messages SET status='sending' WHERE id=? AND owner=?",
-                    (ident, owner),
-                )
-                app.db.commit()
-                app.pending[ident] = batch
-            for route, (router, message) in initial_routes:
-                message.register_delivery_callback(
-                    lambda msg, key=route: self.finish_route(
-                        ident, owner, key, msg, True
-                    )
-                )
-                message.register_failed_callback(
-                    lambda msg, key=route: self.finish_route(
-                        ident, owner, key, msg, False
-                    )
-                )
-            for route, (router, message) in initial_routes:
-
-                def send(key=route, transport=router, msg=message):
-                    """
-                    Send this queued message and settle its route when the attempt
-                    fails.
-                    """
-                    with app.lock:
-                        if batch["done"]:
-                            return
-                    try:
-                        transport.handle_outbound(msg)
-                    except Exception:
-                        self.finish_route(ident, owner, key, msg, False)
-
-                threading.Thread(target=send, daemon=True).start()
-            with app.lock:
-                batch["started"] = True
-                exhausted = len(batch["finished"]) == len(routes) and not batch["done"]
-            if exhausted:
-                self.end_batch(ident, owner)
+            self._start_batch(ident, owner, peer, base, routes)
         except Exception as error:
             self.retry(ident, owner, error)
+
+    def _start_batch(self, ident, owner, peer, base, routes):
+        # A delivery callback can change the routes before the last thread starts.
+        app = self.messaging
+        initial_routes = list(routes.items())
+        batch = dict(
+            owner=owner, routes=routes, done=False, finished=set(), started=False
+        )
+        with app.lock:
+            if not app.db.execute(
+                "SELECT 1 FROM outbox WHERE id=? AND owner=?", (ident, owner)
+            ).fetchone():
+                self.active.discard(owner)
+                return
+            app.db.execute(
+                "UPDATE outbox SET packed=?,fields=? WHERE id=? AND owner=?",
+                (base.packed, b"", ident, owner),
+            )
+            app.db.execute(
+                "INSERT OR REPLACE INTO sent_messages VALUES (?,?,?,?)",
+                (ident, owner, base.hash.hex(), peer),
+            )
+            app.db.execute(
+                "UPDATE messages SET status='sending' WHERE id=? AND owner=?",
+                (ident, owner),
+            )
+            app.db.commit()
+            app.pending[ident] = batch
+        for route, (router, message) in initial_routes:
+            message.register_delivery_callback(
+                lambda msg, key=route: self.finish_route(ident, owner, key, msg, True)
+            )
+            message.register_failed_callback(
+                lambda msg, key=route: self.finish_route(ident, owner, key, msg, False)
+            )
+        for route, (router, message) in initial_routes:
+            threading.Thread(
+                target=self._send_route,
+                args=(batch, ident, owner, route, router, message),
+                daemon=True,
+            ).start()
+        with app.lock:
+            batch["started"] = True
+            exhausted = len(batch["finished"]) == len(routes) and not batch["done"]
+        if exhausted:
+            self.end_batch(ident, owner)
+
+    def _send_route(self, batch, ident, owner, route, router, message):
+        with self.messaging.lock:
+            if batch["done"]:
+                return
+        try:
+            router.handle_outbound(message)
+        except Exception:
+            self.finish_route(ident, owner, route, message, False)
 
     def prepare_receipts(self):
         """Queue authenticated acknowledgements requested by received messages."""
         app = self.messaging
         with app.lock:
+            owners = tuple(app.routers)
+            if not owners:
+                return
+            placeholders = ",".join("?" for _ in owners)
             requests = app.db.execute(
-                "SELECT owner,wire_hash,peer FROM receipt_requests LIMIT 4"
+                "SELECT owner,wire_hash,peer FROM receipt_requests "
+                f"WHERE owner IN ({placeholders}) ORDER BY rowid LIMIT 4",
+                owners,
             ).fetchall()
         for owner, wire_hash, peer in requests:
-            if owner not in app.routers:
-                continue
             try:
                 self.enqueue(owner, peer, "Delivery receipt", [], receipt_for=wire_hash)
                 with app.lock:
@@ -558,26 +576,11 @@ class Outbox:
                     )
                 )
 
-                def send(
-                    key=ident,
-                    identity=owner,
-                    transfer=message,
-                    transport=router,
-                    current=batch,
-                ):
-                    """
-                    Send an additional relay copy without disturbing other active
-                    transfers.
-                    """
-                    with app.lock:
-                        if current["done"]:
-                            return
-                    try:
-                        transport.handle_outbound(transfer)
-                    except Exception:
-                        self.finish_route(key, identity, server, transfer, False)
-
-                threading.Thread(target=send, daemon=True).start()
+                threading.Thread(
+                    target=self._send_route,
+                    args=(batch, ident, owner, server, router, message),
+                    daemon=True,
+                ).start()
 
     def watch_paths(self):
         """Notice path changes that can unblock queued messages or relay copies."""
@@ -723,6 +726,5 @@ class Outbox:
             )
             app.db.commit()
         if batch:
-            for router, message in batch["routes"].values():
-                router.cancel_outbound(message.hash)
+            self._cancel_routes(batch)
         return dict(ok=True)

@@ -1,5 +1,6 @@
-"""Reticulum lifecycle and live observations; no simulated connection state."""
+"""Reticulum connections, routing and service discovery."""
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -14,6 +15,52 @@ OTHER_ANNOUNCE_RETENTION = 5 * 60
 DISCOVERY_IDLE_SECONDS = 20 * 60
 CONNECTION_DISCOVERY_SECONDS = 10 * 60
 CONNECTION_DISCOVERY_COOLDOWN = 30 * 60
+
+
+ANNOUNCE_KINDS = {
+    "lxmf.delivery": "lxmf",
+    "nomadnetwork.node": "node",
+    "nomadpl.node": "nomadpl",
+    "retdns.server": "dns",
+    "rrc.hub": "group",
+    "lxmf.propagation": "relay",
+    "rnstransport.discovery.interface": "transport",
+}
+
+
+def _announce_kind(destination_hash, identity):
+    for aspect, kind in ANNOUNCE_KINDS.items():
+        if (
+            RNS.Destination.hash_from_name_and_identity(aspect, identity)
+            == destination_hash
+        ):
+            return kind
+    return "unknown"
+
+
+def _dns_info(app_data):
+    import RNS.vendor.umsgpack as msgpack
+
+    if not isinstance(app_data, bytes) or len(app_data) > 256:
+        return None
+    try:
+        info = msgpack.unpackb(app_data)
+    except Exception:
+        return None
+    if (
+        not isinstance(info, dict)
+        or type(info.get("version")) is not int
+        or info["version"] != 1
+    ):
+        return None
+    name = info.get("name")
+    if (
+        not isinstance(name, str)
+        or not 1 <= len(name.encode("utf-8")) <= 128
+        or any(ord(char) < 32 for char in name)
+    ):
+        return None
+    return {"version": 1, "name": name}
 
 
 class MessagingAnnounces:
@@ -104,19 +151,15 @@ class Network:
             return self._stations
 
     def start(self, local=True, interfaces=None, local_options=None):
-        """
-        Start networking while keeping startup failures visible to the application.
-        """
+        """Validate interfaces before entering the startup state."""
         with self.lock:
             if self.phase in ("starting", "running"):
                 return
             if self.phase == "error":
-                raise ValueError(
-                    "Restart the development client before retrying network startup"
-                )
-            self.phase = "starting"
-            self.local_enabled = local
+                raise ValueError("Restart ciXnet before retrying network startup")
             self.managed = definitions(local, interfaces or [], local_options)
+            self.local_enabled = local
+            self.phase = "starting"
             self._start()
 
     def _start(self):
@@ -234,61 +277,66 @@ class Network:
         )
 
     def _observe(self):
-        """Read counters off the UI thread; observations never imply a server role."""
-        try:
-            while True:
+        failed = False
+        while True:
+            try:
                 self.update_discovery_activity()
                 self._expire_other_announces()
-                stats = self.core.get_interface_stats() or {}
-                interfaces = []
-                for item in stats.get("interfaces", []):
-                    interfaces.append(
-                        {
-                            "name": str(item.get("name", "Interface")),
-                            "type": str(item.get("type", "")),
-                            "online": bool(item.get("status")),
-                            # An online TCP client has exactly one remote endpoint.
-                            "peers": (
-                                int(bool(item.get("status")))
-                                if item.get("type")
-                                in ("TCPClientInterface", "ConnectedTCPInterface")
-                                else item.get("peers") or 0
-                            ),
-                            "rx": item.get("rxb", 0),
-                            "tx": item.get("txb", 0),
-                            "radio": {
-                                key: item.get(key)
-                                for key in (
-                                    "frequency",
-                                    "bandwidth",
-                                    "sf",
-                                    "cr",
-                                    "txpower",
-                                    "rssi",
-                                    "snr",
-                                )
-                            }
-                            if item.get("type") == "RNodeInterface"
-                            else None,
-                        }
+                self._refresh_stats()
+                failed = False
+            except Exception:
+                # A radio may disappear while Reticulum is reading its counters.
+                if not failed:
+                    logging.getLogger(__name__).warning(
+                        "Network observation failed. Retrying.", exc_info=True
                     )
-                with self.lock:
-                    self.snapshot = {
-                        "interfaces": interfaces,
-                        "peers": sum(i["peers"] for i in interfaces),
-                        "rx": stats.get("rxb", 0),
-                        "tx": stats.get("txb", 0),
+                failed = True
+            recent = time.monotonic() - self.stats_requested < 15
+            self.stats_wake.wait(2 if recent else 30)
+            self.stats_wake.clear()
+
+    def _refresh_stats(self):
+        stats = self.core.get_interface_stats() or {}
+        interfaces = []
+        for item in stats.get("interfaces", []):
+            interfaces.append(
+                {
+                    "name": str(item.get("name", "Interface")),
+                    "type": str(item.get("type", "")),
+                    "online": bool(item.get("status")),
+                    # An online TCP client has exactly one remote endpoint.
+                    "peers": (
+                        int(bool(item.get("status")))
+                        if item.get("type")
+                        in ("TCPClientInterface", "ConnectedTCPInterface")
+                        else item.get("peers") or 0
+                    ),
+                    "rx": item.get("rxb", 0),
+                    "tx": item.get("txb", 0),
+                    "radio": {
+                        key: item.get(key)
+                        for key in (
+                            "frequency",
+                            "bandwidth",
+                            "sf",
+                            "cr",
+                            "txpower",
+                            "rssi",
+                            "snr",
+                        )
                     }
-                self.observe_radio_connections(interfaces)
-                self._expire_other_announces()
-                self.stats_wake.wait(
-                    2 if time.monotonic() - self.stats_requested < 15 else 30
-                )
-                self.stats_wake.clear()
-        except Exception as error:
-            with self.lock:
-                self.error = str(error)
-                self.phase = "error"
+                    if item.get("type") == "RNodeInterface"
+                    else None,
+                }
+            )
+        with self.lock:
+            self.snapshot = {
+                "interfaces": interfaces,
+                "peers": sum(i["peers"] for i in interfaces),
+                "rx": stats.get("rxb", 0),
+                "tx": stats.get("txb", 0),
+            }
+        self.observe_radio_connections(interfaces)
 
     aspect_filter = None
     receive_path_responses = False
@@ -352,108 +400,36 @@ class Network:
             self.discovery_listening = listening
 
     def received_announce(self, destination_hash, announced_identity, app_data):
-        """Retain bounded public discovery data, not private identity key material."""
+        """Refresh discovery order when a destination announces again."""
         with self.lock:
             if hasattr(self, "last_user_activity") and not self.discovery_active():
                 return
             address = destination_hash.hex()
-            is_lxmf = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "lxmf.delivery", announced_identity
-                )
-                == destination_hash
-            )
-            name = LXMF.display_name_from_app_data(app_data) if is_lxmf else None
-            is_node = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "nomadnetwork.node", announced_identity
-                )
-                == destination_hash
-            )
-            is_html = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "nomadpl.node", announced_identity
-                )
-                == destination_hash
-            )
-            if is_node or is_html:
+            kind = _announce_kind(destination_hash, announced_identity)
+            name = dns_info = None
+            if kind == "lxmf":
+                name = LXMF.display_name_from_app_data(app_data)
+            elif kind in ("node", "nomadpl"):
                 name = (app_data or b"")[:256].decode("utf-8", errors="replace")
-            is_dns = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "retdns.server", announced_identity
-                )
-                == destination_hash
-            )
-            is_relay = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "lxmf.propagation", announced_identity
-                )
-                == destination_hash
-            )
-            is_transport = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "rnstransport.discovery.interface", announced_identity
-                )
-                == destination_hash
-            )
-            is_group = (
-                RNS.Destination.hash_from_name_and_identity(
-                    "rrc.hub", announced_identity
-                )
-                == destination_hash
-            )
-            if is_group:
+            elif kind == "group":
                 from rrc_protocol import hub_name
 
                 name = hub_name(app_data) or "RRC hub"
-            decoded = readable_announce(app_data)
-            dns_info = None
-            if is_dns:
-                # Match the retdns discovery format before offering its add action.
-                try:
-                    import RNS.vendor.umsgpack as msgpack
-
-                    if not isinstance(app_data, bytes) or len(app_data) > 256:
-                        return
-                    info = msgpack.unpackb(app_data)
-                    name = info["name"]
-                    if (
-                        type(info["version"]) is not int
-                        or info["version"] != 1
-                        or not isinstance(name, str)
-                        or not 1 <= len(name.encode("utf-8")) <= 128
-                        or any(ord(char) < 32 for char in name)
-                    ):
-                        return
-                    dns_info = {"version": info["version"], "name": name}
-                except Exception:
+            elif kind == "dns":
+                dns_info = _dns_info(app_data)
+                if dns_info is None:
                     return
-            if is_relay:
+                name = dns_info["name"]
+            elif kind == "relay":
                 name = "LXMF relay"
-            # Refresh insertion order so retention follows the last time heard.
             self.announces.pop(address, None)
             self.announces[address] = {
                 "address": address,
                 "identity": announced_identity.hash.hex(),
                 "received": time.time(),
                 "display_name": name,
-                "kind": next(
-                    (
-                        kind
-                        for matches, kind in (
-                            (is_lxmf, "lxmf"),
-                            (is_node, "node"),
-                            (is_html, "nomadpl"),
-                            (is_dns, "dns"),
-                            (is_group, "group"),
-                            (is_relay, "relay"),
-                            (is_transport, "transport"),
-                        )
-                        if matches
-                    ),
-                    "unknown",
-                ),
-                "data": decoded,
+                "kind": kind,
+                "data": readable_announce(app_data),
                 "dns": dns_info,
             }
             if hasattr(self, "discovery_updates"):

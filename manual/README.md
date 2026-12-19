@@ -2,7 +2,7 @@
 
 MANUAL.md and images/ are the shared source for the website and a future PDF. Keep their relative paths intact.
 
-The four Android screenshots were captured on 16 November 2026 using demonstration data. Desktop screenshots are still needed. Capture actual app screens and leave out private messages, keys and active pairing codes.
+Use demonstration identities for screenshots. Check each image for private messages, keys and active pairing codes before publishing.
 
 For the website, preserve heading anchors, captions and image descriptions. Use the main site stylesheet and responsive images. Replace relative links to project documents with their published locations.
 
@@ -15,4 +15,4 @@ For PDF, use A4 or Letter with at least 18 mm margins. Keep phone screenshots ar
 - DNS suffix assignment, bookmarks and offline mailbox settings.
 - Saved stations and the on-demand location button.
 - A message notification on a locked Android phone.
-- Public gateway connection once deployed.
+- A connected gateway showing its status.

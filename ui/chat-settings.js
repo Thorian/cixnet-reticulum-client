@@ -135,10 +135,7 @@ export async function chatInfo(peer, message = null) {
   const content = modal.querySelector(".chat-debug-info");
   showDialog("compose-dialog");
   try {
-    const [info, memory] = await Promise.all([
-      api("messaging/info", { owner, peer }),
-      api("debug/memory", {}),
-    ]);
+    const info = await api("messaging/info", { owner, peer });
     if (
       model.active?.id !== owner ||
       !modal.open ||
@@ -174,6 +171,30 @@ export async function chatInfo(peer, message = null) {
         ["Attachments", message.attachments?.length || 0],
       );
     content.innerHTML = `<dl>${entries.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
+    content.insertAdjacentHTML(
+      "beforeend",
+      "<details><summary>Memory and caches</summary><div></div></details>",
+    );
+    const details = content.querySelector("details");
+    details.ontoggle = () => {
+      if (!details.open) return;
+      details.ontoggle = null;
+      showMemory(details.querySelector("div"), owner);
+    };
+  } catch (error) {
+    if (
+      model.active?.id === owner &&
+      modal.querySelector(".chat-debug-info") === content
+    )
+      content.textContent = error.message;
+  }
+}
+
+async function showMemory(panel, owner) {
+  panel.textContent = "Loading…";
+  try {
+    const memory = await api("debug/memory", {});
+    if (!panel.isConnected || model.active?.id !== owner) return;
     const cached = browserMemoryInfo();
     const mib = (bytes) =>
       bytes == null ? "Unavailable" : `${(bytes / 1048576).toFixed(2)} MiB`;
@@ -196,12 +217,9 @@ export async function chatInfo(peer, message = null) {
       ],
       ["Receiver resident memory", mib(memory.receiver_rss)],
     ];
-    content.innerHTML += `<details><summary>Memory and caches</summary><dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl></details>`;
+    panel.innerHTML = `<dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
   } catch (error) {
-    if (
-      model.active?.id === owner &&
-      modal.querySelector(".chat-debug-info") === content
-    )
-      content.textContent = error.message;
+    if (panel.isConnected && model.active?.id === owner)
+      panel.textContent = error.message;
   }
 }

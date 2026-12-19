@@ -164,7 +164,7 @@ class NomadBrowser:
             raise ValueError("Remove must be true or false")
         url = self._validate_url(url)
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
-            raise ValueError("Bookmark name must contain 1â€“100 characters")
+            raise ValueError("Bookmark name must contain 1 to 100 characters")
         with self.lock:
             if remove:
                 self.db.execute(
@@ -184,6 +184,58 @@ class NomadBrowser:
                 )
             self.db.commit()
         return self.bookmarks(owner)
+
+    @staticmethod
+    def _validate_form(data):
+        if data is not None:
+            if (
+                not isinstance(data, dict)
+                or len(data) > 64
+                or any(
+                    not isinstance(k, str)
+                    or not isinstance(v, str)
+                    or not k.startswith(("field_", "var_"))
+                    or len(k) > 100
+                    or len(v.encode()) > 16000
+                    for k, v in data.items()
+                )
+            ):
+                raise ValueError("Invalid NomadNet form data")
+
+    def _make_room_for_job(self, owner, session):
+        # Keep UI navigation and separate external tabs from cancelling each other.
+        for job in self.jobs.values():
+            if (
+                job["owner"] == owner
+                and job.get("session") == session
+                and job["phase"]
+                not in (
+                    "done",
+                    "error",
+                    "cancelled",
+                )
+            ):
+                self._cancel(job)
+        if (
+            sum(
+                job["phase"] not in ("done", "error", "cancelled")
+                for job in self.jobs.values()
+            )
+            >= 8
+        ):
+            raise ValueError("Too many page requests are active")
+        while len(self.jobs) >= 16:
+            key = next(
+                (
+                    key
+                    for key, job in self.jobs.items()
+                    if job["phase"] in ("done", "error", "cancelled")
+                ),
+                None,
+            )
+            if key is None:
+                raise ValueError("Too many page requests")
+            self.jobs.pop(key)
 
     def open(
         self,
@@ -207,54 +259,9 @@ class NomadBrowser:
             raise ValueError("Source must be true or false")
         if type(identify) is not bool:
             raise ValueError("Identify must be true or false")
-        if data is not None:
-            if (
-                not isinstance(data, dict)
-                or len(data) > 64
-                or any(
-                    not isinstance(k, str)
-                    or not isinstance(v, str)
-                    or not k.startswith(("field_", "var_"))
-                    or len(k) > 100
-                    or len(v.encode()) > 16000
-                    for k, v in data.items()
-                )
-            ):
-                raise ValueError("Invalid NomadNet form data")
+        self._validate_form(data)
         with self.lock:
-            # Keep UI navigation and separate external tabs from cancelling each other.
-            for job in self.jobs.values():
-                if (
-                    job["owner"] == owner
-                    and job.get("session") == session
-                    and job["phase"]
-                    not in (
-                        "done",
-                        "error",
-                        "cancelled",
-                    )
-                ):
-                    self._cancel(job)
-            if (
-                sum(
-                    job["phase"] not in ("done", "error", "cancelled")
-                    for job in self.jobs.values()
-                )
-                >= 8
-            ):
-                raise ValueError("Too many page requests are active")
-            while len(self.jobs) >= 16:
-                key = next(
-                    (
-                        key
-                        for key, job in self.jobs.items()
-                        if job["phase"] in ("done", "error", "cancelled")
-                    ),
-                    None,
-                )
-                if key is None:
-                    raise ValueError("Too many page requests")
-                self.jobs.pop(key)
+            self._make_room_for_job(owner, session)
             ident = secrets.token_hex(16)
             job = {
                 "id": ident,
@@ -280,13 +287,16 @@ class NomadBrowser:
         ).start()
         return self.status(owner, ident)
 
+    def _owned_job(self, owner, ident):
+        job = self.jobs.get(ident)
+        if not job or job["owner"] != owner:
+            raise ValueError("Page request not found for this identity")
+        return job
+
     def status(self, owner, ident):
-        """Return the public progress snapshot for an owner-authorized job."""
         self.profiles.get(owner)
         with self.lock:
-            job = self.jobs.get(ident)
-            if not job or job["owner"] != owner:
-                raise ValueError("Page request not found for this identity")
+            job = self._owned_job(owner, ident)
             return {
                 key: job[key]
                 for key in (
@@ -304,9 +314,9 @@ class NomadBrowser:
 
     def download(self, owner, ident):
         """Return completed file bytes only to the job's owning identity."""
-        self.status(owner, ident)
+        self.profiles.get(owner)
         with self.lock:
-            job = self.jobs[ident]
+            job = self._owned_job(owner, ident)
             if job["phase"] != "done" or job["file_data"] is None:
                 raise ValueError("The file is not available")
             return job["download"]["name"], job["file_data"]
@@ -331,15 +341,19 @@ class NomadBrowser:
 
     def cancel(self, owner, ident):
         """Authorize a cancellation request before stopping the matching job."""
-        self.status(owner, ident)
+        self.profiles.get(owner)
         with self.lock:
-            self._cancel(self.jobs[ident])
+            self._cancel(self._owned_job(owner, ident))
         return {"ok": True}
 
     def _update(self, job, **fields):
         """Apply progress changes only while the job remains active."""
         with self.lock:
-            if not job["stop"].is_set():
+            if not job["stop"].is_set() and job["phase"] not in (
+                "done",
+                "error",
+                "cancelled",
+            ):
                 job.update(fields)
 
     def _wait(self, job, ready, seconds, error):
@@ -510,7 +524,6 @@ class NomadBrowser:
             complete = threading.Event()
 
             def failed(receipt):
-                """Wake the page worker after a failed native request."""
                 # A remote reboot can leave a cached link reporting ACTIVE.
                 with self.lock:
                     if not self._link_shared(link, job):
@@ -523,12 +536,9 @@ class NomadBrowser:
                 complete.set()
 
             def received(receipt):
-                """
-                Capture the native response so the worker can validate and expose it.
-                """
                 try:
                     self._receive_response(job, path, limit, receipt)
-                except (ValueError, UnicodeError) as error:
+                except (OSError, ValueError) as error:
                     self._update(job, phase="error", error=str(error))
                 finally:
                     complete.set()

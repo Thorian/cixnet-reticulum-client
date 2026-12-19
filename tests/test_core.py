@@ -27,16 +27,30 @@ from profiles import ProfileStore
 
 class ProfileTests(unittest.TestCase):
     def setUp(self):
-        """Create isolated temporary state for this test's assertions."""
         self.temporary = tempfile.TemporaryDirectory()
         self.store = ProfileStore(Path(self.temporary.name) / "first")
 
     def tearDown(self):
-        """Close test resources and remove their temporary storage."""
         self.temporary.cleanup()
 
+    def test_failed_profile_save_removes_only_new_key(self):
+        with patch.object(self.store, "_save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.store.create("New")
+        self.assertEqual(list(self.store.directory.glob("*.identity")), [])
+
+        other = ProfileStore(Path(self.temporary.name) / "other")
+        ident = other.create("Original")["id"]
+        key = other.export(ident)
+        saved = self.store.directory / f"{ident}.identity"
+        saved.write_bytes(key)
+        with patch.object(self.store, "_save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.store.create("Imported", key)
+        self.assertEqual(saved.read_bytes(), key)
+        self.assertEqual(self.store.create("Retry", key)["id"], ident)
+
     def test_export_import_preserves_identity(self):
-        """Restore the same cryptographic identity from an explicit key backup."""
         profile = self.store.create("Local name")
         private_key = self.store.export(profile["id"])
         second = ProfileStore(Path(self.temporary.name) / "second")
@@ -48,7 +62,6 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("private", str(self.store.read()).lower())
 
     def test_edit_preserves_key_and_separates_names(self):
-        """Allow profile name changes without regenerating keys or mixing name roles."""
         profile = self.store.create("Local name")
         private_key = self.store.export(profile["id"])
         self.store.update(
@@ -69,7 +82,6 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(renamed["display_name"], "Public name")
 
     def test_bad_imports_and_profile_updates_are_rejected(self):
-        """Reject invalid key files and malformed profile edits before saving them."""
         profile = self.store.create("Test")
         with self.assertRaises(ValueError):
             self.store.create("Duplicate", self.store.export(profile["id"]))
@@ -105,7 +117,6 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(self.store.read()["settings"]["checkUpdates"])
 
     def test_settings_validation_is_atomic(self):
-        """Leave saved settings unchanged when any submitted option is invalid."""
         settings = {
             "announceMinutes": 15,
             "media": "text",
@@ -152,7 +163,6 @@ class ProfileTests(unittest.TestCase):
 
 class AppearanceTests(unittest.TestCase):
     def test_wire_format_roundtrip(self):
-        """Round-trip the supported LXMF icon and color representation."""
         wire = encode({"icon": "pine-tree", "color": "green"})
         self.assertEqual(
             decode(wire),
@@ -164,7 +174,6 @@ class AppearanceTests(unittest.TestCase):
         )
 
     def test_untrusted_appearance_is_validated(self):
-        """Reject peer-supplied icons and colors outside the supported format."""
         for value in (
             None,
             [],
@@ -178,7 +187,6 @@ class AppearanceTests(unittest.TestCase):
 
 class MessageStorageTests(unittest.TestCase):
     def test_saved_names_and_message_counts_survive_reopening(self):
-        """Restore public peer names and identity-owned history counts from storage."""
         with tempfile.TemporaryDirectory() as directory:
             messaging = Messaging(Path(directory))
             messaging.store("message", "owner", "peer", "in", "saved", "received")
@@ -193,7 +201,6 @@ class MessageStorageTests(unittest.TestCase):
             reopened.db.close()
 
     def test_announce_schedule_obeys_interval_without_replaying_missed_ticks(self):
-        """Announce when due without replaying every interval missed during sleep."""
         with tempfile.TemporaryDirectory() as directory:
             messaging = Messaging(Path(directory))
             router = Mock()
@@ -229,9 +236,6 @@ class MessageStorageTests(unittest.TestCase):
             messaging.db.close()
 
     def test_duplicate_delivery_and_restart_state(self):
-        """
-        Deduplicate received messages and restore a truthful outgoing state on restart.
-        """
         with tempfile.TemporaryDirectory() as directory:
             messaging = Messaging(Path(directory))
             messaging.store("incoming", "owner", "peer", "in", "hello", "received")

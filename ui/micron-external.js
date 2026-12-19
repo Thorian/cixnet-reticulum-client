@@ -6,7 +6,8 @@ const root = document.getElementById("page");
 const status = document.getElementById("status");
 let current,
   partials,
-  generation = 0;
+  generation = 0,
+  pageVersion = 0;
 const blobs = new Set();
 
 async function transfer(url, base, data, signal) {
@@ -57,16 +58,16 @@ function render(element, source, base, depth = 0) {
       load(target, base, collectMicronFields(root, selectors));
     },
     (target, image) => {
-      const version = generation;
+      const version = pageVersion;
       queueNativeAsset(async () => {
-        if (!image.isConnected || version !== generation) return;
+        if (!image.isConnected || version !== pageVersion) return;
         try {
           const result = await transfer(target, base);
           if (!result.bytes) throw new Error("Image unavailable");
           const blob = fileBlob(result);
           if (!blob.type.startsWith("image/"))
             throw new Error("Unsupported image format");
-          if (!image.isConnected || version !== generation) return;
+          if (!image.isConnected || version !== pageVersion) return;
           const url = URL.createObjectURL(blob);
           blobs.add(url);
           image.src = url;
@@ -82,7 +83,6 @@ function render(element, source, base, depth = 0) {
 async function load(url, base, data, replace = false) {
   document.dispatchEvent(new CustomEvent("cixnet-activity", { detail: true }));
   const version = ++generation;
-  partials?.close();
   status.hidden = false;
   status.textContent = "Loading page…";
   try {
@@ -92,7 +92,7 @@ async function load(url, base, data, replace = false) {
       location.assign(result.redirect);
       return;
     }
-    if (result.bytes) {
+    if (typeof result.bytes === "string") {
       const blob = fileBlob(result),
         link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
@@ -102,6 +102,8 @@ async function load(url, base, data, replace = false) {
       status.textContent = "Download ready";
       return;
     }
+    pageVersion++;
+    partials?.close();
     releaseImages();
     current = result.url;
     partials = new MicronPartials({
@@ -130,7 +132,10 @@ async function load(url, base, data, replace = false) {
 window.addEventListener("popstate", () =>
   load(location.pathname + location.search + location.hash, null, null, true),
 );
-window.addEventListener("pagehide", () => {
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) return;
+  generation++;
+  pageVersion++;
   partials?.close();
   releaseImages();
 });

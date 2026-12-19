@@ -91,3 +91,43 @@ test("Locking an identity clears its draft references", () => {
   assert.equal(input.value, "");
   assert.equal(drafts.saved.size, 0);
 });
+
+test("flush retries failed saves even after switching chats", async () => {
+  const attempts = [];
+  const drafts = new TextDrafts({
+    load: async () => "",
+    save: async (key, text) => {
+      attempts.push([key, text]);
+      if (attempts.length === 1) throw Error("offline");
+    },
+    error: () => {},
+  });
+  const input = {};
+  drafts.select("a", input);
+  input.value = "keep";
+  drafts.select("b", input);
+  await drafts.pending;
+  await drafts.flush();
+  await drafts.flush();
+  assert.deepEqual(attempts, [
+    ["a", "keep"],
+    ["a", "keep"],
+  ]);
+});
+
+test("deletion invalidates a draft load already in flight", async () => {
+  let resolve;
+  const drafts = new TextDrafts({
+    load: () => new Promise((done) => (resolve = done)),
+    save: async () => {},
+    error: assert.fail,
+  });
+  const input = {};
+  drafts.select("a", input);
+  await Promise.resolve();
+  drafts.remove("a");
+  await drafts.pending;
+  resolve("deleted");
+  await new Promise(setImmediate);
+  assert.equal(input.value, "");
+});

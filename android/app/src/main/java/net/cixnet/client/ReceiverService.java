@@ -282,7 +282,7 @@ public final class ReceiverService extends Service {
 
   @Override
   public void onDestroy() {
-    if (radioLocation != null) radioLocation.stop();
+    if (radioLocation != null) radioLocation.close();
     if (fallbackInternet != null) fallbackInternet.release();
     if (bluetoothRadio != null) bluetoothRadio.close();
     new File(getFilesDir(), "receiver-ready.json").delete();

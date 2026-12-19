@@ -26,6 +26,16 @@ class ArchiveTests(unittest.TestCase):
         self.store.db.close()
         self.temp.cleanup()
 
+    def test_export_preserves_order_when_timestamps_match(self):
+        with self.store.db:
+            for letter in ("f", "a"):
+                self.store.db.execute(
+                    "INSERT INTO messages VALUES (?,?,?,?,?,?,?)",
+                    (letter * 64, self.owner, self.peer, "in", letter, 42, "received"),
+                )
+        archive = json.loads(export_history(self.store, self.owner))
+        self.assertEqual([row["content"] for row in archive["messages"]], ["f", "a"])
+
     def test_round_trip_preserves_files_time_and_deduplicates_without_outbox(self):
         ident = "12" * 32
         self.store.store(

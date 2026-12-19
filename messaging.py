@@ -44,6 +44,28 @@ class Messaging:
             lambda value: (value or "").casefold(),
             deterministic=True,
         )
+        self._create_tables()
+        self.conversations = ConversationTools(self)
+        self.preferences = ChatPreferences(self)
+        self.drafts = DraftStore(self)
+        self.peer_names = dict(
+            self.db.execute("SELECT peer,name FROM peer_names").fetchall()
+        )
+        self.db.execute(
+            """
+            UPDATE messages SET status = 'interrupted'
+            WHERE direction = 'out' AND status IN ('queued', 'sending')
+            """
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS unverified_messages "
+            "(id TEXT, owner TEXT, peer TEXT, packed BLOB, received REAL, PRIMARY KEY(id,owner))"
+        )
+        self.db.commit()
+        self.next_verification = 0
+        self.outbox = Outbox(self)
+
+    def _create_tables(self):
         self.db.execute(
             """
             CREATE TABLE IF NOT EXISTS messages (
@@ -91,25 +113,6 @@ class Messaging:
             "CREATE TABLE IF NOT EXISTS blocked_contacts "
             "(owner TEXT, peer TEXT, PRIMARY KEY(owner, peer))"
         )
-        self.conversations = ConversationTools(self)
-        self.preferences = ChatPreferences(self)
-        self.drafts = DraftStore(self)
-        self.peer_names = dict(
-            self.db.execute("SELECT peer,name FROM peer_names").fetchall()
-        )
-        self.db.execute(
-            """
-            UPDATE messages SET status = 'interrupted'
-            WHERE direction = 'out' AND status IN ('queued', 'sending')
-            """
-        )
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS unverified_messages "
-            "(id TEXT, owner TEXT, peer TEXT, packed BLOB, received REAL, PRIMARY KEY(id,owner))"
-        )
-        self.db.commit()
-        self.next_verification = 0
-        self.outbox = Outbox(self)
 
     def blocked_contacts(self, owner):
         """Return this identity's persisted block list, without affecting others."""
@@ -223,26 +226,8 @@ class Messaging:
             ):
                 self.outbox.receive_receipt(owner, message.source_hash.hex(), wire_hash)
             return
-        appearance = decode(fields.get(LXMF.FIELD_ICON_APPEARANCE))
-        if appearance:
-            with self.lock:
-                self.db.execute(
-                    """
-                    INSERT INTO appearances VALUES (?, ?, ?, ?)
-                    ON CONFLICT(owner, peer) DO UPDATE SET
-                        appearance = excluded.appearance,
-                        timestamp = excluded.timestamp
-                    WHERE excluded.timestamp >= appearances.timestamp
-                    """,
-                    (
-                        owner,
-                        message.source_hash.hex(),
-                        json.dumps(appearance),
-                        message.timestamp,
-                    ),
-                )
-                self.db.commit()
-        with self.lock:
+        self._update_appearance(owner, message, fields)
+        with self.lock, self.db:
             if self.db.execute(
                 "SELECT 1 FROM deleted_messages WHERE owner=? AND id=?",
                 (owner, message.hash.hex()),
@@ -275,7 +260,6 @@ class Messaging:
                     "INSERT OR IGNORE INTO receipt_requests VALUES (?,?,?)",
                     (owner, message.hash.hex(), message.source_hash.hex()),
                 )
-            self.db.commit()
         if (
             fresh
             and not reaction
@@ -287,6 +271,27 @@ class Messaging:
             except Exception:
                 logging.exception("Incoming message was saved but notification failed")
 
+    def _update_appearance(self, owner, message, fields):
+        appearance = decode(fields.get(LXMF.FIELD_ICON_APPEARANCE))
+        if appearance:
+            with self.lock:
+                self.db.execute(
+                    """
+                    INSERT INTO appearances VALUES (?, ?, ?, ?)
+                    ON CONFLICT(owner, peer) DO UPDATE SET
+                        appearance = excluded.appearance,
+                        timestamp = excluded.timestamp
+                    WHERE excluded.timestamp >= appearances.timestamp
+                    """,
+                    (
+                        owner,
+                        message.source_hash.hex(),
+                        json.dumps(appearance),
+                        message.timestamp,
+                    ),
+                )
+                self.db.commit()
+
     def defer_verification(self, owner, message):
         """Keep signed bytes until the sender's public key becomes available."""
         packed = message.packed
@@ -295,7 +300,7 @@ class Messaging:
         peer = message.source_hash.hex()
         if peer in self.blocked_contacts(owner):
             return
-        with self.lock:
+        with self.lock, self.db:
             self.db.execute(
                 "DELETE FROM unverified_messages WHERE received<?",
                 (time.time() - 7 * 86400,),
@@ -310,7 +315,6 @@ class Messaging:
                 "INSERT OR IGNORE INTO unverified_messages VALUES (?,?,?,?,?)",
                 (message.hash.hex(), owner, peer, packed, time.time()),
             )
-            self.db.commit()
 
     def verify_pending(self):
         """Retry authentication without exposing unverified content to the UI."""
@@ -346,8 +350,7 @@ class Messaging:
     def store(
         self, ident, owner, peer, direction, content, status, files=None, commit=True
     ):
-        # Retried network delivery must not create duplicate conversation entries.
-        """Save a message and its attachments within the owning identity's history."""
+        """Return True on first delivery and False for a duplicate."""
         with self.lock:
             inserted = self.db.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?)",
@@ -387,7 +390,7 @@ class Messaging:
                 self.pending.pop(ident, None)
 
     def send(self, owner, peer, content, files=None, reply_to=None):
-        """Queue direct LXMF delivery; the response is not a delivery receipt."""
+        """Queue a message and return its local tracking ID."""
         if isinstance(peer, str) and peer.lower() in self.blocked_contacts(owner):
             raise ValueError("Unblock this contact before sending")
         files = attachments.validate(files or [])
@@ -430,78 +433,86 @@ class Messaging:
             )
         return self.outbox.enqueue(owner, peer.lower(), content, files)
 
-    def history(self, owner, around=None):
-        """Return recent history, or a bounded conversation window around a search hit."""
-        with self.lock:
-            if around is None:
-                rows = self.db.execute(
-                    "SELECT id,peer,direction,content,timestamp,status FROM messages "
-                    "WHERE owner=? AND direction IN ('in','out') ORDER BY timestamp DESC LIMIT 1000",
-                    (owner,),
-                ).fetchall()
-            else:
-                if not isinstance(around, str) or not 1 <= len(around) <= 128:
-                    raise ValueError("Invalid search message")
-                anchor = self.db.execute(
-                    "SELECT peer,timestamp FROM messages WHERE owner=? AND id=? AND direction IN ('in','out')",
-                    (owner, around),
-                ).fetchone()
-                if anchor is None:
-                    raise ValueError("Search message is no longer available")
-                peer, timestamp = anchor
-                before = self.db.execute(
-                    "SELECT id,peer,direction,content,timestamp,status FROM messages "
-                    "WHERE owner=? AND peer=? AND direction IN ('in','out') AND timestamp<=? "
-                    "ORDER BY timestamp DESC LIMIT 51",
-                    (owner, peer, timestamp),
-                ).fetchall()
-                after = self.db.execute(
-                    "SELECT id,peer,direction,content,timestamp,status FROM messages "
-                    "WHERE owner=? AND peer=? AND direction IN ('in','out') AND timestamp>? "
-                    "ORDER BY timestamp LIMIT 49",
-                    (owner, peer, timestamp),
-                ).fetchall()
-                rows = sorted(before + after, key=lambda row: row[4], reverse=True)
-            if around is not None and not any(row[0] == around for row in rows):
-                rows.append(
-                    self.db.execute(
-                        "SELECT id,peer,direction,content,timestamp,status FROM messages WHERE owner=? AND id=?",
-                        (owner, around),
-                    ).fetchone()
-                )
-                rows.sort(key=lambda row: row[4], reverse=True)
-            if around is None:
-                pinned_rows = self.db.execute(
-                    "SELECT id,peer,direction,content,timestamp,status FROM ("
-                    "SELECT m.*,row_number() OVER (PARTITION BY m.peer ORDER BY m.timestamp DESC,m.id DESC) AS newest "
-                    "FROM messages m JOIN pinned_contacts p ON p.owner=m.owner AND p.peer=m.peer "
-                    "WHERE m.owner=? AND m.direction IN ('in','out')) WHERE newest=1",
-                    (owner,),
-                ).fetchall()
-                present = {row[0] for row in rows}
-                rows.extend(row for row in pinned_rows if row[0] not in present)
-                rows.sort(key=lambda row: row[4], reverse=True)
-            peers = {row[0]: row[1] for row in rows}
-            file_rows = []
-            replies = {}
-            reactions = {}
-            for offset in range(0, len(rows), 400):
-                ids = [row[0] for row in rows[offset : offset + 400]]
-                placeholders = ",".join("?" for _ in ids)
-                file_rows.extend(
-                    self.db.execute(
-                        "SELECT message,position,name,length(data),image,audio FROM attachments "
-                        f"WHERE owner=? AND message IN ({placeholders})",
-                        (owner, *ids),
-                    ).fetchall()
-                )
-                for ident, saved in self.db.execute(
-                    f"SELECT message,metadata FROM message_metadata WHERE owner=? AND message IN ({placeholders})",
+    def _recent_rows(self, owner):
+        rows = self.db.execute(
+            "SELECT id,peer,direction,content,timestamp,status FROM messages "
+            "WHERE owner=? AND direction IN ('in','out') "
+            "ORDER BY timestamp DESC,rowid DESC LIMIT 1000",
+            (owner,),
+        ).fetchall()
+        pinned = self.db.execute(
+            "SELECT id,peer,direction,content,timestamp,status FROM ("
+            "SELECT m.*,row_number() OVER (PARTITION BY m.peer "
+            "ORDER BY m.timestamp DESC,m.rowid DESC) AS newest "
+            "FROM messages m JOIN pinned_contacts p ON p.owner=m.owner AND p.peer=m.peer "
+            "WHERE m.owner=? AND m.direction IN ('in','out')) WHERE newest=1",
+            (owner,),
+        )
+        present = {row[0] for row in rows}
+        rows.extend(row for row in pinned if row[0] not in present)
+        rows.sort(key=lambda row: row[4], reverse=True)
+        return rows
+
+    def _context_rows(self, owner, around):
+        if not isinstance(around, str) or not 1 <= len(around) <= 128:
+            raise ValueError("Invalid search message")
+        anchor = self.db.execute(
+            "SELECT peer,timestamp,rowid FROM messages "
+            "WHERE owner=? AND id=? AND direction IN ('in','out')",
+            (owner, around),
+        ).fetchone()
+        if anchor is None:
+            raise ValueError("Search message is no longer available")
+        # Multiple messages can arrive in one clock tick. Use the same tie-break
+        # on both sides of the hit so it always appears exactly once.
+        query = (
+            "SELECT id,peer,direction,content,timestamp,status FROM messages "
+            "WHERE owner=? AND peer=? AND direction IN ('in','out') AND "
+        )
+        before = self.db.execute(
+            query
+            + "(timestamp,rowid) <= (?,?) ORDER BY timestamp DESC,rowid DESC LIMIT 51",
+            (owner, *anchor),
+        ).fetchall()
+        after = self.db.execute(
+            query + "(timestamp,rowid) > (?,?) ORDER BY timestamp,rowid LIMIT 49",
+            (owner, *anchor),
+        ).fetchall()
+        return after[::-1] + before
+
+    def _history_metadata(self, owner, rows):
+        peers = {row[0]: row[1] for row in rows}
+        file_rows = []
+        replies = {}
+        reactions = {}
+        for offset in range(0, len(rows), 400):
+            ids = [row[0] for row in rows[offset : offset + 400]]
+            placeholders = ",".join("?" for _ in ids)
+            file_rows.extend(
+                self.db.execute(
+                    "SELECT message,position,name,length(data),image,audio FROM attachments "
+                    f"WHERE owner=? AND message IN ({placeholders})",
                     (owner, *ids),
-                ):
-                    details = json.loads(saved)
-                    replies[ident] = reply_fields.read(details)
-                    reactions[ident] = reaction_fields.display(details, peers[ident])
+                ).fetchall()
+            )
+            for ident, saved in self.db.execute(
+                f"SELECT message,metadata FROM message_metadata WHERE owner=? AND message IN ({placeholders})",
+                (owner, *ids),
+            ):
+                details = json.loads(saved)
+                replies[ident] = reply_fields.read(details)
+                reactions[ident] = reaction_fields.display(details, peers[ident])
+        return file_rows, replies, reactions
+
+    def history(self, owner, around=None):
+        """Return the latest messages or a conversation window around a search hit."""
+        with self.lock:
+            rows = (
+                self._recent_rows(owner)
+                if around is None
+                else self._context_rows(owner, around)
+            )
+            file_rows, replies, reactions = self._history_metadata(owner, rows)
             copies = dict(
                 self.db.execute(
                     "SELECT id,count(*) FROM relay_copies WHERE owner=? GROUP BY id",
@@ -514,7 +525,6 @@ class Messaging:
                     "SELECT id,due,last_error FROM outbox WHERE owner=?", (owner,)
                 )
             }
-        with self.lock:
             progress = {
                 ident: batch_progress(batch) for ident, batch in self.pending.items()
             }
@@ -561,7 +571,7 @@ class Messaging:
                     "SELECT id,peer,content,timestamp FROM messages "
                     "WHERE owner=? AND peer=? AND direction IN ('in','out') "
                     "AND instr(cixnet_casefold(content),?)>0 "
-                    "ORDER BY timestamp DESC,id LIMIT 501",
+                    "ORDER BY timestamp DESC,rowid DESC LIMIT 501",
                     (owner, peer, folded),
                 ).fetchall()
             return [
@@ -575,7 +585,7 @@ class Messaging:
                 "FROM messages m LEFT JOIN peer_names p ON p.peer=m.peer "
                 "WHERE m.owner=? AND m.direction IN ('in','out') AND "
                 "(instr(cixnet_casefold(m.content),?)>0 OR instr(cixnet_casefold(m.peer),?)>0 "
-                "OR instr(cixnet_casefold(p.name),?)>0) ORDER BY m.timestamp DESC",
+                "OR instr(cixnet_casefold(p.name),?)>0) ORDER BY m.timestamp DESC,m.rowid DESC",
                 (owner, folded, folded, folded),
             )
             for row in rows:

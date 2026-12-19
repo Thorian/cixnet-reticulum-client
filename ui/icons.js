@@ -1,4 +1,4 @@
-/** Offline MDI rendering and search. Assets keep their upstream license. */
+/** Offline Material Design Icons catalog. */
 import { $, escapeHTML } from "./core.js";
 let iconCatalog = {};
 const avatarPalette = {
@@ -10,7 +10,7 @@ const avatarPalette = {
   rose: ["ffbfd9", "60364b"],
 };
 export function iconMarkup(profile) {
-  // Resolve only known icon names and validated RGB colors, never remote markup.
+  // Look up remote icon names in the bundled catalog.
   const colors = avatarPalette[profile.color] || avatarPalette.green;
   const fg = /^[0-9a-f]{6}$/i.test(profile.foreground || "")
     ? profile.foreground
@@ -77,8 +77,6 @@ export function renderIconChoices(onSelect) {
     : favorites.filter((name) => iconCatalog[name]);
   $("icon-grid").replaceChildren();
   names.forEach((name) => {
-    /** Create one accessible choice for the corresponding bundled icon. */
-
     const button = document.createElement("button");
     button.type = "button";
     button.className = "icon-choice";
@@ -89,7 +87,7 @@ export function renderIconChoices(onSelect) {
       String($("manage-icon").value === name),
     );
     button.innerHTML = `<span class="mdi-glyph">${escapeHTML(iconCatalog[name])}</span>`;
-    /** Select this icon and refresh both the preview and picker state. */
+
     button.onclick = () => {
       $("manage-icon").value = name;
       onSelect();

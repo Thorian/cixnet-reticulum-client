@@ -39,13 +39,7 @@ Use my location requests one device location fix on demand. Android asks for for
   validated JSON is imported after completion. Closing the dialog cancels a
   pending transfer. Station lists are unsigned; check the source before importing.
 
-The station file is published under the existing ciXnet website at
-`nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`.
-The native NomadNet handler is active on the same website identity; a client download and import passed.
-The gateway HTTPS copy is published. The HTTPS endpoint
-requires TLS. The gateway information page also supports HTTPS. A failure
-is visible in the dialog; there is no fallback to scraping RMAP. No automatic
-client update loop or bundled third-party snapshot is enabled in this preview.
+If an update fails, check the error in the station dialog. Your saved list stays in place.
 
 ## Weekly compiler on ciXnet infrastructure
 
@@ -118,6 +112,12 @@ and approximate village coordinates (45.150, -61.603). Its transport identity is
 `2d489ffa2690c58c8089d9be7e26141c`. The PiWorker radio has an Ethernet uplink
 to the gateway; the phone reaches it through LoRa. Device test results are recorded in VALIDATION.md.
 
-The published list is available at `https://gw.cixnet.org/stations-v1.json`,
-through the existing website's NomadNet `/file/stations-v1.json`, and its NomadPL
-`/downloads/stations-v1.json`. The same bytes are published at all three addresses.
+### Publication checks
+
+The weekly service writes `/var/lib/cixnet-directory/stations-v1.json`. The example Caddy configuration serves `/var/www/cixnet-gateway`. Check that the deployment publishes the compiled file from the first location to the second.
+
+Compare the three downloads after each update. Their checksums should match.
+
+- HTTPS — `https://gw.cixnet.org/stations-v1.json`
+- NomadNet — `/file/stations-v1.json` on the ciXnet site
+- NomadPL — `nomadpl://a8ceff4fb1e815d38eb37defcb962a14/downloads/stations-v1.json`

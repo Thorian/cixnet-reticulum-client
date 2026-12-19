@@ -116,6 +116,17 @@ function showTab(tab) {
   }
 }
 
+function clearIdentityState() {
+  model.messages = [];
+  model.pinnedContacts = [];
+  model.blockedContacts = [];
+  model.chatPreferences = {};
+  model.appearances = {};
+  model.peerNames = {};
+  model.draftPeer = null;
+  model.ownAddress = null;
+}
+
 /** Activate one profile and discard the previous identity's visible history. */
 async function selectIdentity(profile) {
   try {
@@ -125,19 +136,16 @@ async function selectIdentity(profile) {
     return;
   }
   model.active = profile;
-  model.messages = [];
-  model.chatPreferences = {};
-  model.appearances = {};
-  model.peerNames = {};
-  model.draftPeer = null;
-  model.ownAddress = null;
+  clearIdentityState();
   $("identity-screen").classList.add("hidden");
   $("client").classList.remove("hidden");
   syncIdentityUI();
   showTab("contacts");
   try {
     await activateMessaging(profile);
+    if (model.active !== profile) return;
     await refreshHistory();
+    if (model.active !== profile) return;
     renderConversations();
     const notification = (
       new URLSearchParams(location.hash.slice(1)).get("message") || ""
@@ -164,8 +172,6 @@ async function poll() {
   pollRunning = true;
   clearTimeout(pollTimer);
   try {
-    // Android's native receiver keeps working while its WebView is hidden.
-    if (document.hidden) return;
     await refreshNetwork();
     renderUpdate(model.network.updates);
     if (model.active) {
@@ -181,7 +187,9 @@ async function poll() {
         (model.tab === "contacts" && !settingsOpen) ||
         (settingsOpen && !$("settings-panel-messages").hidden);
       if (historyVisible) await refreshHistory();
+      if (model.active?.id !== owner) return;
       if (model.tab !== "groups") await refreshGroupUnread();
+      if (model.active?.id !== owner) return;
       if (model.tab === "contacts") {
         renderConversations();
         renderMessages();
@@ -211,130 +219,9 @@ async function start() {
   initDownloads();
   initAbout();
   initProtection();
-  window.addEventListener("hashchange", async () => {
-    const notification = (
-      new URLSearchParams(location.hash.slice(1)).get("message") || ""
-    ).match(/^([0-9a-f]{32}):([0-9a-f]{32})$/);
-    if (!notification || !model.active) return;
-    if (model.active.id === notification[1]) {
-      showTab("contacts");
-      openConversation(notification[2]);
-      history.replaceState(
-        null,
-        "",
-        location.pathname +
-          (model.accessKey ? "#client=" + model.accessKey : ""),
-      );
-    } else {
-      await $("identity-switch").onclick();
-      showToast("Select the identity for this message");
-    }
-  });
-  initIdentities({ onSelect: selectIdentity });
-  initMessaging({
-    onBack: () => showTab("contacts"),
-  });
-  document.addEventListener("cixnet-back", (event) => {
-    if (model.tab === "contacts" && model.conversation) {
-      event.preventDefault();
-      showTab("contacts");
-    }
-  });
-  const onMessage = (address) => {
-    showTab("contacts");
-    openConversation(address);
-  };
-  initBrowser({ onMessage });
-  initAnnounces({
-    onMessage,
-    onDNS: (address) => {
-      showTab("browse");
-      renderDNS(address);
-    },
-  });
-  document.addEventListener("cixnet-open-contact", (event) => {
-    const owner = model.active?.id;
-    showTab("announces");
-    openContactAnnounce(event.detail, () => {
-      if (model.active?.id === owner) onMessage(event.detail);
-    });
-  });
-  document.addEventListener("cixnet-open-node", (event) => {
-    /** Open an announced destination using its matching browsing protocol. */
-
-    showTab("browse");
-    openBrowserURL(
-      event.detail.startsWith("nomadpl://")
-        ? event.detail
-        : `${event.detail}:/page/index.mu`,
-    );
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden && /Android/.test(navigator.userAgent))
-      saveView(localStorage, model);
-    clearTimeout(pollTimer);
-    syncAnnounceClock();
-    if (!document.hidden) poll();
-  });
-  initSettings({ onManageIdentity: openIdentityManager });
-  document.addEventListener("click", (event) => {
-    /** Close the containing dialog when one of its close controls is clicked. */
-
-    const close = event.target.closest("[data-close]");
-    if (close) close.closest("dialog").close();
-  });
-  document.querySelectorAll("[data-tab]").forEach((button) => {
-    button.onclick = () => showTab(button.dataset.tab);
-  });
-  $("connection-open").onclick = () => showDialog("connection-dialog");
-  /** Refresh only the list belonging to the currently selected tab. */
-  $("search").oninput = () => {
-    if (model.tab === "contacts") renderConversations();
-    else if (model.tab === "announces") renderAnnounces();
-    else if (model.tab === "browse") renderBrowseNodes();
-    else if (model.tab === "groups")
-      renderGroups().catch((error) => showToast(error.message));
-  };
-  /** Return to identity selection without carrying over the active conversation. */
-  $("identity-switch").onclick = async () => {
-    try {
-      localStorage.removeItem("cixnet-mobile-view");
-    } catch {}
-    if (model.active) {
-      try {
-        const { flushDrafts } = await import("./saved-drafts.js");
-        await flushDrafts();
-        await api("identity/lock", { owner: model.active.id });
-      } catch (error) {
-        showToast(error.message);
-        return;
-      }
-    }
-    document
-      .querySelectorAll("dialog[open]")
-      .forEach((dialog) => dialog.close());
-    resetBrowser();
-    resetGroups();
-    clearMessageDraft();
-    model.active = null;
-    model.conversation = null;
-    model.messages = [];
-    model.chatPreferences = {};
-    model.appearances = {};
-    model.peerNames = {};
-    $("detail").replaceChildren();
-    $("list-content").replaceChildren();
-    $("client").classList.add("hidden");
-    $("identity-screen").classList.remove("hidden");
-    document.title = "ciXnet · Client";
-    try {
-      const state = await api("state");
-      model.profiles = state.profiles;
-      renderProfiles();
-    } catch (error) {
-      showToast(error.message);
-    }
-  };
+  bindNotificationLinks();
+  bindNavigation();
+  bindIdentitySwitch();
   try {
     const state = await api("state");
     model.token = state.token;
@@ -374,9 +261,132 @@ async function start() {
   }
 }
 
-start().catch((error) => {
-  /** Keep startup failures visible and prevent actions that require initialized state. */
+function bindNotificationLinks() {
+  window.addEventListener("hashchange", async () => {
+    const notification = (
+      new URLSearchParams(location.hash.slice(1)).get("message") || ""
+    ).match(/^([0-9a-f]{32}):([0-9a-f]{32})$/);
+    if (!notification || !model.active) return;
+    if (model.active.id === notification[1]) {
+      showTab("contacts");
+      openConversation(notification[2]);
+      history.replaceState(
+        null,
+        "",
+        location.pathname +
+          (model.accessKey ? "#client=" + model.accessKey : ""),
+      );
+    } else {
+      await $("identity-switch").onclick();
+      showToast("Select the identity for this message");
+    }
+  });
+}
 
+function bindNavigation() {
+  initIdentities({ onSelect: selectIdentity });
+  initMessaging({
+    onBack: () => showTab("contacts"),
+  });
+  document.addEventListener("cixnet-back", (event) => {
+    if (model.tab === "contacts" && model.conversation) {
+      event.preventDefault();
+      showTab("contacts");
+    }
+  });
+  const onMessage = (address) => {
+    showTab("contacts");
+    openConversation(address);
+  };
+  initBrowser({ onMessage });
+  initAnnounces({
+    onMessage,
+    onDNS: (address) => {
+      showTab("browse");
+      renderDNS(address);
+    },
+  });
+  document.addEventListener("cixnet-open-contact", (event) => {
+    const owner = model.active?.id;
+    showTab("announces");
+    openContactAnnounce(event.detail, () => {
+      if (model.active?.id === owner) onMessage(event.detail);
+    });
+  });
+  document.addEventListener("cixnet-open-node", (event) => {
+    showTab("browse");
+    openBrowserURL(
+      event.detail.startsWith("nomadpl://")
+        ? event.detail
+        : `${event.detail}:/page/index.mu`,
+    );
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && /Android/.test(navigator.userAgent))
+      saveView(localStorage, model);
+    clearTimeout(pollTimer);
+    syncAnnounceClock();
+    if (!document.hidden) poll();
+  });
+  initSettings({ onManageIdentity: openIdentityManager });
+  document.addEventListener("click", (event) => {
+    const close = event.target.closest("[data-close]");
+    if (close) close.closest("dialog").close();
+  });
+  document.querySelectorAll("[data-tab]").forEach((button) => {
+    button.onclick = () => showTab(button.dataset.tab);
+  });
+  $("connection-open").onclick = () => showDialog("connection-dialog");
+
+  $("search").oninput = () => {
+    if (model.tab === "contacts") renderConversations();
+    else if (model.tab === "announces") renderAnnounces();
+    else if (model.tab === "browse") renderBrowseNodes();
+    else if (model.tab === "groups")
+      renderGroups().catch((error) => showToast(error.message));
+  };
+}
+
+function bindIdentitySwitch() {
+  $("identity-switch").onclick = async () => {
+    try {
+      localStorage.removeItem("cixnet-mobile-view");
+    } catch {}
+    if (model.active) {
+      try {
+        const { flushDrafts } = await import("./saved-drafts.js");
+        await flushDrafts();
+        await api("identity/lock", { owner: model.active.id });
+      } catch (error) {
+        showToast(error.message);
+        return;
+      }
+    }
+    document
+      .querySelectorAll("dialog[open]")
+      .forEach((dialog) => dialog.close());
+    resetBrowser();
+    resetGroups();
+    clearMessageDraft();
+    model.active = null;
+    model.conversation = null;
+    clearIdentityState();
+    $("detail").replaceChildren();
+    $("list-content").replaceChildren();
+    $("client").classList.add("hidden");
+    $("identity-screen").classList.remove("hidden");
+    document.title = "ciXnet · Client";
+    try {
+      const state = await api("state");
+      model.profiles = state.profiles;
+      renderProfiles();
+    } catch (error) {
+      showToast(error.message);
+    }
+  };
+}
+
+start().catch((error) => {
   $("profiles").textContent =
     `Could not initialize the interface: ${error.message}`;
   $("create-open").disabled = true;

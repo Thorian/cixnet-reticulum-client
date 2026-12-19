@@ -15,7 +15,8 @@ test("image history releases older bytes when the shared budget is reached", () 
 class Element {
   children = [];
   dataset = {};
-  classList = { add() {}, toggle() {} };
+  classes = new Set();
+  classList = { add: (name) => this.classes.add(name), toggle() {} };
   append(child) {
     this.children.push(child);
   }
@@ -49,13 +50,15 @@ test("10,000 announces render at most 100 rows, reuse unchanged rows and remain 
       announces: Array.from({ length: 10000 }, (_, i) => ({
         address: String(i).padStart(32, "0"),
         display_name: `Node ${i}`,
-        kind: "node",
+        kind: i === 0 ? "transport" : "node",
         received: 100,
       })),
     };
     renderAnnounces();
     assert.equal(list.children.length, 101);
     const first = list.children[1];
+    assert.match(first.title, /\bTransport\b/);
+    assert.ok(first.classes.has("entry-transport"));
     renderAnnounces();
     assert.equal(list.children[1], first);
     list.children[0].lastChild.onclick();

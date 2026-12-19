@@ -31,7 +31,7 @@ def export_history(messaging, owner):
     with messaging.lock:
         rows = messaging.db.execute(
             "SELECT id,peer,direction,content,timestamp,status FROM messages "
-            "WHERE owner=? AND direction IN ('in','out') ORDER BY timestamp,id LIMIT ?",
+            "WHERE owner=? AND direction IN ('in','out') ORDER BY timestamp,rowid LIMIT ?",
             (owner, MAX_MESSAGES + 1),
         ).fetchall()
         if len(rows) > MAX_MESSAGES:
@@ -79,6 +79,7 @@ def export_history(messaging, owner):
             if peer in peers
         }
         blocked = messaging.blocked_contacts(owner)
+        pinned = messaging.conversations.pins(owner)
     archive = dict(
         format=FORMAT,
         version=1,
@@ -86,7 +87,7 @@ def export_history(messaging, owner):
         messages=messages,
         names=names,
         blocked=blocked,
-        pinned=messaging.conversations.pins(owner),
+        pinned=pinned,
     )
     data = json.dumps(archive, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(data) > MAX_BYTES:
@@ -118,10 +119,20 @@ def _prepare_message(row):
         type(timestamp) not in (int, float)
         or not 0 <= timestamp <= 253402300799
         or not math.isfinite(timestamp)
-        or timestamp < 0
     ):
         raise ValueError("Invalid message timestamp")
-    files = row.get("attachments", [])
+    decoded = _decode_attachments(row.get("attachments", []))
+    metadata = row.get("metadata", {})
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid message metadata")
+    try:
+        metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid message metadata") from None
+    return (ident.lower(), peer, direction, content, timestamp, decoded, metadata_json)
+
+
+def _decode_attachments(files):
     if not isinstance(files, list) or len(files) > 100:
         raise ValueError("Invalid attachment list")
     decoded = []
@@ -147,14 +158,7 @@ def _prepare_message(row):
         ):
             raise ValueError("Invalid archived audio mode")
         decoded.append((name, data, int(image), audio))
-    metadata = row.get("metadata", {})
-    if not isinstance(metadata, dict):
-        raise ValueError("Invalid message metadata")
-    try:
-        metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
-    except (ValueError, TypeError):
-        raise ValueError("Invalid message metadata") from None
-    return (ident.lower(), peer, direction, content, timestamp, decoded, metadata_json)
+    return decoded
 
 
 def import_history(messaging, owner, text):

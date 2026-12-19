@@ -69,3 +69,22 @@ test("a late send result cannot erase a reopened conversation draft", async () =
     model.conversation = previousConversation;
   }
 });
+
+test("a larger encoded image still respects the selected edge limit", async (t) => {
+  const { reduceImage } = await import("../ui/attachments-ui.js");
+  const canvas = {
+    getContext: () => ({ drawImage() {} }),
+    toBlob: (done) => done(new Blob(["larger"], { type: "image/png" })),
+  };
+  const { document, createImageBitmap } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, createImageBitmap }));
+  globalThis.document = { createElement: () => canvas };
+  globalThis.createImageBitmap = async () => ({
+    width: 2400,
+    height: 1200,
+    close() {},
+  });
+  const output = await reduceImage(new File(["x"], "photo.jpg"), 640);
+  assert.deepEqual([canvas.width, canvas.height], [640, 320]);
+  assert.equal(output.name, "photo.png");
+});

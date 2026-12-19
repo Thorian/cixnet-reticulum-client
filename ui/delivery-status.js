@@ -11,18 +11,18 @@ export function deliveryStatus(status) {
       stored_on_relays: {
         mark: "✓",
         tone: "relay",
-        label: "Stored on relays; awaiting recipient",
+        label: "Stored on relays. Waiting for delivery.",
       },
       delivered: {
         mark: "✓✓",
         tone: "delivered",
-        label: "Received by recipient client",
+        label: "Delivered to the recipient’s device",
       },
       cancelled: { mark: "⊘", tone: "pending", label: "Retries stopped" },
       interrupted: {
         mark: "!",
         tone: "relay",
-        label: "Interrupted legacy message",
+        label: "Delivery interrupted",
       },
       failed: { mark: "!", tone: "failed", label: "Delivery failed" },
     }[status] || { mark: "", tone: "pending", label: status || "" }

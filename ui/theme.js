@@ -1,4 +1,4 @@
-/** Restore the device's display choice before styles load. No network work here. */
+/** Restore the device's display choice before styles load. */
 (() => {
   const key = "cixnet.theme";
   const valid = (value) => ["light", "dark", "system"].includes(value);

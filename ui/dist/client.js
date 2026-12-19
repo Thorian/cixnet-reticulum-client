@@ -32,7 +32,7 @@
     mod
   ));
 
-  // ui/dialogs.js
+  // ../dialogs.js
   function dialogSnapshot(dialog2) {
     const form = [...dialog2.querySelectorAll("form")].find(
       (f) => guardedForms.has(f.id)
@@ -127,7 +127,7 @@
   }
   var baselines, guardedForms;
   var init_dialogs = __esm({
-    "ui/dialogs.js"() {
+    "ui:dialogs.js"() {
       baselines = /* @__PURE__ */ new WeakMap();
       guardedForms = /* @__PURE__ */ new Set([
         "settings-form",
@@ -138,7 +138,7 @@
     }
   });
 
-  // ui/activity.js
+  // ../activity.js
   function paint() {
     if (document.hidden) return;
     if (!indicator) {
@@ -187,7 +187,7 @@
   }
   var activities, indicator, clock;
   var init_activity = __esm({
-    "ui/activity.js"() {
+    "ui:activity.js"() {
       activities = /* @__PURE__ */ new Map();
       if (typeof document !== "undefined") {
         document.addEventListener("visibilitychange", syncClock);
@@ -195,7 +195,7 @@
     }
   });
 
-  // ui/core.js
+  // ../core.js
   function escapeHTML(value) {
     const replacements = {
       "&": "&amp;",
@@ -302,7 +302,7 @@
   }
   var model, $, tokenRefresh, pendingActions, actionLabels, toastTimer;
   var init_core = __esm({
-    "ui/core.js"() {
+    "ui:core.js"() {
       init_dialogs();
       init_activity();
       model = {
@@ -351,10 +351,10 @@
     }
   });
 
-  // ui/text-drafts.js
+  // ../text-drafts.js
   var TextDrafts;
   var init_text_drafts = __esm({
-    "ui/text-drafts.js"() {
+    "ui:text-drafts.js"() {
       TextDrafts = class {
         constructor(store = null) {
           this.store = store;
@@ -365,6 +365,8 @@
             this.timer = setTimeout(() => this.flush(), 400);
           };
           this.saved = /* @__PURE__ */ new Map();
+          this.unsaved = /* @__PURE__ */ new Map();
+          this.revision = 0;
           this.key = null;
           this.input = null;
         }
@@ -372,35 +374,49 @@
           if (this.key === key2 && this.input === input) return;
           this.flush();
           this.input?.removeEventListener?.("input", this.changed);
+          const revision = ++this.revision;
           this.key = key2;
           this.input = input;
           input.value = key2 ? this.saved.get(key2) || "" : "";
           input.addEventListener?.("input", this.changed);
-          if (key2 && this.store && !this.saved.has(key2)) {
+          if (key2 && this.store && !this.saved.has(key2) && !this.unsaved.has(key2)) {
             const initial = input.value;
             this.pending.then(() => this.store.load(key2)).then((text) => {
-              if (this.key !== key2 || this.input !== input || input.value !== initial)
+              if (revision !== this.revision || this.input !== input || input.value !== initial)
                 return;
               this.saved.set(key2, text);
               input.value = text;
               if (typeof Event !== "undefined" && input.dispatchEvent)
                 input.dispatchEvent(new Event("input"));
             }).catch((error) => {
-              if (this.key === key2 && this.input === input) this.store.error(error);
+              if (revision === this.revision) this.store.error(error);
             });
           }
         }
         write(key2, text) {
           if (text) this.saved.set(key2, text);
           else this.saved.delete(key2);
-          if (this.store) {
-            this.pending = this.pending.then(() => this.store.save(key2, text)).catch(this.store.error);
-          }
+          if (this.key === key2) this.revision++;
+          if (!this.store) return;
+          const change = { text, failed: false };
+          this.unsaved.set(key2, change);
+          this.pending = this.pending.then(async () => {
+            try {
+              await this.store.save(key2, text);
+              if (this.unsaved.get(key2) === change) this.unsaved.delete(key2);
+            } catch (error) {
+              change.failed = true;
+              this.store.error(error);
+            }
+          });
         }
         flush() {
           clearTimeout(this.timer);
           if (this.key && this.input && this.input.value !== (this.saved.get(this.key) || ""))
             this.write(this.key, this.input.value);
+          for (const [key2, change] of this.unsaved) {
+            if (change.failed) this.write(key2, change.text);
+          }
           return this.pending;
         }
         sent(key2, text) {
@@ -418,6 +434,8 @@
         clear() {
           this.flush();
           this.input?.removeEventListener?.("input", this.changed);
+          this.revision++;
+          this.unsaved.clear();
           this.saved.clear();
           this.key = this.input = null;
         }
@@ -425,7 +443,7 @@
     }
   });
 
-  // ui/saved-drafts.js
+  // ../saved-drafts.js
   var saved_drafts_exports = {};
   __export(saved_drafts_exports, {
     flushDrafts: () => flushDrafts,
@@ -445,7 +463,7 @@
   }
   var composers;
   var init_saved_drafts = __esm({
-    "ui/saved-drafts.js"() {
+    "ui:saved-drafts.js"() {
       init_core();
       init_text_drafts();
       composers = /* @__PURE__ */ new Set();
@@ -456,9 +474,9 @@
     }
   });
 
-  // ui/vendor/qrcode.cjs
+  // ../vendor/qrcode.cjs
   var require_qrcode = __commonJS({
-    "ui/vendor/qrcode.cjs"(exports, module) {
+    "ui:vendor/qrcode.cjs"(exports, module) {
       var qrcode = (function() {
         var qrcode2 = function(typeNumber, errorCorrectionLevel) {
           var PAD0 = 236;
@@ -2143,9 +2161,9 @@
     }
   });
 
-  // ui/vendor/jsqr.cjs
+  // ../vendor/jsqr.cjs
   var require_jsqr = __commonJS({
-    "ui/vendor/jsqr.cjs"(exports, module) {
+    "ui:vendor/jsqr.cjs"(exports, module) {
       (function webpackUniversalModuleDefinition(root, factory) {
         if (typeof exports === "object" && typeof module === "object")
           module.exports = factory();
@@ -12162,18 +12180,20 @@
     }
   });
 
-  // ui/resume-state.js
+  // ../resume-state.js
   var key = "cixnet-mobile-view";
   var tabs = /* @__PURE__ */ new Set(["contacts", "browse", "announces", "groups"]);
+  function isAddress(value) {
+    return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+  }
   function readView(storage) {
     try {
       const value = JSON.parse(storage.getItem(key));
-      if (!value || !/^[0-9a-f]{32}$/.test(value.owner) || !tabs.has(value.tab))
-        return null;
+      if (!value || !isAddress(value.owner) || !tabs.has(value.tab)) return null;
       return {
         owner: value.owner,
         tab: value.tab,
-        peer: /^[0-9a-f]{32}$/.test(value.peer) ? value.peer : null
+        peer: isAddress(value.peer) ? value.peer : null
       };
     } catch {
       return null;
@@ -12195,10 +12215,10 @@
     }
   }
 
-  // ui/attachments-ui.js
+  // ../attachments-ui.js
   init_core();
 
-  // ui/downloads.js
+  // ../downloads.js
   init_core();
   var nativePort;
   var activeDialog;
@@ -12240,7 +12260,13 @@
         clearTimeout(timeout);
         reply.error ? reject(new Error(reply.error)) : resolve(reply);
       });
-      nativePort.postMessage(JSON.stringify({ ...message, request }));
+      try {
+        nativePort.postMessage(JSON.stringify({ ...message, request }));
+      } catch (error) {
+        clearTimeout(timeout);
+        pending.delete(request);
+        reject(error);
+      }
     });
   }
   function initDownloads() {
@@ -12319,10 +12345,15 @@
       cancel.onclick = () => dialog2.close();
       save.onclick = async () => {
         dialog2.close();
+        let blob;
         try {
-          await saveBlob(await load(), name);
-        } catch {
+          blob = await load();
+        } catch (error) {
+          showToast(error.message);
+          return;
         }
+        await saveBlob(blob, name).catch(() => {
+        });
       };
       dialog2.onclose = () => dialog2.remove();
       dialog2.append(save, cancel);
@@ -12331,7 +12362,7 @@
     });
   }
 
-  // ui/codec2-format.js
+  // ../codec2-format.js
   var codec2Modes = Object.freeze({
     1: { name: "450PWB", bytes: 3, samples: 640, rate: 16e3 },
     2: { name: "450", bytes: 3, samples: 320, rate: 8e3 },
@@ -12345,7 +12376,8 @@
   });
   function codec2Format(mode, length) {
     const format = codec2Modes[mode];
-    if (!format) throw new Error("Unknown Codec2 audio mode");
+    if (!Object.prototype.hasOwnProperty.call(codec2Modes, mode))
+      throw new Error("Unknown Codec2 audio mode");
     if (!Number.isInteger(length) || length <= 0 || length % format.bytes)
       throw new Error("The Codec2 recording has an incomplete frame");
     const samples = length / format.bytes * format.samples;
@@ -12373,7 +12405,7 @@
     return new Blob([bytes], { type: "audio/wav" });
   }
 
-  // ui/codec2-audio.js
+  // ../codec2-audio.js
   async function decodeCodec2(blob, mode, signal) {
     const format = codec2Format(mode, blob.size);
     const buffer = await blob.arrayBuffer();
@@ -12401,7 +12433,7 @@
     });
   }
 
-  // ui/attachments-ui.js
+  // ../attachments-ui.js
   var MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
   function fittedDimensions(width, height, maxEdge) {
     const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -12423,7 +12455,8 @@
       );
       if (!blob) throw new Error("This image could not be reduced.");
       const extension = blob.type === "image/webp" ? "webp" : "png";
-      if (blob.size >= file.size) return file;
+      if (blob.size >= file.size && Math.max(bitmap.width, bitmap.height) <= maxEdge)
+        return file;
       return new File(
         [blob],
         `${file.name.replace(/\.[^.]+$/, "")}.${extension}`,
@@ -12504,8 +12537,8 @@
       try {
         const blob = await fetchAttachment(owner, message, item.position);
         if (!row.isConnected) return;
-        const url = URL.createObjectURL(blob);
         if (preview) {
+          const url = URL.createObjectURL(blob);
           previewURLs.push({ url, row });
           const image = document.createElement("img");
           image.alt = item.name;
@@ -12515,7 +12548,6 @@
           row.append(image);
           button.remove();
         } else {
-          URL.revokeObjectURL(url);
           await saveBlob(blob, item.name);
         }
       } catch (failure) {
@@ -12533,6 +12565,11 @@
       preview.onclick = () => load(preview, true);
       row.append(preview);
     }
+    if (item.audio != null) appendVoiceControls(row, error, owner, message, item);
+    row.append(error);
+    return row;
+  }
+  function appendVoiceControls(row, error, owner, message, item) {
     if (item.audio === 16 || codec2Modes[item.audio]) {
       const play = document.createElement("button");
       play.type = "button";
@@ -12552,24 +12589,7 @@
             blob = await decodeCodec2(blob, item.audio, controller.signal);
           }
           if (!row.isConnected || controller.signal.aborted) return;
-          const player = document.createElement("audio");
-          player.controls = true;
-          player.preload = "metadata";
-          player.setAttribute("aria-label", "Voice message");
-          player.onplay = () => {
-            audioPlayers.forEach((other) => {
-              if (other !== player) other.pause();
-            });
-          };
-          player.onerror = () => {
-            if (row.isConnected)
-              error.textContent = "This device could not play the voice message. You can still download it.";
-          };
-          const url = URL.createObjectURL(blob);
-          previewURLs.push({ url, row });
-          audioPlayers.push(player);
-          player.src = url;
-          row.append(player);
+          appendPlayer(row, error, blob);
           play.remove();
         } catch (failure) {
           if (row.isConnected) error.textContent = failure.message;
@@ -12580,16 +12600,34 @@
         }
       };
       row.append(play);
-    } else if (item.audio != null) {
+    } else {
       const format = document.createElement("small");
       format.textContent = `LXMF audio mode ${item.audio} \xB7 download to play in a compatible client`;
       row.append(format);
     }
-    row.append(error);
-    return row;
+  }
+  function appendPlayer(row, error, blob) {
+    const player = document.createElement("audio");
+    player.controls = true;
+    player.preload = "metadata";
+    player.setAttribute("aria-label", "Voice message");
+    player.onplay = () => {
+      audioPlayers.forEach((other) => {
+        if (other !== player) other.pause();
+      });
+    };
+    player.onerror = () => {
+      if (row.isConnected)
+        error.textContent = "This device could not play the voice message. You can still download it.";
+    };
+    const url = URL.createObjectURL(blob);
+    previewURLs.push({ url, row });
+    audioPlayers.push(player);
+    player.src = url;
+    row.append(player);
   }
 
-  // ui/updates-ui.js
+  // ../updates-ui.js
   init_core();
   var dialog;
   var shownVersion = "";
@@ -12663,13 +12701,13 @@
     }
   }
 
-  // ui/app.js
+  // ../app.js
   init_dialogs();
 
-  // ui/groups-ui.js
+  // ../groups-ui.js
   init_saved_drafts();
 
-  // ui/message-dates.js
+  // ../message-dates.js
   function dayKey(timestamp) {
     const date = new Date(timestamp * 1e3);
     return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
@@ -12697,7 +12735,7 @@
     return row;
   }
 
-  // ui/group-message.js
+  // ../group-message.js
   init_core();
   function renderGroupHistory(log, room, history2) {
     if (log.dataset.room === room && log.dataset.history === history2) return;
@@ -12738,10 +12776,10 @@
     }).reverse();
   }
 
-  // ui/groups-ui.js
+  // ../groups-ui.js
   init_core();
 
-  // ui/group-directory.js
+  // ../group-directory.js
   function publicRooms(entries = []) {
     const rooms = /* @__PURE__ */ new Map();
     for (const entry of entries) {
@@ -12780,7 +12818,7 @@
     );
   }
 
-  // ui/groups-ui.js
+  // ../groups-ui.js
   var roomDrafts = savedDrafts();
   var directoryVisible = false;
   var selectedHub = null;
@@ -12827,16 +12865,17 @@
     $("groups-detail").setAttribute("aria-busy", "true");
     try {
       await api("groups/" + path, { owner, ...body });
-      if (model.active?.id !== owner) return;
-      signature = "";
-      await renderGroups();
-      return true;
     } catch (error) {
-      showToast(error.message);
+      if (model.active?.id === owner) showToast(error.message);
+      return false;
     } finally {
       busy = false;
       $("groups-detail").removeAttribute("aria-busy");
     }
+    if (model.active?.id !== owner) return false;
+    signature = "";
+    await renderGroups().catch((error) => showToast(error.message));
+    return true;
   }
   async function renderGroups() {
     if (model.tab !== "groups" || !model.active) return;
@@ -12892,6 +12931,16 @@
     const saved = new Set(
       result.hubs.filter((h) => h.saved !== false).map((h) => h.address)
     );
+    appendGroupToolbar(list);
+    appendJoinedRooms(list, result.hubs, query);
+    if (directoryVisible) {
+      appendRoomFetch(list, result, all);
+      appendHubList(list, all, saved, query);
+    }
+    list.scrollTop = firstRender ? 0 : listScroll;
+    return { all, saved };
+  }
+  function appendGroupToolbar(list) {
     const toolbar = document.createElement("div");
     toolbar.className = "group-list-tools";
     const directoryButton = document.createElement("button");
@@ -12907,8 +12956,9 @@
     };
     toolbar.append(directoryButton);
     list.append(toolbar);
-    if (firstRender) list.scrollTop = 0;
-    const joined = joinedRooms(result.hubs, query);
+  }
+  function appendJoinedRooms(list, hubs, query) {
+    const joined = joinedRooms(hubs, query);
     for (const { hub, room, unread } of joined) {
       const entry = document.createElement("button");
       entry.className = "browser-site group-room group-joined-room";
@@ -12935,47 +12985,47 @@
       empty.textContent = query ? "No joined channels match." : "No joined channels. Choose List channels to find one.";
       list.append(empty);
     }
-    if (directoryVisible) {
-      const fetchBar = document.createElement("div");
-      fetchBar.className = "group-fetch";
-      const fetchButton = document.createElement("button");
-      fetchButton.textContent = result.fetch?.running ? "Cancel fetch" : "Fetch all rooms";
-      fetchButton.onclick = async () => {
-        if (result.fetch?.running) return perform("fetch-cancel", {});
-        if (!await confirmRoomFetch(all.size)) return;
-        await perform("fetch", {
-          hubs: [...all.values()].map(({ address, name }) => ({ address, name }))
-        });
-      };
-      fetchBar.append(fetchButton);
-      if (result.fetch) {
-        const progress2 = document.createElement("small");
-        progress2.setAttribute("role", "status");
-        const job = result.fetch;
-        progress2.textContent = `${job.completed}/${job.total} \xB7 ${job.succeeded} fetched \xB7 ${job.failed} unavailable${job.current ? ` \xB7 ${job.current}` : ""}`;
-        fetchBar.append(progress2);
-      }
-      list.append(fetchBar);
-      for (const hub of [...all.values()].sort(
-        (a, b) => Number(saved.has(b.address)) - Number(saved.has(a.address)) || a.name.localeCompare(b.name)
-      )) {
-        if (!hubMatches(hub, query)) continue;
-        const button = document.createElement("button");
-        button.className = "browser-site entry-group";
-        button.classList.toggle("entry-selected", hub.address === selectedHub);
-        button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
-        button.onclick = () => {
-          showGroupContent();
-          selectedHub = hub.address;
-          selectedRoom = null;
-          signature = "";
-          renderGroups().catch((e) => showToast(e.message));
-        };
-        list.append(button);
-      }
+  }
+  function appendRoomFetch(list, result, all) {
+    const fetchBar = document.createElement("div");
+    fetchBar.className = "group-fetch";
+    const fetchButton = document.createElement("button");
+    fetchButton.textContent = result.fetch?.running ? "Cancel fetch" : "Fetch all rooms";
+    fetchButton.onclick = async () => {
+      if (result.fetch?.running) return perform("fetch-cancel", {});
+      if (!await confirmRoomFetch(all.size)) return;
+      await perform("fetch", {
+        hubs: [...all.values()].map(({ address, name }) => ({ address, name }))
+      });
+    };
+    fetchBar.append(fetchButton);
+    if (result.fetch) {
+      const progress2 = document.createElement("small");
+      progress2.setAttribute("role", "status");
+      const job = result.fetch;
+      progress2.textContent = `${job.completed}/${job.total} \xB7 ${job.succeeded} fetched \xB7 ${job.failed} unavailable${job.current ? ` \xB7 ${job.current}` : ""}`;
+      fetchBar.append(progress2);
     }
-    list.scrollTop = firstRender ? 0 : listScroll;
-    return { all, saved };
+    list.append(fetchBar);
+  }
+  function appendHubList(list, all, saved, query) {
+    for (const hub of [...all.values()].sort(
+      (a, b) => Number(saved.has(b.address)) - Number(saved.has(a.address)) || a.name.localeCompare(b.name)
+    )) {
+      if (!hubMatches(hub, query)) continue;
+      const button = document.createElement("button");
+      button.className = "browser-site entry-group";
+      button.classList.toggle("entry-selected", hub.address === selectedHub);
+      button.innerHTML = `<strong>${escapeHTML(hub.name)}</strong><small>${escapeHTML(hub.phase.replaceAll("_", " "))}</small>`;
+      button.onclick = () => {
+        showGroupContent();
+        selectedHub = hub.address;
+        selectedRoom = null;
+        signature = "";
+        renderGroups().catch((e) => showToast(e.message));
+      };
+      list.append(button);
+    }
   }
   function renderGroupPanel(owner, result, all, saved, query) {
     const pane = $("groups-detail");
@@ -12998,6 +13048,23 @@
       (room) => !query || `${hub?.name} ${hub?.address}`.toLowerCase().includes(query) || roomMatches(room, query)
     );
     $("group-title").textContent = selectedRoom ? `#${selectedRoom.replace(/^#\s*/, "")}` : hub?.name || "Groups";
+    renderHubDetails(hub, result);
+    $("group-messages").hidden = !selectedRoom;
+    $("group-send").hidden = !selectedRoom;
+    renderRoomDirectory(hub, rooms, matchingRooms, query);
+    $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
+    $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
+    const log = $("group-messages");
+    let previousDay = null;
+    const history2 = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map((message) => {
+      const day = dayKey(message.received);
+      const separator = day !== previousDay ? dateSeparator(message.received).outerHTML : "";
+      previousDay = day;
+      return separator + groupMessage(message);
+    }).join("");
+    renderGroupHistory(log, roomKey, history2);
+  }
+  function renderHubDetails(hub, result) {
     const members = hub?.members?.[selectedRoom];
     $("group-members").hidden = !Array.isArray(members);
     $("group-member-count").textContent = `Reported members (${members?.length || 0})`;
@@ -13020,8 +13087,8 @@
       ),
       ...hub?.capabilities?.length ? [`Capabilities: ${hub.capabilities.join(", ")}`] : []
     ].join(" \xB7 ");
-    $("group-messages").hidden = !selectedRoom;
-    $("group-send").hidden = !selectedRoom;
+  }
+  function renderRoomDirectory(hub, rooms, matchingRooms, query) {
     if (!matchingRooms.length) {
       const empty = document.createElement("p");
       empty.className = "muted";
@@ -13047,7 +13114,8 @@
         } else {
           (async () => {
             if (hub?.phase !== "connected") {
-              await perform("connect", { hub: selectedHub, name: hub.name });
+              if (!await perform("connect", { hub: selectedHub, name: hub.name }))
+                return;
               showToast("Connecting to hub. Join the room once connected.");
               return;
             }
@@ -13063,17 +13131,6 @@
       row.append(info, button);
       $("group-rooms").append(row);
     }
-    $("group-send").querySelector("button").disabled = !hub?.joined?.includes(selectedRoom) || busy;
-    $("group-text").placeholder = selectedRoom ? `Message ${selectedRoom}` : "Join a room to send";
-    const log = $("group-messages");
-    let previousDay = null;
-    const history2 = latestNotices(result.messages).filter((message) => !directoryNotice(message, rooms)).map((message) => {
-      const day = dayKey(message.received);
-      const separator = day !== previousDay ? dateSeparator(message.received).outerHTML : "";
-      previousDay = day;
-      return separator + groupMessage(message);
-    }).join("");
-    renderGroupHistory(log, roomKey, history2);
   }
   function ensureGroupPanel(pane) {
     if (pane.querySelector("#group-connect")) return;
@@ -13115,13 +13172,19 @@
         <button>Send</button>
       </form>
     </div>`;
+    bindGroupActions();
+  }
+  function bindGroupActions() {
     $("group-show-rooms").onclick = () => {
       const body = document.querySelector(".app-body");
       body.classList.remove("mobile-content", "sidebar-collapsed");
     };
     $("group-connect").onsubmit = (e) => {
       e.preventDefault();
-      selectedHub = $("group-hub").value.trim();
+      if (busy) return;
+      const address = $("group-hub").value.trim();
+      if (address !== selectedHub) selectedRoom = null;
+      selectedHub = address;
       perform("connect", {
         hub: selectedHub,
         name: model.network.announces.find((a) => a.address === selectedHub)?.display_name
@@ -13190,10 +13253,10 @@
     document.querySelector(".app-body").classList.add("mobile-content");
   }
 
-  // ui/app.js
+  // ../app.js
   init_core();
 
-  // ui/user-activity.js
+  // ../user-activity.js
   function initUserActivity(document2, report, now = () => Date.now()) {
     let lastSent = -Infinity;
     const touch = (force = false) => {
@@ -13209,7 +13272,7 @@
     touch(true);
   }
 
-  // ui/icons.js
+  // ../icons.js
   init_core();
   var iconCatalog = {};
   var avatarPalette = {
@@ -13306,15 +13369,17 @@
     return `<span class="mdi-glyph" aria-hidden="true">${escapeHTML(iconCatalog[name] || iconCatalog.web || "\u2022")}</span>`;
   }
 
-  // ui/pairing-ui.js
-  var import_qrcode = __toESM(require_qrcode(), 1);
-  var import_jsqr = __toESM(require_jsqr(), 1);
+  // ../pairing-ui.js
+  var import_qrcode = __toESM(require_qrcode());
+  var import_jsqr = __toESM(require_jsqr());
   init_core();
   var timer;
   var stream;
   var scanFrame;
+  var scanVersion = 0;
   var remoteAtOpen = false;
   function stopScan() {
+    scanVersion++;
     cancelAnimationFrame(scanFrame);
     stream?.getTracks().forEach((track) => track.stop());
     stream = null;
@@ -13456,50 +13521,7 @@
         $("pairing-status").textContent = error.message;
       }
     };
-    $("pairing-scan").onclick = async () => {
-      stopScan();
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false
-        });
-        if (!$("pairing-dialog").open) {
-          stopScan();
-          return;
-        }
-        const video = $("pairing-camera");
-        video.srcObject = stream;
-        video.hidden = false;
-        await video.play();
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        let last = 0;
-        const scan = (now) => {
-          if (!stream || !$("pairing-dialog").open) return;
-          if (video.videoWidth && now - last > 200) {
-            last = now;
-            canvas.width = Math.min(800, video.videoWidth);
-            canvas.height = Math.round(
-              video.videoHeight * canvas.width / video.videoWidth
-            );
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const image = context.getImageData(0, 0, canvas.width, canvas.height);
-            const code = (0, import_jsqr.default)(image.data, image.width, image.height);
-            if (code) {
-              $("pairing-code").value = code.data;
-              stopScan();
-              reviewCode();
-              return;
-            }
-          }
-          scanFrame = requestAnimationFrame(scan);
-        };
-        scanFrame = requestAnimationFrame(scan);
-      } catch (error) {
-        stopScan();
-        $("pairing-status").textContent = "Camera unavailable. You can paste the desktop pairing code instead.";
-      }
-    };
+    $("pairing-scan").onclick = scanCode;
     $("pairing-approve").onclick = async () => {
       const owners = [
         ...$("pairing-owners").querySelectorAll("input:checked")
@@ -13527,8 +13549,57 @@
     refresh().catch(() => {
     });
   }
+  async function scanCode() {
+    stopScan();
+    const version = scanVersion;
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+      if (version !== scanVersion || document.hidden || !$("pairing-dialog").open) {
+        camera.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream = camera;
+      const video = $("pairing-camera");
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play();
+      if (version !== scanVersion) return;
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      let last = 0;
+      const scan = (now) => {
+        if (version !== scanVersion || !stream || !$("pairing-dialog").open)
+          return;
+        if (video.videoWidth && now - last > 200) {
+          last = now;
+          canvas.width = Math.min(800, video.videoWidth);
+          canvas.height = Math.round(
+            video.videoHeight * canvas.width / video.videoWidth
+          );
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const image = context.getImageData(0, 0, canvas.width, canvas.height);
+          const code = (0, import_jsqr.default)(image.data, image.width, image.height);
+          if (code) {
+            $("pairing-code").value = code.data;
+            stopScan();
+            reviewCode();
+            return;
+          }
+        }
+        scanFrame = requestAnimationFrame(scan);
+      };
+      scanFrame = requestAnimationFrame(scan);
+    } catch {
+      if (version !== scanVersion) return;
+      stopScan();
+      $("pairing-status").textContent = "Camera unavailable. You can paste the desktop pairing code instead.";
+    }
+  }
 
-  // ui/about-ui.js
+  // ../about-ui.js
   init_core();
   function initAbout() {
     const content = $("about-content");
@@ -13581,7 +13652,7 @@
     };
   }
 
-  // ui/protection-ui.js
+  // ../protection-ui.js
   init_core();
   var busy2 = false;
   async function verify(profile, action) {
@@ -13611,20 +13682,32 @@
       throw new Error("Unlock this identity on your phone, then try again.");
     if (status.locked) await verify(profile, "unlock");
   }
+  var refreshId = 0;
   async function refreshProtection() {
-    if (!model.active) return;
+    const id = ++refreshId;
+    const owner = model.active?.id;
+    const enable = $("protection-enable");
+    const disable = $("protection-disable");
+    const note = $("protection-note");
+    const label = $("protection-status");
+    enable.hidden = disable.hidden = note.hidden = true;
+    label.textContent = "";
+    if (!owner) return;
     if (model.pairedPhone) {
-      $("protection-enable").disabled = true;
-      $("protection-disable").disabled = true;
-      $("protection-status").textContent = "Manage identity protection directly on your phone.";
+      label.textContent = "Manage this identity on your phone.";
       return;
     }
-    const status = await api("identity/protection/status", {
-      owner: model.active.id
-    });
-    $("protection-enable").disabled = status.protected || !status.available;
-    $("protection-disable").disabled = !status.protected;
-    $("protection-status").textContent = status.protected ? "Windows Hello protection is enabled for this identity." : status.available ? "Use your device's Windows Hello fingerprint, face or PIN verification." : "Windows Hello is available in the Windows desktop build. Android biometric integration will follow.";
+    const status = await api("identity/protection/status", { owner });
+    if (id !== refreshId || model.active?.id !== owner || model.pairedPhone)
+      return;
+    if (!status.available) {
+      label.textContent = status.protected ? "Check Windows Hello in your device settings." : "Use your device\u2019s screen lock to keep your messages private.";
+      return;
+    }
+    enable.hidden = status.protected;
+    disable.hidden = !status.protected;
+    note.hidden = false;
+    label.textContent = status.protected ? "Windows Hello is on for this identity." : "Use your fingerprint, face or PIN to open this identity.";
   }
   function initProtection() {
     for (const action of ["enable", "disable"]) {
@@ -13642,7 +13725,7 @@
     }
   }
 
-  // ui/identity-ui.js
+  // ../identity-ui.js
   init_core();
   var onSelectIdentity;
   var editingIdentity;
@@ -13701,30 +13784,41 @@
   }
   function initIdentities({ onSelect }) {
     onSelectIdentity = onSelect;
+    bindProfileEditor();
+    bindProfileBackup();
+    bindHistoryTransfer();
+    $("create-open").onclick = () => openIdentityForm(false);
+    $("import-open").onclick = () => openIdentityForm(true);
+    $("identity-form").onsubmit = submitIdentity;
+  }
+  function bindProfileEditor() {
     $("identity-manage").onclick = () => openIdentityManager(model.active);
     ["manage-nickname", "manage-display", "manage-color"].forEach(
       (id) => $(id).addEventListener("input", previewIdentity)
     );
     $("manage-form").onsubmit = async (e) => {
       e.preventDefault();
+      const profile = editingIdentity;
       $("manage-save").disabled = true;
       $("manage-error").textContent = "";
       try {
         const result = await api("identity/update", {
-          id: editingIdentity.id,
+          id: profile.id,
           nickname: $("manage-nickname").value,
           display_name: $("manage-display").value,
           symbol: "",
           icon: $("manage-icon").value,
           color: $("manage-color").value
         });
-        Object.assign(editingIdentity, result);
+        Object.assign(profile, result);
         renderProfiles();
         syncIdentityUI();
+        if (profile !== editingIdentity) return;
         $("manage-dialog").close();
         showToast("Identity updated");
       } catch (error) {
-        $("manage-error").textContent = error.message;
+        if (profile === editingIdentity)
+          $("manage-error").textContent = error.message;
       } finally {
         $("manage-save").disabled = false;
       }
@@ -13737,43 +13831,45 @@
       $("manage-dialog").close();
       openIdentityForm(true);
     };
-    $("manage-export").onclick = async () => {
-      const button = $("manage-export");
+    bindExport(
+      "manage-export",
+      "identity/export",
+      ".identity",
+      "Private identity file exported"
+    );
+  }
+  function bindExport(buttonId, path, suffix, success) {
+    const button = $(buttonId);
+    button.onclick = async () => {
+      const profile = editingIdentity;
+      const owner = profile.id;
       button.disabled = true;
       $("manage-error").textContent = "";
       try {
-        const response = await apiResponse("identity/export", {
-          id: editingIdentity.id
-        });
-        if (!response.ok) throw Error("Identity export failed");
-        const blob = await response.blob();
-        await saveBlob(blob, "cixnet-" + editingIdentity.id + ".identity");
-        showToast("Private identity file exported");
+        const response = await apiResponse(
+          path,
+          path === "identity/export" ? { id: owner } : { owner }
+        );
+        if (!response.ok)
+          throw Error((await response.json()).error || "Export failed");
+        await saveBlob(await response.blob(), `cixnet-${owner}${suffix}`);
+        showToast(success);
       } catch (error) {
-        $("manage-error").textContent = error.message;
+        if (editingIdentity === profile)
+          $("manage-error").textContent = error.message;
+        else showToast(error.message);
       } finally {
         button.disabled = false;
       }
     };
-    $("backup-export").onclick = async () => {
-      $("backup-export").disabled = true;
-      try {
-        const response = await apiResponse("backup/export", {
-          owner: editingIdentity.id
-        });
-        if (!response.ok)
-          throw Error((await response.json()).error || "Backup failed");
-        await saveBlob(
-          await response.blob(),
-          `cixnet-${editingIdentity.id}-backup.json`
-        );
-        showToast("Profile backup saved");
-      } catch (error) {
-        $("manage-error").textContent = error.message;
-      } finally {
-        $("backup-export").disabled = false;
-      }
-    };
+  }
+  function bindProfileBackup() {
+    bindExport(
+      "backup-export",
+      "backup/export",
+      "-backup.json",
+      "Profile backup saved"
+    );
     const openRestore = () => {
       $("manage-dialog").close();
       $("backup-form").reset();
@@ -13808,28 +13904,14 @@
         $("backup-submit").disabled = false;
       }
     };
-    $("history-export").onclick = async () => {
-      const button = $("history-export");
-      button.disabled = true;
-      try {
-        const response = await apiResponse("history/export", {
-          owner: editingIdentity.id
-        });
-        if (!response.ok) {
-          const result = await response.json();
-          throw Error(result.error || "History export failed");
-        }
-        await saveBlob(
-          await response.blob(),
-          `cixnet-${editingIdentity.id}-history.json`
-        );
-        showToast("Conversations exported");
-      } catch (error) {
-        $("manage-error").textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
-    };
+  }
+  function bindHistoryTransfer() {
+    bindExport(
+      "history-export",
+      "history/export",
+      "-history.json",
+      "Conversations exported"
+    );
     $("history-import").onclick = () => $("history-file").click();
     $("history-file").onchange = async () => {
       const input = $("history-file");
@@ -13844,7 +13926,7 @@
           archive: await file.text()
         });
         showToast(
-          `${result.imported} messages imported \uFFFD ${result.skipped} already present`
+          `${result.imported} messages imported, ${result.skipped} already present`
         );
         $("manage-error").textContent = "";
       } catch (error) {
@@ -13854,9 +13936,6 @@
         $("history-import").disabled = false;
       }
     };
-    $("create-open").onclick = () => openIdentityForm(false);
-    $("import-open").onclick = () => openIdentityForm(true);
-    $("identity-form").onsubmit = submitIdentity;
   }
   var importMode = false;
   function openIdentityForm(importing) {
@@ -13866,18 +13945,19 @@
     const title = importing ? "Import identity" : "Create identity";
     $("identity-title").textContent = title;
     $("identity-submit").textContent = title;
-    $("identity-description").textContent = importing ? "Import an existing raw Reticulum private identity file." : "Create a genuine Reticulum identity stored on this device.";
+    $("identity-description").textContent = importing ? "Import an existing raw Reticulum private identity file." : "Create a Reticulum identity on this device.";
     $("import-field").classList.toggle("hidden", !importing);
     $("identity-file").required = importing;
     showDialog("identity-dialog");
   }
   async function submitIdentity(event) {
     event.preventDefault();
+    const importing = importMode;
     $("identity-error").textContent = "";
     $("identity-submit").disabled = true;
     try {
       const body = { nickname: $("identity-name").value };
-      if (importMode) {
+      if (importing) {
         const file = $("identity-file").files[0];
         if (!file || file.size !== 64)
           throw new Error(
@@ -13888,7 +13968,7 @@
         );
       }
       const profile = await api(
-        `identity/${importMode ? "import" : "create"}`,
+        `identity/${importing ? "import" : "create"}`,
         body
       );
       model.profiles.push(profile);
@@ -13902,7 +13982,7 @@
     }
   }
 
-  // ui/micron-anchors.js
+  // ../micron-anchors.js
   function jumpMicronAnchor(root, anchor, origin = null) {
     try {
       anchor = decodeURIComponent(anchor);
@@ -13925,7 +14005,7 @@
     }
   }
 
-  // ui/micron-partials.js
+  // ../micron-partials.js
   var assetQueue = Promise.resolve();
   function queueNativeAsset(operation) {
     const result = assetQueue.catch(() => {
@@ -14053,7 +14133,7 @@
     }
   }
 
-  // ui/announce-freshness.js
+  // ../announce-freshness.js
   function freshness(received, now = Date.now() / 1e3) {
     const age = Math.max(0, now - Number(received));
     if (!Number.isFinite(age)) return 4;
@@ -14067,7 +14147,7 @@
       element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
   }
 
-  // ui/lxmf-links.js
+  // ../lxmf-links.js
   function lxmfAddress(value) {
     if (typeof value !== "string" || value.length > 2048) return null;
     const link = value.trim();
@@ -14075,7 +14155,7 @@
     return match ? match[1].toLowerCase() : null;
   }
 
-  // ui/nomadnet-links.js
+  // ../nomadnet-links.js
   function nomadnetLink(value) {
     if (typeof value !== "string" || !/^nomadnet:\/\//i.test(value)) return null;
     if (value.length > 2048) throw new Error("NomadNet link is too long");
@@ -14101,7 +14181,7 @@
     };
   }
 
-  // ui/browse-filters.js
+  // ../browse-filters.js
   var browseKinds = [
     { kind: "lxmf", label: "Stations", icon: "account" },
     { kind: "node", label: "NomadNet", icon: "text-box-outline" },
@@ -14151,10 +14231,10 @@
     return nodes;
   }
 
-  // ui/browser-ui.js
+  // ../browser-ui.js
   init_activity();
 
-  // ui/micron-images.js
+  // ../micron-images.js
   init_core();
   function imageMime(bytes) {
     const starts = (values) => values.every((value, index) => bytes[index] === value);
@@ -14265,16 +14345,33 @@
     enqueue(!page.images.has(target));
   }
 
-  // ui/browser-ui.js
+  // ../browser-ui.js
   init_core();
 
-  // ui/micron.js
+  // ../micron.js
   function micronColor(value) {
     if (/^g[0-9]{2}$/.test(value || "")) {
       const shade = Math.round(Number(value.slice(1)) * 255 / 100);
       return `rgb(${shade}, ${shade}, ${shade})`;
     }
     return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || "") ? `#${value}` : null;
+  }
+  function fieldToken(description, value, style) {
+    const spec = description.split("|");
+    const flags = spec.length > 1 ? spec[0] : "";
+    const name = spec.length > 1 ? spec[1] : spec[0];
+    const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
+    return {
+      type: "field",
+      style: { ...style },
+      kind: flags.includes("^") ? "radio" : flags.includes("?") ? "checkbox" : flags.includes("!") ? "password" : "text",
+      name,
+      value,
+      choice: spec[2],
+      checked: spec[3] === "*",
+      width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
+      rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1)))
+    };
   }
   function inline(text, state) {
     const result = [];
@@ -14348,21 +14445,13 @@
           buffer += "`<";
           continue;
         }
-        const spec = text.slice(i, middle).split("|");
-        const flags = spec.length > 1 ? spec[0] : "";
-        const name = spec.length > 1 ? spec[1] : spec[0];
-        const dimensions = flags.match(/(\d+)(?:x(\d+))?/);
-        result.push({
-          type: "field",
-          style: { ...state.style },
-          kind: flags.includes("^") ? "radio" : flags.includes("?") ? "checkbox" : flags.includes("!") ? "password" : "text",
-          name,
-          value: text.slice(middle + 1, end),
-          choice: spec[2],
-          checked: spec[3] === "*",
-          width: Math.max(1, Math.min(256, Number(dimensions?.[1] || 24))),
-          rows: Math.max(1, Math.min(256, Number(dimensions?.[2] || 1)))
-        });
+        result.push(
+          fieldToken(
+            text.slice(i, middle),
+            text.slice(middle + 1, end),
+            state.style
+          )
+        );
         i = end + 1;
       } else buffer += "`" + command;
     }
@@ -14399,12 +14488,21 @@
     const document2 = { blocks: [], fg: null, bg: null, foldGlyphs: null };
     const state = { style: {}, align: "left", depth: 0 };
     let literal = null, table = null;
+    let remaining = 1e4;
+    function countLine() {
+      if (--remaining < 0)
+        throw new Error("This page has too many lines to render.");
+    }
+    function append(block) {
+      countLine();
+      document2.blocks.push(block);
+    }
     for (let line of source.split("\n")) {
       if (line === "`=") {
         if (literal) literal = null;
         else {
           literal = { type: "pre", text: "", depth: state.depth };
-          document2.blocks.push(literal);
+          append(literal);
         }
         continue;
       }
@@ -14432,7 +14530,7 @@
             align: { l: "left", c: "center", r: "right" }[options[1]] || state.align,
             maxWidth: Math.max(1, Math.min(1e3, Number(options[2]) || 100))
           };
-          document2.blocks.push(table);
+          append(table);
         }
         continue;
       }
@@ -14445,96 +14543,101 @@
           );
           continue;
         }
+        countLine();
         table.rows.push(cells.map((cell) => inline(cell, state)));
         continue;
       }
-      let escaped = line.startsWith("\\"), folded = null;
-      if (escaped) {
-        line = line.slice(1);
-        if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
-      }
-      if (!escaped && /^`[+-]>/.test(line)) {
-        folded = line[1] === "-";
-        line = line.slice(2);
-      }
-      if (!escaped && line.startsWith("<")) {
-        state.depth = 0;
-        line = line.slice(1);
-      }
-      const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
-      if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
-        line = line.replace(/^>+/, "");
-      if (heading) {
-        state.depth = Math.min(20, heading[1].length);
-        line = heading[2];
-      }
-      if (heading && !line) continue;
-      if (!escaped && line.startsWith("-")) {
-        const divider = Array.from(line.trimEnd());
-        document2.blocks.push({
-          type: "rule",
-          depth: state.depth,
-          marker: divider.length === 2 ? divider[1] : null,
-          style: { ...state.style }
-        });
-        continue;
-      }
-      if (!escaped && line.startsWith("`(")) {
-        const parts = line.slice(2, line.lastIndexOf(")")).split("`");
-        if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
-          const properties = Object.fromEntries(
-            parts.slice(1, -1).map((value) => value.split("="))
-          );
-          document2.blocks.push({
-            type: "image",
-            alt: parts[0].trim(),
-            target: parts.at(-1).trim(),
-            width: properties.w,
-            height: properties.h,
-            align: {
-              c: "center",
-              l: "left",
-              r: "right",
-              center: "center",
-              left: "left",
-              right: "right"
-            }[properties.a] || state.align,
-            depth: state.depth
-          });
-        }
-        continue;
-      }
-      if (!escaped && line.startsWith("`{")) {
-        const parts = line.slice(2, line.lastIndexOf("}")).split("`");
-        const interval = Number(parts[1]);
-        document2.blocks.push({
-          type: "partial",
-          target: parts[0],
-          interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
-          fields: (parts[2] || "").split("|").filter(Boolean),
-          depth: state.depth,
-          align: state.align
-        });
-        continue;
-      }
-      const previousStyle = heading ? { ...state.style } : null;
-      const tokens = inline(line, state);
-      if (heading) state.style = previousStyle;
-      const block = {
-        type: heading ? "heading" : "line",
-        depth: state.depth,
-        align: state.align,
-        inlines: tokens
-      };
-      if (heading) {
-        block.anchor = tokens.map((token) => token.text || token.label || "").join("").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-        block.folded = folded;
-      }
-      document2.blocks.push(block);
-      if (document2.blocks.length > 1e4)
-        throw new Error("This page has too many lines to render.");
+      parseContentLine(line, state, append);
     }
     return document2;
+  }
+  function parseContentLine(line, state, append) {
+    let escaped = line.startsWith("\\"), folded = null;
+    if (escaped) {
+      line = line.slice(1);
+      if (line.startsWith("`") || line.startsWith("\\")) line = "\\" + line;
+    }
+    if (!escaped && /^`[+-]>/.test(line)) {
+      folded = line[1] === "-";
+      line = line.slice(2);
+    }
+    if (!escaped && line.startsWith("<")) {
+      state.depth = 0;
+      line = line.slice(1);
+    }
+    const heading = !escaped && !line.includes("`<") && line.match(/^(>+)(.*)$/);
+    if (!escaped && !heading && line.startsWith(">") && line.includes("`<"))
+      line = line.replace(/^>+/, "");
+    if (heading) {
+      state.depth = Math.min(20, heading[1].length);
+      line = heading[2];
+    }
+    if (heading && !line) return;
+    if (!escaped && line.startsWith("-")) {
+      const divider = Array.from(line.trimEnd());
+      append({
+        type: "rule",
+        depth: state.depth,
+        marker: divider.length === 2 ? divider[1] : null,
+        style: { ...state.style }
+      });
+      return;
+    }
+    if (!escaped && line.startsWith("`(")) {
+      appendImage(line, state, append);
+      return;
+    }
+    if (!escaped && line.startsWith("`{")) {
+      const parts = line.slice(2, line.lastIndexOf("}")).split("`");
+      const interval = Number(parts[1]);
+      append({
+        type: "partial",
+        target: parts[0],
+        interval: Number.isFinite(interval) && interval >= 1 ? interval : 0,
+        fields: (parts[2] || "").split("|").filter(Boolean),
+        depth: state.depth,
+        align: state.align
+      });
+      return;
+    }
+    const previousStyle = heading ? { ...state.style } : null;
+    const tokens = inline(line, state);
+    if (heading) state.style = previousStyle;
+    const block = {
+      type: heading ? "heading" : "line",
+      depth: state.depth,
+      align: state.align,
+      inlines: tokens
+    };
+    if (heading) {
+      block.anchor = tokens.map((token) => token.text || token.label || "").join("").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+      block.folded = folded;
+    }
+    append(block);
+  }
+  function appendImage(line, state, append) {
+    const parts = line.slice(2, line.lastIndexOf(")")).split("`");
+    if (line.lastIndexOf(")") > 2 && parts.length >= 2) {
+      const properties = Object.fromEntries(
+        parts.slice(1, -1).map((value) => value.split("="))
+      );
+      append({
+        type: "image",
+        alt: parts[0].trim(),
+        target: parts.at(-1).trim(),
+        width: properties.w,
+        height: properties.h,
+        align: {
+          c: "center",
+          l: "left",
+          r: "right",
+          center: "center",
+          left: "left",
+          right: "right"
+        }[properties.a] || state.align,
+        depth: state.depth
+      });
+    }
   }
   function styleElement(element, style = {}) {
     if (style.bold) element.style.fontWeight = "bold";
@@ -14652,6 +14755,76 @@
       artLayouts.delete(element);
     }
   }
+  function renderArt(parent, block, onLink) {
+    const element = document.createElement("div");
+    const grid = document.createElement("div");
+    grid.className = "micron-art-grid";
+    if (block.ascii) grid.classList.add("micron-ascii-grid");
+    for (const tokens of block.lines) {
+      const row = document.createElement("div");
+      appendTokens(row, tokens, onLink);
+      for (const span of row.querySelectorAll("span")) {
+        if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
+          continue;
+        const parts = span.textContent.split(/([\u2800-\u28ff])/);
+        span.replaceChildren();
+        for (const part of parts) {
+          if (!part) continue;
+          if (/^[\u2800-\u28ff]$/.test(part)) {
+            const cell = document.createElement("span");
+            cell.className = "micron-braille-cell";
+            cell.textContent = part;
+            span.append(cell);
+          } else span.append(document.createTextNode(part));
+        }
+      }
+      grid.append(row);
+    }
+    element.append(grid);
+    parent.append(element);
+    return element;
+  }
+  function renderImage(parent, block, onImage) {
+    const element = document.createElement("div");
+    const image = document.createElement("img");
+    image.alt = block.alt;
+    image.style.maxWidth = "100%";
+    image.style.objectFit = "contain";
+    for (const dimension of ["width", "height"]) {
+      const value = block[dimension];
+      if (value === "n") image.style[dimension] = "auto";
+      else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
+        image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
+      else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
+        image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
+    }
+    element.append(image);
+    parent.append(element);
+    if (onImage) onImage(block.target, image);
+    return element;
+  }
+  function renderTable(parent, block, onLink) {
+    const element = document.createElement("table");
+    element.style.maxWidth = `${block.maxWidth}ch`;
+    element.style.width = "100%";
+    element.style.tableLayout = "fixed";
+    if (block.align === "center") element.style.marginInline = "auto";
+    else if (block.align === "right") element.style.marginLeft = "auto";
+    block.rows.forEach((row, index) => {
+      const tr = document.createElement("tr");
+      row.forEach((tokens, column) => {
+        const td = document.createElement(
+          block.header && index === 0 ? "th" : "td"
+        );
+        td.style.textAlign = block.columns?.[column] || "left";
+        appendTokens(td, tokens, onLink);
+        tr.append(td);
+      });
+      element.append(tr);
+    });
+    parent.append(element);
+    return element;
+  }
   function renderMicron(root, source, onLink, onImage = null, onPartial = null) {
     const page = parseMicron(source);
     disposeMicron(root);
@@ -14666,32 +14839,7 @@
       let parent = folds.length ? folds[folds.length - 1].node : root;
       let element;
       if (block.type === "art") {
-        element = document.createElement("div");
-        const grid = document.createElement("div");
-        grid.className = "micron-art-grid";
-        if (block.ascii) grid.classList.add("micron-ascii-grid");
-        for (const tokens of block.lines) {
-          const row = document.createElement("div");
-          appendTokens(row, tokens, onLink);
-          for (const span of row.querySelectorAll("span")) {
-            if (span.children.length || !/[\u2800-\u28ff]/.test(span.textContent))
-              continue;
-            const parts = span.textContent.split(/([\u2800-\u28ff])/);
-            span.replaceChildren();
-            for (const part of parts) {
-              if (!part) continue;
-              if (/^[\u2800-\u28ff]$/.test(part)) {
-                const cell = document.createElement("span");
-                cell.className = "micron-braille-cell";
-                cell.textContent = part;
-                span.append(cell);
-              } else span.append(document.createTextNode(part));
-            }
-          }
-          grid.append(row);
-        }
-        element.append(grid);
-        parent.append(element);
+        element = renderArt(parent, block, onLink);
       } else if (block.type === "partial") {
         element = document.createElement("div");
         element.textContent = "Loading embedded page\u2026";
@@ -14699,22 +14847,7 @@
         if (onPartial) onPartial(block, element);
         else element.textContent = "Embedded page loading is unavailable";
       } else if (block.type === "image") {
-        element = document.createElement("div");
-        const image = document.createElement("img");
-        image.alt = block.alt;
-        image.style.maxWidth = "100%";
-        image.style.objectFit = "contain";
-        for (const dimension of ["width", "height"]) {
-          const value = block[dimension];
-          if (value === "n") image.style[dimension] = "auto";
-          else if (/^[1-9][0-9]{0,3}%$/.test(value || ""))
-            image.style[dimension] = `${Math.min(100, Number(value.slice(0, -1)))}%`;
-          else if (/^[1-9][0-9]{0,3}$/.test(value || ""))
-            image.style[dimension] = `${value}${dimension === "width" ? "ch" : "em"}`;
-        }
-        element.append(image);
-        parent.append(element);
-        if (onImage) onImage(block.target, image);
+        element = renderImage(parent, block, onImage);
       } else if (block.type === "heading" && block.folded !== null) {
         const details = document.createElement("details");
         details.open = !block.folded;
@@ -14742,25 +14875,7 @@
         element.textContent = block.marker.repeat(512);
         parent.append(element);
       } else if (block.type === "table") {
-        element = document.createElement("table");
-        element.style.maxWidth = `${block.maxWidth}ch`;
-        element.style.width = "100%";
-        element.style.tableLayout = "fixed";
-        if (block.align === "center") element.style.marginInline = "auto";
-        else if (block.align === "right") element.style.marginLeft = "auto";
-        block.rows.forEach((row, index) => {
-          const tr = document.createElement("tr");
-          row.forEach((tokens, column) => {
-            const td = document.createElement(
-              block.header && index === 0 ? "th" : "td"
-            );
-            td.style.textAlign = block.columns?.[column] || "left";
-            appendTokens(td, tokens, onLink);
-            tr.append(td);
-          });
-          element.append(tr);
-        });
-        parent.append(element);
+        element = renderTable(parent, block, onLink);
       } else {
         element = document.createElement(
           block.type === "pre" ? "pre" : block.type === "rule" ? "hr" : block.type === "heading" ? `h${Math.max(1, Math.min(6, block.depth))}` : "div"
@@ -14798,7 +14913,7 @@
     return data;
   }
 
-  // ui/browser-ui.js
+  // ../browser-ui.js
   var sessions = /* @__PURE__ */ new Map();
   var generation = 0;
   var timer2 = null;
@@ -14892,9 +15007,8 @@
     pendingNavigation = null;
     generation++;
     clearTimeout(timer2);
-    if (currentJob)
-      api("browser/cancel", currentJob).catch(() => {
-      });
+    if (currentJob) api("browser/cancel", currentJob).catch(() => {
+    });
     currentJob = null;
   }
   function renderBrowse() {
@@ -14912,6 +15026,23 @@
     <button type="button" id="browser-external" title="Open in external browser" aria-label="Open in external browser">\u2197</button><button type="button" id="browser-dns" title="Name servers">DNS</button><button type="button" id="browser-source" title="View source" aria-label="View source">&lt;/&gt;</button><button type="button" id="browser-stop" hidden aria-label="Stop loading">\xD7</button></div><p id="browser-status" role="status"></p></header>
     <div id="browser-document" class="micron-document"><h1>Browse the network</h1><p>Choose a discovered node or enter its page destination address.</p><p>Use the node address, not its identity hash or messaging address.</p></div></section>`;
     $("browser-dns").onclick = () => renderDNS();
+    bindSiteControls(state);
+    bindNavigation(state);
+    $("browser-source").onclick = () => showPageSource(state);
+    renderBrowseNodes();
+    if (state.index >= 0) paint2(state.history[state.index]);
+    updateButtons();
+    const owner = model.active.id;
+    api("browser/bookmarks", { owner }).then((result) => {
+      if (model.active?.id !== owner) return;
+      state.bookmarks = result.bookmarks;
+      if (model.tab === "browse") {
+        renderBrowseNodes();
+        updateButtons();
+      }
+    }).catch((error) => showToast(error.message));
+  }
+  function bindSiteControls(state) {
     $("browser-external").onclick = async () => {
       const page = state.history[state.index];
       if (!page) return;
@@ -14923,6 +15054,8 @@
           identify: page.identify,
           launch: true
         });
+        if (!model.active || state !== session() || state.history[state.index] !== page || model.tab !== "browse")
+          return;
         if (result.launched) {
           showToast("External browser bridge opened. Keep ciXnet running.");
           return;
@@ -14951,6 +15084,8 @@
           identify: !page.identify
         });
         page.identify = choice.identify;
+        if (state.history[state.index] !== page || !model.active || state !== session())
+          return;
         $("browser-identify").setAttribute("aria-pressed", String(page.identify));
         showToast(
           page.identify ? "Identify enabled for this node" : "Identify disabled for this node"
@@ -14959,6 +15094,8 @@
         showToast(error.message);
       }
     };
+  }
+  function bindNavigation(state) {
     $("browser-address-form").onsubmit = (event) => {
       event.preventDefault();
       openBrowserURL($("browser-address").value);
@@ -14982,45 +15119,34 @@
       $("browser-stop").hidden = true;
     };
     $("browser-bookmark").onclick = bookmarkCurrent;
-    $("browser-source").onclick = async () => {
-      if (state.index < 0) return;
-      const page = state.history[state.index];
-      const owner2 = model.active.id;
-      try {
-        const source = page.frame ? (await api("browser/source", {
-          owner: owner2,
-          url: page.sourceResolved || page.resolved,
-          source_id: page.sourceId,
-          identify: page.identify
-        })).source : page.source;
-        if (model.active?.id !== owner2 || model.tab !== "browse") return;
-        const dialog2 = document.createElement("dialog");
-        dialog2.className = "source-dialog";
-        const close = document.createElement("button");
-        close.textContent = "Close source";
-        const pre = document.createElement("pre");
-        pre.textContent = source;
-        close.onclick = () => dialog2.close();
-        dialog2.onclose = () => dialog2.remove();
-        dialog2.append(close, pre);
-        document.body.append(dialog2);
-        dialog2.showModal();
-      } catch (error) {
-        showToast(error.message);
-      }
-    };
-    renderBrowseNodes();
-    if (state.index >= 0) paint2(state.history[state.index]);
-    updateButtons();
+  }
+  async function showPageSource(state) {
+    if (state.index < 0) return;
+    const page = state.history[state.index];
     const owner = model.active.id;
-    api("browser/bookmarks", { owner }).then((result) => {
-      if (model.active?.id !== owner) return;
-      state.bookmarks = result.bookmarks;
-      if (model.tab === "browse") {
-        renderBrowseNodes();
-        updateButtons();
-      }
-    }).catch((error) => showToast(error.message));
+    try {
+      const source = page.frame ? (await api("browser/source", {
+        owner,
+        url: page.sourceResolved || page.resolved,
+        source_id: page.sourceId,
+        identify: page.identify
+      })).source : page.source;
+      if (model.active?.id !== owner || model.tab !== "browse") return;
+      if (state.history[state.index] !== page) return;
+      const dialog2 = document.createElement("dialog");
+      dialog2.className = "source-dialog";
+      const close = document.createElement("button");
+      close.textContent = "Close source";
+      const pre = document.createElement("pre");
+      pre.textContent = source;
+      close.onclick = () => dialog2.close();
+      dialog2.onclose = () => dialog2.remove();
+      dialog2.append(close, pre);
+      document.body.append(dialog2);
+      dialog2.showModal();
+    } catch (error) {
+      showToast(error.message);
+    }
   }
   function updateButtons() {
     if (!$("browser-back")) return;
@@ -15061,15 +15187,12 @@
       state.bookmarks,
       [...selectedKinds],
       state.history[state.index]?.url,
-      nodes.map(
-        /** Index announced display names by their destination address. */
-        ({
-          address,
-          display_name,
-          kind,
-          received
-        }) => ({ address, display_name, kind, freshness: freshness(received) })
-      ),
+      nodes.map(({ address, display_name, kind, received }) => ({
+        address,
+        display_name,
+        kind,
+        freshness: freshness(received)
+      })),
       query,
       model.active.id,
       discoveredPage
@@ -15103,98 +15226,142 @@
       heading.textContent = title;
       $("list-content").append(heading);
       if (title === "Discovered nodes") {
-        const filters = document.createElement("div");
-        filters.className = "browse-kind-filters";
-        filters.setAttribute("role", "group");
-        filters.setAttribute("aria-label", "Show discovered services");
-        for (const item of browseKinds) {
-          const toggle = document.createElement("button");
-          toggle.type = "button";
-          toggle.className = "browse-kind-filter entry-" + { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
-          const enabled = selectedKinds.has(item.kind);
-          toggle.setAttribute("aria-label", item.label);
-          toggle.setAttribute("aria-pressed", String(enabled));
-          toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
-          toggle.innerHTML = serviceIcon(item.icon);
-          toggle.onclick = () => {
-            if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
-            else selectedKinds.add(item.kind);
-            try {
-              saveBrowseKinds(localStorage, selectedKinds);
-            } catch {
-            }
-            renderBrowseNodes();
-            $("list-content").querySelector(`[aria-label="${item.label}"]`)?.focus();
-          };
-          filters.append(toggle);
-        }
-        heading.classList.add("browser-discovered-heading");
-        heading.append(filters);
+        appendFilters(heading, selectedKinds);
       }
-      let count = 0;
       let matching = entries.filter(
         (item) => `${item.name} ${item.url}`.toLowerCase().includes(query)
       );
       if (title === "Discovered nodes") {
-        const pages = Math.max(1, Math.ceil(matching.length / 100));
-        discoveredPage = Math.min(discoveredPage, pages - 1);
-        const navigation = document.createElement("div");
-        navigation.className = "announce-page";
-        navigation.setAttribute("aria-label", "Discovered node pages");
-        const count2 = document.createElement("span");
-        count2.textContent = `${discoveredPage + 1} / ${pages} \xB7 ${matching.length}`;
-        for (const [label, direction] of [
-          ["Previous", -1],
-          ["Next", 1]
-        ]) {
-          const button = document.createElement("button");
-          button.textContent = label;
-          button.disabled = direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
-          button.onclick = () => {
-            discoveredPage += direction;
-            renderBrowseNodes();
-            $("list-content").scrollTop = 0;
-          };
-          navigation.append(button);
-        }
-        navigation.insertBefore(count2, navigation.lastChild);
-        $("list-content").append(navigation);
-        matching = matching.slice(
-          discoveredPage * 100,
-          (discoveredPage + 1) * 100
-        );
+        matching = paginateNodes(matching);
       }
-      for (const entry of matching) {
-        const button = document.createElement("button");
-        button.className = "browser-site";
-        button.title = entry.url;
-        if (entry.received) applyFreshness(button, entry.received);
-        const name = document.createElement("strong");
-        name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
-        const address = document.createElement("small");
-        const kind = entry.kind === "lxmf" ? "station" : entry.url.startsWith("nomadpl://") ? "nomadpl" : "nomadnet";
-        button.classList.add("entry-" + kind);
-        const selected = entry.url === state.history[state.index]?.url;
-        button.classList.toggle("entry-selected", selected);
-        button.setAttribute("aria-current", selected ? "page" : "false");
-        address.className = "entry-kind";
-        address.textContent = {
-          station: "Station",
-          nomadpl: "NomadPL",
-          nomadnet: "NomadNet"
-        }[kind];
-        button.append(name, address);
-        button.onclick = () => kind === "station" ? onMessage(entry.address) : openBrowserURL(entry.url);
-        $("list-content").append(button);
-        count++;
-      }
-      if (!count) {
+      for (const entry of matching) appendNode(entry, state);
+      if (!matching.length) {
         const empty = document.createElement("p");
         empty.className = "browser-list-empty";
         empty.textContent = query ? "No matches" : title === "Bookmarks" ? "Use \u2606 to save a page." : !selectedKinds.size ? "All service types are hidden." : "No matching services discovered yet.";
         $("list-content").append(empty);
       }
     }
+  }
+  function appendFilters(heading, selectedKinds) {
+    const filters = document.createElement("div");
+    filters.className = "browse-kind-filters";
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Show discovered services");
+    for (const item of browseKinds) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "browse-kind-filter entry-" + { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
+      const enabled = selectedKinds.has(item.kind);
+      toggle.setAttribute("aria-label", item.label);
+      toggle.setAttribute("aria-pressed", String(enabled));
+      toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
+      toggle.innerHTML = serviceIcon(item.icon);
+      toggle.onclick = () => {
+        if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
+        else selectedKinds.add(item.kind);
+        try {
+          saveBrowseKinds(localStorage, selectedKinds);
+        } catch {
+        }
+        renderBrowseNodes();
+        $("list-content").querySelector(`[aria-label="${item.label}"]`)?.focus();
+      };
+      filters.append(toggle);
+    }
+    heading.classList.add("browser-discovered-heading");
+    heading.append(filters);
+  }
+  function paginateNodes(matching) {
+    const pages = Math.max(1, Math.ceil(matching.length / 100));
+    discoveredPage = Math.min(discoveredPage, pages - 1);
+    const navigation = document.createElement("div");
+    navigation.className = "announce-page";
+    navigation.setAttribute("aria-label", "Discovered node pages");
+    const count = document.createElement("span");
+    count.textContent = `${discoveredPage + 1} / ${pages} \xB7 ${matching.length}`;
+    for (const [label, direction] of [
+      ["Previous", -1],
+      ["Next", 1]
+    ]) {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.disabled = direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
+      button.onclick = () => {
+        discoveredPage += direction;
+        renderBrowseNodes();
+        $("list-content").scrollTop = 0;
+      };
+      navigation.append(button);
+    }
+    navigation.insertBefore(count, navigation.lastChild);
+    $("list-content").append(navigation);
+    return matching.slice(discoveredPage * 100, (discoveredPage + 1) * 100);
+  }
+  function appendNode(entry, state) {
+    const button = document.createElement("button");
+    button.className = "browser-site";
+    button.title = entry.url;
+    if (entry.received) applyFreshness(button, entry.received);
+    const name = document.createElement("strong");
+    name.textContent = entry.name.replace(/^nomadpl:\/\//, "").replace(/\/$/, "").replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "\u2026");
+    const address = document.createElement("small");
+    const kind = entry.kind === "lxmf" ? "station" : entry.url.startsWith("nomadpl://") ? "nomadpl" : "nomadnet";
+    button.classList.add("entry-" + kind);
+    const selected = entry.url === state.history[state.index]?.url;
+    button.classList.toggle("entry-selected", selected);
+    button.setAttribute("aria-current", selected ? "page" : "false");
+    address.className = "entry-kind";
+    address.textContent = {
+      station: "Station",
+      nomadpl: "NomadPL",
+      nomadnet: "NomadNet"
+    }[kind];
+    button.append(name, address);
+    button.onclick = () => kind === "station" ? onMessage(entry.address) : openBrowserURL(entry.url);
+    $("list-content").append(button);
+  }
+  function paintFrame(page) {
+    const frame = document.createElement("iframe");
+    frame.title = "NomadPL page";
+    frame.className = "nomadpl-frame";
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-forms allow-same-origin allow-downloads"
+    );
+    frameContext = {
+      frame,
+      owner: model.active.id,
+      origin: new URL(page.frame).origin,
+      id: crypto.randomUUID(),
+      logicalHost: new URL(page.url).hostname,
+      destination: new URL(page.resolved || page.url).hostname
+    };
+    const context = frameContext;
+    context.finishActivity = beginActivity("Loading NomadPL page");
+    finishLoading = () => context.finishActivity();
+    frame.onload = () => {
+      if (frameContext !== context || !frame.isConnected) return;
+      context.finishActivity();
+      context.loading = false;
+      $("browser-stop").hidden = true;
+      const loaded = Date.now();
+      setTimeout(() => {
+        if (frameContext !== context || !frame.isConnected || context.reportAt && context.reportAt >= loaded - 1e3)
+          return;
+        context.unsynced = true;
+        $("browser-status").textContent = "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
+        updateButtons();
+      }, 1200);
+    };
+    page.frameRun = frameContext.id;
+    page.navId = null;
+    frame.src = page.frame;
+    $("browser-document").replaceChildren(frame);
+    $("browser-status").textContent = "Loading NomadPL page\u2026";
+    $("browser-stop").hidden = false;
+    updateButtons();
+    renderBrowseNodes();
   }
   function paint2(page) {
     disposeMicron($("browser-document"));
@@ -15214,49 +15381,7 @@
       updateButtons();
       return;
     }
-    if (page.frame) {
-      const frame = document.createElement("iframe");
-      frame.title = "NomadPL page";
-      frame.className = "nomadpl-frame";
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-forms allow-same-origin allow-downloads"
-      );
-      frameContext = {
-        frame,
-        owner: model.active.id,
-        origin: new URL(page.frame).origin,
-        id: crypto.randomUUID(),
-        logicalHost: new URL(page.url).hostname,
-        destination: new URL(page.resolved || page.url).hostname
-      };
-      const context = frameContext;
-      context.finishActivity = beginActivity("Loading NomadPL page");
-      finishLoading = () => context.finishActivity();
-      frame.onload = () => {
-        if (frameContext !== context || !frame.isConnected) return;
-        context.finishActivity();
-        context.loading = false;
-        $("browser-stop").hidden = true;
-        const loaded = Date.now();
-        setTimeout(() => {
-          if (frameContext !== context || !frame.isConnected || context.reportAt && context.reportAt >= loaded - 1e3)
-            return;
-          context.unsynced = true;
-          $("browser-status").textContent = "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
-          updateButtons();
-        }, 1200);
-      };
-      page.frameRun = frameContext.id;
-      page.navId = null;
-      frame.src = page.frame;
-      $("browser-document").replaceChildren(frame);
-      $("browser-status").textContent = "Loading NomadPL page\u2026";
-      $("browser-stop").hidden = false;
-      updateButtons();
-      renderBrowseNodes();
-      return;
-    }
+    if (page.frame) return paintFrame(page);
     try {
       const root = $("browser-document");
       const owner = model.active.id;
@@ -15338,6 +15463,15 @@
     const data = fields.length ? collectMicronFields($("browser-document"), fields) : null;
     openBrowserURL(target, data, false, false, base);
   }
+  function rememberPage(state, page, replace) {
+    if (replace && state.index >= 0) state.history[state.index] = page;
+    else {
+      state.history.splice(state.index + 1);
+      state.history.push(page);
+      if (state.history.length > 30) state.history.shift();
+      state.index = state.history.length - 1;
+    }
+  }
   async function openBrowserURL(url, data = null, replace = false, sourceView = false, requestBase = null) {
     if (model.tab !== "browse" || !$("browser-document")) return;
     try {
@@ -15400,69 +15534,20 @@
         return;
       }
       currentJob = { owner, id: job.id };
-      const poll2 = async () => {
-        if (!active()) return;
-        try {
-          const result = await api("browser/status", { owner, id: job.id });
-          if (!active()) return;
-          if (result.phase === "done") {
-            if (result.download) {
-              const response = await apiResponse("browser/download", {
-                owner,
-                id: job.id
-              });
-              if (!response.ok)
-                throw new Error("Could not retrieve the downloaded file");
-              if (!active()) return;
-              const blob = await response.blob();
-              api("browser/cancel", { owner, id: job.id }).catch(() => {
-              });
-              await saveBlob(blob, result.download.name);
-              currentJob = null;
-              $("browser-stop").hidden = true;
-              finish();
-              $("browser-status").textContent = `Downloaded ${result.download.name} \xB7 ${result.download.size.toLocaleString()} bytes`;
-              return;
-            }
-            const page = {
-              url: result.requested_url || result.url,
-              resolved: result.url,
-              source: result.source,
-              frame: result.frame,
-              sourceView,
-              identify,
-              identityURL: choice.url
-            };
-            api("browser/cancel", { owner, id: job.id }).catch(() => {
-            });
-            if (replace && state.index >= 0) state.history[state.index] = page;
-            else {
-              state.history.splice(state.index + 1);
-              state.history.push(page);
-              if (state.history.length > 30) state.history.shift();
-              state.index = state.history.length - 1;
-            }
-            currentJob = null;
-            $("browser-stop").hidden = true;
-            finish();
-            paint2(page);
-            if (anchor !== null) jump(anchor);
-            return;
-          }
-          if (["error", "cancelled"].includes(result.phase))
-            throw new Error(result.error || "Request cancelled");
-          $("browser-status").textContent = `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}\u2026 ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
-          timer2 = setTimeout(poll2, 700);
-        } catch (error) {
-          if (active()) {
-            $("browser-status").textContent = error.message;
-            $("browser-stop").hidden = true;
-            finish();
-            currentJob = null;
-          }
-        }
-      };
-      await poll2();
+      await pollPage({ owner, id: job.id }, active, finish, (result) => {
+        const page = {
+          url: result.requested_url || result.url,
+          resolved: result.url,
+          source: result.source,
+          frame: result.frame,
+          sourceView,
+          identify,
+          identityURL: choice.url
+        };
+        rememberPage(state, page, replace);
+        paint2(page);
+        if (anchor !== null) jump(anchor);
+      });
     } catch (error) {
       if (active()) {
         $("browser-status").textContent = error.message;
@@ -15470,6 +15555,52 @@
         finish();
       }
     }
+  }
+  async function pollPage(job, active, finish, showPage) {
+    const poll2 = async () => {
+      if (!active()) return;
+      try {
+        const result = await api("browser/status", job);
+        if (!active()) return;
+        if (result.phase === "done") {
+          if (result.download) {
+            await savePageDownload(job, result.download, active);
+            if (!active()) return;
+          }
+          api("browser/cancel", job).catch(() => {
+          });
+          currentJob = null;
+          $("browser-stop").hidden = true;
+          finish();
+          if (!result.download) showPage(result);
+          return;
+        }
+        if (["error", "cancelled"].includes(result.phase))
+          throw new Error(result.error || "Request cancelled");
+        $("browser-status").textContent = `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}\u2026 ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
+        timer2 = setTimeout(poll2, 700);
+      } catch (error) {
+        if (active()) {
+          $("browser-status").textContent = error.message;
+          $("browser-stop").hidden = true;
+          finish();
+          if (currentJob) api("browser/cancel", job).catch(() => {
+          });
+          currentJob = null;
+        }
+      }
+    };
+    await poll2();
+  }
+  async function savePageDownload(job, download, active) {
+    const response = await apiResponse("browser/download", job);
+    if (!response.ok) throw new Error("Could not retrieve the downloaded file");
+    if (!active()) return;
+    const blob = await response.blob();
+    if (!active()) return;
+    await saveBlob(blob, download.name);
+    if (!active()) return;
+    $("browser-status").textContent = `Downloaded ${download.name} \xB7 ${download.size.toLocaleString()} bytes`;
   }
   async function bookmarkCurrent() {
     const state = session();
@@ -15629,6 +15760,9 @@
         openBrowserURL(data.href);
       return;
     }
+    recordFrameNavigation(context, data);
+  }
+  function recordFrameNavigation(context, data) {
     if (data.type !== "cixnet-navigation" || typeof data.href !== "string" || data.href.length > 8192 || typeof data.id !== "string" || data.id.length > 100)
       return;
     let actual;
@@ -15701,7 +15835,7 @@
     };
   }
 
-  // ui/chat-settings.js
+  // ../chat-settings.js
   init_core();
   var chatColors = [
     ["sage", "Sage", "#88ad91"],
@@ -15825,10 +15959,7 @@
     const content = modal.querySelector(".chat-debug-info");
     showDialog("compose-dialog");
     try {
-      const [info, memory] = await Promise.all([
-        api("messaging/info", { owner, peer }),
-        api("debug/memory", {})
-      ]);
+      const info = await api("messaging/info", { owner, peer });
       if (model.active?.id !== owner || !modal.open || modal.querySelector(".chat-debug-info") !== content)
         return;
       const until = model.chatPreferences?.[peer]?.muted_until || 0;
@@ -15856,6 +15987,26 @@
           ["Attachments", message.attachments?.length || 0]
         );
       content.innerHTML = `<dl>${entries.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
+      content.insertAdjacentHTML(
+        "beforeend",
+        "<details><summary>Memory and caches</summary><div></div></details>"
+      );
+      const details = content.querySelector("details");
+      details.ontoggle = () => {
+        if (!details.open) return;
+        details.ontoggle = null;
+        showMemory(details.querySelector("div"), owner);
+      };
+    } catch (error) {
+      if (model.active?.id === owner && modal.querySelector(".chat-debug-info") === content)
+        content.textContent = error.message;
+    }
+  }
+  async function showMemory(panel, owner) {
+    panel.textContent = "Loading\u2026";
+    try {
+      const memory = await api("debug/memory", {});
+      if (!panel.isConnected || model.active?.id !== owner) return;
       const cached = browserMemoryInfo();
       const mib = (bytes) => bytes == null ? "Unavailable" : `${(bytes / 1048576).toFixed(2)} MiB`;
       const stats = [
@@ -15877,14 +16028,14 @@
         ],
         ["Receiver resident memory", mib(memory.receiver_rss)]
       ];
-      content.innerHTML += `<details><summary>Memory and caches</summary><dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl></details>`;
+      panel.innerHTML = `<dl>${stats.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>`;
     } catch (error) {
-      if (model.active?.id === owner && modal.querySelector(".chat-debug-info") === content)
-        content.textContent = error.message;
+      if (panel.isConnected && model.active?.id === owner)
+        panel.textContent = error.message;
     }
   }
 
-  // ui/chat-scroll.js
+  // ../chat-scroll.js
   init_core();
   function setupChatScroll(box, refreshed, loadUnread) {
     const button = $("chat-jump");
@@ -15940,10 +16091,10 @@
     });
   }
 
-  // ui/messaging-ui.js
+  // ../messaging-ui.js
   init_saved_drafts();
 
-  // ui/chat-search.js
+  // ../chat-search.js
   init_core();
   function chatSearch(owner, peer, load) {
     const bar = $("chat-search"), field = $("chat-search-text"), count = $("chat-search-count");
@@ -15955,29 +16106,7 @@
       const box = $("chat-messages");
       if (!current() || !box) return;
       const term = bar.hidden ? "" : field.value.trim();
-      for (const row of box.querySelectorAll("[data-message-id]")) {
-        const text = row.querySelector(":scope > p");
-        if (!text) continue;
-        row.classList.toggle(
-          "chat-search-current",
-          !bar.hidden && row.dataset.messageId === matches[index]?.id
-        );
-        if (text.dataset.searchTerm === term || !term && !text.querySelector("mark"))
-          continue;
-        text.dataset.searchTerm = term;
-        const content = text.textContent;
-        text.replaceChildren();
-        let offset = 0, position;
-        const folded = content.toLocaleLowerCase(), query = term.toLocaleLowerCase();
-        while (query && (position = folded.indexOf(query, offset)) !== -1) {
-          text.append(document.createTextNode(content.slice(offset, position)));
-          const mark = document.createElement("mark");
-          mark.textContent = content.slice(position, position + term.length);
-          text.append(mark);
-          offset = position + term.length;
-        }
-        text.append(document.createTextNode(content.slice(offset)));
-      }
+      highlightRows(box, term, bar.hidden ? null : matches[index]?.id);
     }
     function status(text) {
       count.textContent = text;
@@ -16036,16 +16165,7 @@
       $("message-body")?.focus();
     };
     $("chat-search-close").onclick = close;
-    field.onkeydown = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      }
-      if (event.key === "Enter") {
-        event.preventDefault();
-        jump2(index + (event.shiftKey ? -1 : 1));
-      }
-    };
+    bindSearchKeys(field, buttons, close);
     status("");
     return {
       open() {
@@ -16055,8 +16175,46 @@
       highlight
     };
   }
+  function bindSearchKeys(field, buttons, close) {
+    field.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const button = buttons[event.shiftKey ? 1 : 0];
+        if (!button.disabled) button.onclick();
+      }
+    };
+  }
+  function highlightRows(box, term, selectedId) {
+    for (const row of box.querySelectorAll("[data-message-id]")) {
+      const text = row.querySelector(":scope > p");
+      if (!text) continue;
+      row.classList.toggle(
+        "chat-search-current",
+        row.dataset.messageId === selectedId
+      );
+      if (text.dataset.searchTerm === term || !term && !text.querySelector("mark"))
+        continue;
+      text.dataset.searchTerm = term;
+      const content = text.textContent;
+      text.replaceChildren();
+      let offset = 0, position;
+      const folded = content.toLocaleLowerCase(), query = term.toLocaleLowerCase();
+      while (query && (position = folded.indexOf(query, offset)) !== -1) {
+        text.append(document.createTextNode(content.slice(offset, position)));
+        const mark = document.createElement("mark");
+        mark.textContent = content.slice(position, position + term.length);
+        text.append(mark);
+        offset = position + term.length;
+      }
+      text.append(document.createTextNode(content.slice(offset)));
+    }
+  }
 
-  // ui/conversation-actions.js
+  // ../conversation-actions.js
   init_core();
   function sortPinned(messages, pins = []) {
     const pinned = new Set(pins);
@@ -16301,10 +16459,10 @@
     form.requestSubmit();
   }
 
-  // ui/messaging-ui.js
+  // ../messaging-ui.js
   init_activity();
 
-  // ui/conversation-search.js
+  // ../conversation-search.js
   function conversationMatches(messages, query, nameOf, draftPeer = null, savedMatches = []) {
     const term = query.trim().toLocaleLowerCase();
     const latest2 = /* @__PURE__ */ new Map();
@@ -16330,7 +16488,7 @@
     return [...matches.values()].sort((a, b) => b.timestamp - a.timestamp);
   }
 
-  // ui/delivery-status.js
+  // ../delivery-status.js
   function deliveryStatus(status) {
     return {
       queued: {
@@ -16342,27 +16500,27 @@
       stored_on_relays: {
         mark: "\u2713",
         tone: "relay",
-        label: "Stored on relays; awaiting recipient"
+        label: "Stored on relays. Waiting for delivery."
       },
       delivered: {
         mark: "\u2713\u2713",
         tone: "delivered",
-        label: "Received by recipient client"
+        label: "Delivered to the recipient\u2019s device"
       },
       cancelled: { mark: "\u2298", tone: "pending", label: "Retries stopped" },
       interrupted: {
         mark: "!",
         tone: "relay",
-        label: "Interrupted legacy message"
+        label: "Delivery interrupted"
       },
       failed: { mark: "!", tone: "failed", label: "Delivery failed" }
     }[status] || { mark: "", tone: "pending", label: status || "" };
   }
 
-  // ui/messaging-ui.js
+  // ../messaging-ui.js
   init_core();
 
-  // ui/opus-audio.js
+  // ../opus-audio.js
   function oggCRC(bytes) {
     let crc = 0;
     for (const byte of bytes) {
@@ -16423,6 +16581,10 @@
       throw new Error(
         "Voice recording needs a browser with Opus encoding support."
       );
+    const pcm = await monoSamples(blob);
+    return encodeOpus(pcm);
+  }
+  async function monoSamples(blob) {
     const context = new AudioContext();
     let decoded;
     try {
@@ -16432,13 +16594,15 @@
     }
     const frames = Math.ceil(decoded.duration * 48e3);
     if (!frames || frames > 61 * 48e3)
-      throw new Error("Record between a moment and 60 seconds.");
+      throw new Error("Record a voice message up to 60 seconds long.");
     const offline = new OfflineAudioContext(1, frames, 48e3);
     const source = offline.createBufferSource();
     source.buffer = decoded;
     source.connect(offline.destination);
     source.start();
-    const pcm = (await offline.startRendering()).getChannelData(0);
+    return (await offline.startRendering()).getChannelData(0);
+  }
+  async function encodeOpus(pcm) {
     const config = {
       codec: "opus",
       sampleRate: 48e3,
@@ -16494,10 +16658,61 @@
     }
   }
 
-  // ui/audio-ui.js
+  // ../audio-ui.js
   var activeDialog2;
   function stopVoiceCapture() {
     activeDialog2?.close();
+  }
+  function recordingPreview(dialog2, onRecording, isClosed) {
+    const status = dialog2.querySelector("[role=status]");
+    const start2 = dialog2.querySelector(".record-start");
+    const use = dialog2.querySelector(".record-use");
+    const player = dialog2.querySelector("audio");
+    let recording, previewURL;
+    function reset() {
+      use.hidden = true;
+      recording = null;
+      player.pause();
+      player.hidden = true;
+      if (previewURL) {
+        URL.revokeObjectURL(previewURL);
+        previewURL = null;
+      }
+      player.removeAttribute("src");
+    }
+    async function preview(failed, captured) {
+      if (isClosed()) return;
+      status.textContent = "Preparing recording\u2026";
+      try {
+        if (failed) throw new Error("Recording failed. Please try again.");
+        if (!captured.size)
+          throw new Error("No audio was recorded. Please try again.");
+        const blob = await recordingToOgg(captured);
+        if (isClosed()) return;
+        recording = new File([blob], "voice.opus", { type: "audio/ogg" });
+        previewURL = URL.createObjectURL(blob);
+        player.src = previewURL;
+        player.onerror = () => {
+          status.textContent = "This device could not play the recording preview.";
+        };
+        player.hidden = false;
+        use.hidden = false;
+        status.textContent = "Listen, then attach or record again.";
+      } catch (error) {
+        if (!isClosed()) status.textContent = error.message;
+      } finally {
+        start2.disabled = false;
+        start2.textContent = "Record again";
+      }
+    }
+    use.onclick = () => {
+      if (recording) {
+        const file = recording;
+        dialog2.close();
+        onRecording(file);
+      }
+    };
+    return { reset, preview };
   }
   function openVoiceRecorder(onRecording) {
     stopVoiceCapture();
@@ -16511,9 +16726,8 @@
     const status = dialog2.querySelector("[role=status]");
     const start2 = dialog2.querySelector(".record-start");
     const stop = dialog2.querySelector(".record-stop");
-    const use = dialog2.querySelector(".record-use");
-    const player = dialog2.querySelector("audio");
-    let stream2, recorder, timer3, limit, previewURL, recording, closed = false;
+    let stream2, recorder, timer3, limit, closed = false;
+    const review = recordingPreview(dialog2, onRecording, () => closed);
     function releaseMicrophone() {
       clearInterval(timer3);
       clearTimeout(limit);
@@ -16532,31 +16746,16 @@
     dialog2.onclose = () => {
       closed = true;
       finish();
-      player.pause();
-      player.removeAttribute("src");
-      if (previewURL) URL.revokeObjectURL(previewURL);
+      review.reset();
       document.removeEventListener("visibilitychange", onHidden);
       if (activeDialog2 === dialog2) activeDialog2 = null;
       dialog2.remove();
     };
     start2.onclick = async () => {
       start2.disabled = true;
-      use.hidden = true;
-      recording = null;
-      player.pause();
-      player.hidden = true;
-      if (previewURL) {
-        URL.revokeObjectURL(previewURL);
-        previewURL = null;
-      }
+      review.reset();
       try {
-        if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder)
-          throw new Error("Microphone recording is unavailable in this browser.");
-        const mimeType = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find(
-          (type) => MediaRecorder.isTypeSupported(type)
-        );
-        if (!mimeType || !mimeType.startsWith("audio/ogg") && !globalThis.AudioEncoder)
-          throw new Error("This browser cannot record LXMF Opus voice notes.");
+        const mimeType = recordingFormat();
         status.textContent = "Waiting for microphone permission\u2026";
         stream2 = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true },
@@ -16570,47 +16769,19 @@
           }
           return;
         }
-        const parts = [];
-        let failed = false;
-        recorder = new MediaRecorder(stream2, {
+        recorder = createRecorder(
+          stream2,
           mimeType,
-          audioBitsPerSecond: 16e3
-        });
-        recorder.ondataavailable = (event) => {
-          if (event.data.size) parts.push(event.data);
-        };
-        recorder.onstop = async () => {
-          releaseMicrophone();
-          if (closed) return;
-          status.textContent = "Preparing recording\u2026";
-          try {
-            if (failed) throw new Error("Recording failed. Please try again.");
-            const captured = new Blob(parts, { type: mimeType });
-            if (!captured.size)
-              throw new Error("No audio was recorded. Please try again.");
-            const blob = await recordingToOgg(captured);
-            if (closed) return;
-            recording = new File([blob], "voice.opus", { type: "audio/ogg" });
-            previewURL = URL.createObjectURL(blob);
-            player.src = previewURL;
-            player.onerror = () => {
-              status.textContent = "This device could not play the recording preview.";
-            };
-            player.hidden = false;
-            use.hidden = false;
-            status.textContent = "Listen, then attach or record again.";
-          } catch (error) {
-            if (!closed) status.textContent = error.message;
-          } finally {
-            start2.disabled = false;
-            start2.textContent = "Record again";
+          (failed, captured) => {
+            releaseMicrophone();
+            return review.preview(failed, captured);
+          },
+          () => {
+            finish();
+            if (!closed)
+              status.textContent = "Recording failed. Please try again.";
           }
-        };
-        recorder.onerror = () => {
-          failed = true;
-          finish();
-          if (!closed) status.textContent = "Recording failed. Please try again.";
-        };
+        );
         const began = Date.now();
         status.textContent = "Recording \xB7 0s / 60s";
         timer3 = setInterval(() => {
@@ -16629,56 +16800,51 @@
       }
     };
     stop.onclick = finish;
-    use.onclick = () => {
-      if (recording) {
-        const file = recording;
-        dialog2.close();
-        onRecording(file);
-      }
-    };
     document.addEventListener("visibilitychange", onHidden);
     document.body.append(dialog2);
     dialog2.showModal();
   }
+  function recordingFormat() {
+    if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder)
+      throw new Error("Microphone recording is unavailable in this browser.");
+    const mimeType = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find(
+      (type) => MediaRecorder.isTypeSupported(type)
+    );
+    if (!mimeType || !mimeType.startsWith("audio/ogg") && !globalThis.AudioEncoder)
+      throw new Error("This browser cannot record LXMF Opus voice notes.");
+    return mimeType;
+  }
+  function createRecorder(stream2, mimeType, onStop, finish) {
+    const parts = [];
+    let failed = false;
+    const recorder = new MediaRecorder(stream2, {
+      mimeType,
+      audioBitsPerSecond: 16e3
+    });
+    recorder.ondataavailable = (event) => {
+      if (event.data.size) parts.push(event.data);
+    };
+    recorder.onstop = () => onStop(failed, new Blob(parts, { type: mimeType }));
+    recorder.onerror = () => {
+      failed = true;
+      finish();
+    };
+    return recorder;
+  }
 
-  // ui/camera-ui.js
+  // ../camera-ui.js
   function stopCamera(stream2) {
     stream2?.getTracks().forEach((track) => track.stop());
   }
-  async function openCamera(onPhoto, onPicker) {
-    const dialog2 = document.createElement("dialog");
-    dialog2.className = "camera-dialog";
-    dialog2.innerHTML = `<div class="dialog-top"><h2>Take a photo</h2><button type="button" aria-label="Close camera">\xD7</button></div>
-    <video autoplay muted playsinline aria-label="Camera preview"></video>
-    <img class="camera-review" alt="Captured photo" hidden style="max-width:100%;max-height:55vh;object-fit:contain">
-    <p class="camera-status" role="status">Starting camera\u2026</p>
-    <div class="camera-actions"><select aria-label="Camera direction"><option value="user">Front camera \xB7 selfie</option><option value="environment">Rear camera</option></select>
-    <button type="button" class="primary camera-shutter" disabled>Take photo</button>
-    <button type="button" class="camera-retake" hidden>Retake</button><button type="button" class="primary camera-use" hidden>Use photo</button>
-    <button type="button" class="camera-picker">Use camera/file picker</button></div>`;
-    const video = dialog2.querySelector("video");
-    const status = dialog2.querySelector(".camera-status");
-    const shutter = dialog2.querySelector(".camera-shutter");
-    const direction = dialog2.querySelector("select");
-    const review = dialog2.querySelector(".camera-review");
-    const retake = dialog2.querySelector(".camera-retake");
-    const use = dialog2.querySelector(".camera-use");
-    let captured = null;
-    let previewURL = null;
+  function cameraPreview(dialog2, video, direction, shutter, status) {
     let stream2 = null;
     let attempt = 0;
-    dialog2.querySelector('[aria-label="Close camera"]').onclick = () => dialog2.close();
-    dialog2.onclose = () => {
+    function stop() {
       attempt++;
       stopCamera(stream2);
+      stream2 = null;
       video.srcObject = null;
-      if (previewURL) URL.revokeObjectURL(previewURL);
-      dialog2.remove();
-    };
-    dialog2.querySelector(".camera-picker").onclick = () => {
-      dialog2.close();
-      onPicker();
-    };
+    }
     async function start2() {
       const currentAttempt = ++attempt;
       stopCamera(stream2);
@@ -16700,7 +16866,7 @@
         await video.play();
         if (!dialog2.open || currentAttempt !== attempt) return;
         shutter.disabled = false;
-        status.textContent = "Nothing is sent until you attach and send the photo.";
+        status.textContent = "Camera ready.";
       } catch (error) {
         if (dialog2.open && currentAttempt === attempt) {
           stopCamera(stream2);
@@ -16708,36 +16874,61 @@
         }
       }
     }
-    direction.onchange = start2;
+    return {
+      start: start2,
+      stop,
+      get attempt() {
+        return attempt;
+      }
+    };
+  }
+  async function openCamera(onPhoto, onPicker) {
+    const dialog2 = document.createElement("dialog");
+    dialog2.className = "camera-dialog";
+    dialog2.innerHTML = `<div class="dialog-top"><h2>Take a photo</h2><button type="button" aria-label="Close camera">\xD7</button></div>
+    <video autoplay muted playsinline aria-label="Camera preview"></video>
+    <img class="camera-review" alt="Captured photo" hidden style="max-width:100%;max-height:55vh;object-fit:contain">
+    <p class="camera-status" role="status">Starting camera\u2026</p>
+    <div class="camera-actions"><select aria-label="Camera direction"><option value="user">Front camera \xB7 selfie</option><option value="environment">Rear camera</option></select>
+    <button type="button" class="primary camera-shutter" disabled>Take photo</button>
+    <button type="button" class="camera-retake" hidden>Retake</button><button type="button" class="primary camera-use" hidden>Use photo</button>
+    <button type="button" class="camera-picker">Use camera/file picker</button></div>`;
+    const video = dialog2.querySelector("video");
+    const status = dialog2.querySelector(".camera-status");
+    const shutter = dialog2.querySelector(".camera-shutter");
+    const direction = dialog2.querySelector("select");
+    const review = dialog2.querySelector(".camera-review");
+    const retake = dialog2.querySelector(".camera-retake");
+    const use = dialog2.querySelector(".camera-use");
+    let captured = null;
+    let previewURL = null;
+    const camera = cameraPreview(dialog2, video, direction, shutter, status);
+    dialog2.querySelector('[aria-label="Close camera"]').onclick = () => dialog2.close();
+    dialog2.onclose = () => {
+      camera.stop();
+      if (previewURL) URL.revokeObjectURL(previewURL);
+      dialog2.remove();
+    };
+    dialog2.querySelector(".camera-picker").onclick = () => {
+      dialog2.close();
+      onPicker();
+    };
+    direction.onchange = camera.start;
     shutter.onclick = async () => {
+      const currentAttempt = camera.attempt;
       shutter.disabled = true;
       try {
-        if (!video.videoWidth || !video.videoHeight)
-          throw new Error("The camera is not ready yet.");
-        const canvas = document.createElement("canvas");
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext("2d").drawImage(video, 0, 0);
-        const blob = await new Promise(
-          (resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92)
-        );
-        if (!blob) throw new Error("Could not capture the photo.");
-        if (!dialog2.open) return;
-        const file = new File(
-          [blob],
-          `photo-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.jpg`,
-          { type: "image/jpeg" }
-        );
-        captured = file;
-        stopCamera(stream2);
-        video.srcObject = null;
-        video.hidden = shutter.hidden = direction.hidden = true;
+        const file = await capturePhoto(video);
+        if (!dialog2.open || currentAttempt !== camera.attempt) return;
         previewURL = URL.createObjectURL(file);
+        captured = file;
+        camera.stop();
+        video.hidden = shutter.hidden = direction.hidden = true;
         review.src = previewURL;
         review.hidden = retake.hidden = use.hidden = false;
-        status.textContent = "Review your photo. Use photo adds it to your draft; Send sends it.";
+        status.textContent = "Choose Use photo to attach it to your draft.";
       } catch (error) {
-        if (dialog2.open) {
+        if (dialog2.open && currentAttempt === camera.attempt) {
           status.textContent = error.message;
           shutter.disabled = false;
         }
@@ -16750,7 +16941,7 @@
       review.removeAttribute("src");
       review.hidden = retake.hidden = use.hidden = true;
       video.hidden = shutter.hidden = direction.hidden = false;
-      start2();
+      camera.start();
     };
     use.onclick = () => {
       const file = captured;
@@ -16760,10 +16951,27 @@
     };
     document.body.append(dialog2);
     dialog2.showModal();
-    await start2();
+    await camera.start();
+  }
+  async function capturePhoto(video) {
+    if (!video.videoWidth || !video.videoHeight)
+      throw new Error("The camera is not ready yet.");
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const blob = await new Promise(
+      (resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92)
+    );
+    if (!blob) throw new Error("Could not capture the photo.");
+    return new File(
+      [blob],
+      `photo-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.jpg`,
+      { type: "image/jpeg" }
+    );
   }
 
-  // ui/messaging-ui.js
+  // ../messaging-ui.js
   var onBack;
   var listSignature = "";
   var textDrafts = savedDrafts();
@@ -16776,6 +16984,8 @@
   var contextVersion = 0;
   var conversationSearch = null;
   var recentMessages = [];
+  var historyRequest = 0;
+  var appliedHistory = 0;
   function scheduleSearch(query) {
     const owner = model.active?.id;
     const key2 = `${owner}:${query}:${model.messages.length}:${model.messages[model.messages.length - 1]?.id}`;
@@ -16842,8 +17052,10 @@
   async function refreshHistory() {
     const owner = model.active?.id;
     if (!owner) return;
+    const request = ++historyRequest;
     const result = await api("messaging/history", { owner });
-    if (model.active?.id !== owner) return;
+    if (model.active?.id !== owner || request <= appliedHistory) return;
+    appliedHistory = request;
     recentMessages = result.messages;
     if (searchContext?.owner === owner && searchContext.peer === model.conversation) {
       const combined = new Map(
@@ -16933,30 +17145,23 @@
       ${model.ownAddress ? `<p>Your messaging address:</p><p class="address-text">${escapeHTML(model.ownAddress)}</p>` : ""}
     </div>`;
     }
-    for (const {
-      message,
-      name,
-      avatar,
-      pinned,
-      date,
-      preference,
-      muted
-    } of rows) {
-      const button = document.createElement("button");
-      button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
-      button.title = name;
-      applyChatColor(button, preference.color);
-      const timestamp = new Date(message.timestamp * 1e3);
-      const time = date ? `<time datetime="${timestamp.toISOString()}" title="${escapeHTML(timestamp.toLocaleString())}">${escapeHTML(date)}</time>` : "";
-      button.innerHTML = `<span class="avatar">${avatar}</span>
-      <span class="conversation-label"><span class="conversation-heading"><strong>${pinned ? "\u2605 " : ""}${escapeHTML(name)}</strong>${muted ? `<span class="chat-muted" title="Notifications muted" aria-label="Notifications muted">\u{1F515}</span>` : ""}${preference.unread ? `<span class="chat-unread" aria-label="${preference.unread} unread messages">${preference.unread}</span>` : ""}${time}</span>
-      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span>`;
-      button.onclick = () => message.id && (query || (model.pinnedContacts || []).includes(message.peer)) ? openSearchResult(message) : openConversation(message.peer);
-      $("list-content").append(button);
-    }
+    for (const row of rows) list.append(conversationButton(row, query));
     if ($("list-content").firstElementChild)
       $("list-content").firstElementChild.dataset.conversationList = "true";
     list.scrollTop = scrollTop;
+  }
+  function conversationButton({ message, name, avatar, pinned, date, preference, muted }, query) {
+    const button = document.createElement("button");
+    button.className = `conversation-item${message.peer === model.conversation ? " selected" : ""}`;
+    button.title = name;
+    applyChatColor(button, preference.color);
+    const timestamp = new Date(message.timestamp * 1e3);
+    const time = date ? `<time datetime="${timestamp.toISOString()}" title="${escapeHTML(timestamp.toLocaleString())}">${escapeHTML(date)}</time>` : "";
+    button.innerHTML = `<span class="avatar">${avatar}</span>
+      <span class="conversation-label"><span class="conversation-heading"><strong>${pinned ? "\u2605 " : ""}${escapeHTML(name)}</strong>${muted ? `<span class="chat-muted" title="Notifications muted" aria-label="Notifications muted">\u{1F515}</span>` : ""}${preference.unread ? `<span class="chat-unread" aria-label="${preference.unread} unread messages">${preference.unread}</span>` : ""}${time}</span>
+      <small>${escapeHTML(message.content || (message.attachments?.length ? `${message.attachments.length} attachment(s)` : ""))}</small></span>`;
+    button.onclick = () => message.id && (query || (model.pinnedContacts || []).includes(message.peer)) ? openSearchResult(message) : openConversation(message.peer);
+    return button;
   }
   function openConversation(peer, context = null) {
     if (!context && model.conversation === peer && $("send-form")) {
@@ -16983,6 +17188,26 @@
     model.conversation = peer;
     model.draftPeer = peer;
     document.querySelector(".app-body").classList.add("mobile-content");
+    renderChatForm(peer);
+    bindChatActions(peer);
+    setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
+    conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
+    $("send-form").onsubmit = sendMessage;
+    textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
+    $("message-body").oninput = () => {
+      const field = $("message-body");
+      field.style.height = "auto";
+      field.style.height = `${Math.min(160, Math.max(44, field.scrollHeight + 2))}px`;
+    };
+    $("message-body").oninput();
+    $("message-body").onkeydown = (event) => sendOnEnter(event, $("send-form"));
+    bindFilePickers();
+    bindRecorder(peer);
+    bindCamera(peer);
+    renderMessages();
+    renderConversations();
+  }
+  function renderChatForm(peer) {
     $("detail").innerHTML = `<header class="chat-header">
     <button id="chat-back" aria-label="Back to contacts">\u2190</button>
     <button id="chat-contact" class="chat-contact" title="View contact announce" aria-label="View contact announce"><span id="chat-peer-avatar" class="avatar">${peerAvatar(peer)}</span>
@@ -17000,6 +17225,8 @@
       <input type="file" id="camera-picker" accept="image/*" capture="user" hidden>
       </div><button class="primary" id="send-message" aria-label="Send message" title="Send message"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button></div></div>
       <p id="send-error" role="alert" class="error"></p></form>`;
+  }
+  function bindChatActions(peer) {
     $("send-form").hidden = (model.blockedContacts || []).includes(peer);
     $("chat-contact").onclick = () => document.dispatchEvent(
       new CustomEvent("cixnet-open-contact", { detail: peer })
@@ -17039,17 +17266,8 @@
         }
       )
     );
-    setupChatScroll($("chat-messages"), renderConversations, loadUnreadMessage);
-    conversationSearch = chatSearch(model.active.id, peer, loadUnreadMessage);
-    $("send-form").onsubmit = sendMessage;
-    textDrafts.select(JSON.stringify([model.active.id, peer]), $("message-body"));
-    $("message-body").oninput = () => {
-      const field = $("message-body");
-      field.style.height = "auto";
-      field.style.height = `${Math.min(160, Math.max(44, field.scrollHeight + 2))}px`;
-    };
-    $("message-body").oninput();
-    $("message-body").onkeydown = (event) => sendOnEnter(event, $("send-form"));
+  }
+  function bindFilePickers() {
     $("attach-open").onclick = () => {
       const menu = $("attachment-menu");
       menu.hidden = !menu.hidden;
@@ -17064,6 +17282,31 @@
       closeAttachmentMenu();
       $("image-picker").click();
     };
+    for (const [id, image] of [
+      ["file-picker", false],
+      ["image-picker", true]
+    ]) {
+      $(id).onchange = () => {
+        const added = [...$(id).files].map((file) => ({
+          file,
+          original: file,
+          image,
+          sizeChoice: "original"
+        }));
+        try {
+          if (selectedFiles.length + added.length > 8)
+            throw new Error("Choose at most 8 attachments.");
+          selectedFiles.push(...added);
+          renderSelectedFiles();
+          $("send-error").textContent = "";
+        } catch (error) {
+          $("send-error").textContent = error.message;
+        }
+        $(id).value = "";
+      };
+    }
+  }
+  function bindRecorder(peer) {
     $("record-audio").onclick = () => {
       closeAttachmentMenu();
       const owner = model.active.id;
@@ -17086,6 +17329,8 @@
         }
       });
     };
+  }
+  function bindCamera(peer) {
     const cameraOwner = model.active.id;
     const addPhoto = (file) => {
       if (model.active?.id !== cameraOwner || model.conversation !== peer) return;
@@ -17112,31 +17357,6 @@
       if (/Android|iPhone|iPad/i.test(navigator.userAgent)) picker();
       else openCamera(addPhoto, picker);
     };
-    for (const [id, image] of [
-      ["file-picker", false],
-      ["image-picker", true]
-    ]) {
-      $(id).onchange = () => {
-        const added = [...$(id).files].map((file) => ({
-          file,
-          original: file,
-          image,
-          sizeChoice: "original"
-        }));
-        try {
-          if (selectedFiles.length + added.length > 8)
-            throw new Error("Choose at most 8 attachments.");
-          selectedFiles.push(...added);
-          renderSelectedFiles();
-          $("send-error").textContent = "";
-        } catch (error) {
-          $("send-error").textContent = error.message;
-        }
-        $(id).value = "";
-      };
-    }
-    renderMessages();
-    renderConversations();
   }
   function renderSelectedFiles() {
     $("selected-files").replaceChildren();
@@ -17288,6 +17508,39 @@
     );
     const content = document.createElement("p");
     content.textContent = message.content;
+    const meta = deliveryDetails(message);
+    if (message.reply) {
+      const quote = document.createElement("blockquote");
+      quote.className = "message-quote";
+      quote.textContent = message.reply.quote || "Attachment";
+      bubble.append(quote);
+    }
+    meta.append(bubbleActions(message));
+    bubble.append(content);
+    for (const item of message.attachments || [])
+      bubble.append(attachmentView(model.active.id, message.id, item));
+    bubble.append(meta);
+    if (message.reactions?.length) bubble.append(reactionChips(message));
+    if (message.direction === "out" && message.send_progress) {
+      const work = document.createElement("div");
+      work.className = "message-work";
+      const label = document.createElement("span");
+      const bar = document.createElement("progress");
+      bar.max = 100;
+      if (message.send_progress.phase === "stamping") {
+        label.textContent = "Generating stamp\u2026";
+      } else {
+        const percent = message.send_progress.percent;
+        label.textContent = percent > 0 ? `Sending\u2026 ${percent}%` : "Connecting and sending\u2026";
+        if (percent > 0) bar.value = percent;
+      }
+      bar.setAttribute("aria-label", label.textContent);
+      work.append(label, bar);
+      bubble.append(work);
+    }
+    return bubble;
+  }
+  function deliveryDetails(message) {
     const meta = document.createElement("small");
     const status = deliveryStatus(message.status);
     const time = document.createElement("span");
@@ -17326,66 +17579,38 @@
       };
       meta.append(cancel);
     }
-    if (message.reply) {
-      const quote = document.createElement("blockquote");
-      quote.className = "message-quote";
-      quote.textContent = message.reply.quote || "Attachment";
-      bubble.append(quote);
-    }
-    meta.append(
-      messageActions(message, {
-        Reply: () => {
-          replyTo = message;
+    return meta;
+  }
+  function bubbleActions(message) {
+    return messageActions(message, {
+      Reply: () => {
+        replyTo = message;
+        renderReplyPreview();
+        $("message-body")?.focus();
+      },
+      Info: () => chatInfo(message.peer, message),
+      Copy: () => copyMessage(message),
+      Forward: () => forwardMessage(message, refreshHistory, openConversation),
+      Delete: () => deleteHistory(message.peer, message, async () => {
+        searchVersion++;
+        searchState = { key: "", matches: [] };
+        if (searchContext)
+          searchContext.messages = searchContext.messages.filter(
+            (item) => item.id !== message.id
+          );
+        if (replyTo?.id === message.id) {
+          replyTo = null;
           renderReplyPreview();
-          $("message-body")?.focus();
-        },
-        Info: () => chatInfo(message.peer, message),
-        Copy: () => copyMessage(message),
-        Forward: () => forwardMessage(message, refreshHistory, openConversation),
-        Delete: () => deleteHistory(message.peer, message, async () => {
-          searchVersion++;
-          searchState = { key: "", matches: [] };
-          if (searchContext)
-            searchContext.messages = searchContext.messages.filter(
-              (item) => item.id !== message.id
-            );
-          if (replyTo?.id === message.id) {
-            replyTo = null;
-            renderReplyPreview();
-          }
-          await refreshHistory();
-          renderConversations();
-          renderMessages();
-        }),
-        React: () => reactToMessage(message, async () => {
-          await refreshHistory();
-          renderMessages();
-        })
+        }
+        await refreshHistory();
+        renderConversations();
+        renderMessages();
+      }),
+      React: () => reactToMessage(message, async () => {
+        await refreshHistory();
+        renderMessages();
       })
-    );
-    bubble.append(content);
-    for (const item of message.attachments || [])
-      bubble.append(attachmentView(model.active.id, message.id, item));
-    bubble.append(meta);
-    if (message.reactions?.length) bubble.append(reactionChips(message));
-    if (message.direction === "out" && message.send_progress) {
-      const work = document.createElement("div");
-      work.className = "message-work";
-      const label = document.createElement("span");
-      const bar = document.createElement("progress");
-      bar.max = 100;
-      if (message.send_progress.phase === "stamping") {
-        label.textContent = "Generating stamp\u2026";
-      } else {
-        const percent = message.send_progress.percent;
-        label.textContent = percent > 0 ? `Sending\u2026 ${percent}%` : "Connecting and sending\u2026";
-        if (percent > 0) bar.value = percent;
-      }
-      bar.setAttribute("aria-label", label.textContent);
-      work.append(label, bar);
-      bubble.append(work);
-    }
-    return bubble;
+    });
   }
   async function loadUnreadMessage(id) {
     const owner = model.active.id, peer = model.conversation;
@@ -17416,6 +17641,31 @@
     const label = $("chat-peer-status");
     if (label)
       label.textContent = `${model.conversation} \xB7 Encrypted LXMF${isMuted(preference) ? " \xB7 Notifications muted" : ""}`;
+  }
+  function updateBubble(message, rowSignature, old) {
+    let bubble = createMessageBubble(message, rowSignature);
+    if (old) {
+      const sameAttachments = JSON.stringify(message.attachments || []) === old.dataset.attachments;
+      const previews = [...old.querySelectorAll(":scope > .attachment")];
+      if (sameAttachments && previews.length) {
+        old.className = bubble.className;
+        old.dataset.signature = rowSignature;
+        for (const child of [...old.children]) {
+          if (!child.classList.contains("attachment")) child.remove();
+        }
+        for (const child of [...bubble.children]) {
+          if (child.classList.contains("attachment")) continue;
+          if (child.tagName === "P" || child.tagName === "BLOCKQUOTE")
+            old.insertBefore(child, previews[0]);
+          else old.append(child);
+        }
+        bubble = old;
+      } else {
+        clearAttachmentPreviews(old);
+        old.replaceWith(bubble);
+      }
+    }
+    return bubble;
   }
   function renderMessages() {
     const box = $("chat-messages");
@@ -17458,29 +17708,8 @@
         previous.delete(message.id);
         continue;
       }
-      let bubble = createMessageBubble(message, rowSignature);
-      if (old) {
-        const sameAttachments = JSON.stringify(message.attachments || []) === old.dataset.attachments;
-        const previews = [...old.querySelectorAll(":scope > .attachment")];
-        if (sameAttachments && previews.length) {
-          old.className = bubble.className;
-          old.dataset.signature = rowSignature;
-          for (const child of [...old.children]) {
-            if (!child.classList.contains("attachment")) child.remove();
-          }
-          for (const child of [...bubble.children]) {
-            if (child.classList.contains("attachment")) continue;
-            if (child.tagName === "P" || child.tagName === "BLOCKQUOTE")
-              old.insertBefore(child, previews[0]);
-            else old.append(child);
-          }
-          bubble = old;
-        } else {
-          clearAttachmentPreviews(old);
-          old.replaceWith(bubble);
-        }
-        previous.delete(message.id);
-      }
+      const bubble = updateBubble(message, rowSignature, old);
+      previous.delete(message.id);
       if (box.children[index] !== bubble)
         box.insertBefore(bubble, box.children[index] || null);
       index++;
@@ -17534,6 +17763,7 @@
     contextVersion++;
     searchState = { key: "", matches: [] };
     searchContext = null;
+    appliedHistory = historyRequest;
     recentMessages = [];
     conversationSearch = null;
     selectedFiles = [];
@@ -17541,7 +17771,7 @@
     clearAttachmentPreviews();
   }
 
-  // ui/discovery-updates.js
+  // ../discovery-updates.js
   function applyDiscovery(previous, change) {
     if (!change.reset && !change.updated.length && !change.removed.length)
       return previous;
@@ -17553,7 +17783,7 @@
     return [...entries.values()].sort((a, b) => b.received - a.received);
   }
 
-  // ui/automatic-location.js
+  // ../automatic-location.js
   function automaticLocation({
     locate,
     send,
@@ -17591,7 +17821,7 @@
     return sync;
   }
 
-  // ui/station-location.js
+  // ../station-location.js
   function stationLocation(geolocation) {
     let watch;
     let settled = false;
@@ -17647,7 +17877,7 @@
     };
   }
 
-  // ui/automatic-lora.js
+  // ../automatic-lora.js
   function automaticLoRaText(state) {
     if (!state?.enabled) return state?.error || "Automatic LoRa is off";
     if (state.error) return state.error;
@@ -17668,10 +17898,10 @@
     if (stop) stop.hidden = !state?.enabled;
   }
 
-  // ui/network-ui.js
+  // ../network-ui.js
   init_core();
 
-  // ui/announce-time.js
+  // ../announce-time.js
   function announceTime(received, now = Date.now() / 1e3) {
     const seconds = Math.max(0, Math.floor(now - received));
     return seconds < 300 ? `${seconds}s ago` : new Date(received * 1e3).toLocaleTimeString([], {
@@ -17680,7 +17910,7 @@
     });
   }
 
-  // ui/connection-status.js
+  // ../connection-status.js
   function connectionCounts(network) {
     const lan = network.interfaces.filter((item) => item.type === "AutoInterface").reduce((sum, item) => sum + item.peers, 0);
     const tcp = network.interfaces.filter(
@@ -17713,7 +17943,7 @@
     };
   }
 
-  // ui/network-ui.js
+  // ../network-ui.js
   var syncRadioLocation = automaticLocation({
     locate: () => stationLocation(navigator.geolocation),
     send: (position) => api("radio/automatic/location", position),
@@ -17816,6 +18046,15 @@
       return;
     list.dataset.announcePage = signature2;
     list.replaceChildren();
+    if (!entries.length) {
+      $("list-content").innerHTML = `<div class="list-empty"><strong>${query ? "No matches" : "No announces received"}</strong>
+      ${model.network.phase === "running" ? "Listening for live Reticulum announces." : "The network is not running."}</div>`;
+      return;
+    }
+    appendAnnounceNavigation(list, pages, entries.length);
+    for (const entry of visible) list.append(announceButton(entry));
+  }
+  function appendAnnounceNavigation(list, pages, total) {
     const navigation = document.createElement("div");
     navigation.className = "announce-page";
     navigation.setAttribute("aria-label", "Announce pages");
@@ -17834,46 +18073,39 @@
       navigation.append(button);
     }
     const count = document.createElement("span");
-    count.textContent = `${announcePage + 1} / ${pages} \xB7 ${entries.length}`;
+    count.textContent = `${announcePage + 1} / ${pages} \xB7 ${total}`;
     navigation.insertBefore(count, navigation.lastChild);
     list.append(navigation);
-    if (!entries.length) {
-      $("list-content").innerHTML = `<div class="list-empty"><strong>${query ? "No matches" : "No announces received"}</strong>
-      ${model.network.phase === "running" ? "Listening for live Reticulum announces." : "The network is not running."}</div>`;
-    }
-    for (const entry of visible) {
-      const button = document.createElement("button");
-      button.className = "announce-item compact-announce";
-      const kind = {
-        node: "nomadnet",
-        lxmf: "station",
-        nomadpl: "nomadpl",
-        dns: "dns",
-        group: "group",
-        relay: "relay",
-        transport: "transport"
-      }[entry.kind] || "unknown";
-      const label = {
-        nomadnet: "NomadNet",
-        station: "Station",
-        nomadpl: "NomadPL",
-        dns: "DNS",
-        group: "Group hub",
-        relay: "Relay",
-        transport: "Transport",
-        unknown: "Other"
-      }[kind];
-      button.classList.add("entry-" + kind);
-      button.classList.toggle(
-        "entry-selected",
-        selectedAnnounce === entry.address
-      );
-      button.title = label + " \xB7 " + entry.address;
-      applyFreshness(button, entry.received);
-      button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1e3).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
-      button.onclick = () => showAnnounce(entry);
-      $("list-content").append(button);
-    }
+  }
+  function announceButton(entry) {
+    const button = document.createElement("button");
+    button.className = "announce-item compact-announce";
+    const kind = {
+      node: "nomadnet",
+      lxmf: "station",
+      nomadpl: "nomadpl",
+      dns: "dns",
+      group: "group",
+      relay: "relay",
+      transport: "transport"
+    }[entry.kind] || "unknown";
+    const label = {
+      nomadnet: "NomadNet",
+      station: "Station",
+      nomadpl: "NomadPL",
+      dns: "DNS",
+      group: "Group hub",
+      relay: "Relay",
+      transport: "Transport",
+      unknown: "Other"
+    }[kind];
+    button.classList.add("entry-" + kind);
+    button.classList.toggle("entry-selected", selectedAnnounce === entry.address);
+    button.title = label + " \xB7 " + entry.address;
+    applyFreshness(button, entry.received);
+    button.innerHTML = `<div class="announce-heading"><strong>${escapeHTML(entry.display_name || label)}</strong><time data-announce-received="${entry.received}" title="${escapeHTML(new Date(entry.received * 1e3).toLocaleString())}">${announceTime(entry.received)}</time></div><div class="announce-meta"><small class="entry-kind">${label}</small><small class="announce-hash">${escapeHTML(entry.address)}</small></div>`;
+    button.onclick = () => showAnnounce(entry);
+    return button;
   }
   function openContactAnnounce(address, onBack2) {
     const entry = [...model.network.announces || []].filter((item) => item.address === address && item.kind === "lxmf").sort((a, b) => b.received - a.received)[0];
@@ -17960,7 +18192,7 @@
     });
   }
 
-  // ui/rnode-ui.js
+  // ../rnode-ui.js
   init_core();
   function initRNode({ onSave }) {
     const dialog2 = document.createElement("dialog");
@@ -17983,92 +18215,8 @@
     <p id="rnode-error" role="alert" class="error"></p><button type="submit" class="primary">Save radio settings</button></form>`;
     document.body.append(dialog2);
     let editing = null;
-    function bandLimits() {
-      const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[$("rnode-band").value];
-      $("rnode-frequency").min = min;
-      $("rnode-frequency").max = max;
-    }
     $("rnode-band").onchange = bandLimits;
-    let timer3;
-    let waitingForBluetooth = false;
-    let permissionDeadline = 0;
-    let radioDevices = [];
-    dialog2.addEventListener("close", () => {
-      clearTimeout(timer3);
-      waitingForBluetooth = false;
-    });
-    function connectionControls() {
-      const bluetooth = $("rnode-transport").value !== "usb";
-      $("rnode-port-label").textContent = bluetooth ? "Bluetooth device address" : "USB port";
-      $("rnode-port").placeholder = bluetooth ? "AA:BB:CC:DD:EE:FF" : "COM3 or /dev/ttyUSB0";
-      $("rnode-refresh").textContent = bluetooth ? "Scan for RNodes" : "Refresh USB ports";
-    }
-    async function refresh2(scan = false) {
-      clearTimeout(timer3);
-      const selectedTransport = $("rnode-transport").value;
-      const bluetooth = selectedTransport !== "usb";
-      const result = await api(
-        bluetooth ? "radio/bluetooth" : "radio/ports",
-        bluetooth ? { scan } : {}
-      );
-      if (!dialog2.open || $("rnode-transport").value !== selectedTransport)
-        return;
-      if (!bluetooth && !result.supported) {
-        const available = await api("radio/bluetooth", {});
-        if (available.supported) {
-          $("rnode-transport").value = "ble";
-          $("rnode-port").value = "";
-          connectionControls();
-          return refresh2();
-        }
-      }
-      $("rnode-form").querySelector('[type="submit"]').disabled = !result.supported;
-      $("rnode-ports").replaceChildren();
-      radioDevices = result.devices || [];
-      for (const device of bluetooth ? radioDevices : result.ports)
-        $("rnode-ports").append(
-          new Option(
-            bluetooth ? `${device.name} \xB7 ${device.transport === "ble" ? "BLE" : "Classic"}` : device.description,
-            bluetooth ? device.address : device.port
-          )
-        );
-      if (bluetooth) {
-        if (scan && (!result.permitted || !result.enabled)) {
-          waitingForBluetooth = true;
-          permissionDeadline = Date.now() + 45e3;
-        }
-        $("rnode-bluetooth-status").textContent = !result.supported ? "Bluetooth RNodes currently require Android." : !result.permitted ? "Allow Bluetooth access when prompted." : !result.enabled ? "Turn Bluetooth on when prompted." : result.error || (result.scanning ? "Scanning\u2026 choose a radio address from the list." : "Choose a paired or discovered radio, or enter its address.");
-        if (waitingForBluetooth && Date.now() > permissionDeadline)
-          waitingForBluetooth = false;
-        if (waitingForBluetooth && result.permitted && result.enabled) {
-          waitingForBluetooth = false;
-          return refresh2(true);
-        }
-        if (result.scanning || waitingForBluetooth)
-          timer3 = setTimeout(
-            () => refresh2().catch((error) => {
-              $("rnode-error").textContent = error.message;
-            }),
-            1e3
-          );
-      } else {
-        $("rnode-bluetooth-status").textContent = "";
-        if (!$("rnode-port").value && result.ports.length === 1)
-          $("rnode-port").value = result.ports[0].port;
-      }
-    }
-    $("rnode-transport").onchange = () => {
-      $("rnode-port").value = "";
-      connectionControls();
-      refresh2().catch((error) => showToast(error.message));
-    };
-    $("rnode-port").oninput = () => {
-      const device = radioDevices.find(
-        (device2) => device2.address.toLowerCase() === $("rnode-port").value.toLowerCase()
-      );
-      if (device) $("rnode-transport").value = device.transport;
-    };
-    $("rnode-refresh").onclick = () => refresh2(true).catch((error) => showToast(error.message));
+    const refresh2 = bindRadioDevices(dialog2);
     $("rnode-form").onsubmit = (event) => {
       event.preventDefault();
       let options;
@@ -18099,40 +18247,7 @@
     };
     return async function open2(item = null, index = null, station = null) {
       editing = index;
-      $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
-      const radio = {
-        name: "RNode",
-        transport: "usb",
-        serialPort: "",
-        band: "900",
-        frequency: 915e6,
-        bandwidth: 5e5,
-        sf: 10,
-        cr: 5,
-        txpower: 0,
-        receiveOnly: false,
-        ...item
-      };
-      if (station)
-        for (const key2 of ["frequency", "bandwidth", "sf", "cr"])
-          radio[key2] = station[key2];
-      for (const [id, key2] of [
-        ["name", "name"],
-        ["transport", "transport"],
-        ["port", "serialPort"],
-        ["band", "band"],
-        ["bandwidth", "bandwidth"],
-        ["sf", "sf"],
-        ["cr", "cr"],
-        ["power", "txpower"]
-      ])
-        $("rnode-" + id).value = radio[key2];
-      $("rnode-frequency").value = radio.frequency / 1e6;
-      bandLimits();
-      $("rnode-receive").checked = radio.receiveOnly;
-      $("rnode-profile").textContent = station ? "Profile from " + station.name : "";
-      $("rnode-error").textContent = "";
-      connectionControls();
+      populateRadio(item, station);
       showDialog("rnode-dialog");
       try {
         await refresh2();
@@ -18141,11 +18256,139 @@
       }
     };
   }
+  function bandLimits() {
+    const [min, max] = { 400: [420, 520], 900: [850, 950], 2400: [2400, 2500] }[$("rnode-band").value];
+    $("rnode-frequency").min = min;
+    $("rnode-frequency").max = max;
+  }
+  function connectionControls() {
+    const bluetooth = $("rnode-transport").value !== "usb";
+    $("rnode-port-label").textContent = bluetooth ? "Bluetooth device address" : "USB port";
+    $("rnode-port").placeholder = bluetooth ? "AA:BB:CC:DD:EE:FF" : "COM3 or /dev/ttyUSB0";
+    $("rnode-refresh").textContent = bluetooth ? "Scan for RNodes" : "Refresh USB ports";
+  }
+  function bindRadioDevices(dialog2) {
+    let revision = 0;
+    let timer3;
+    let waitingForBluetooth = false;
+    let permissionDeadline = 0;
+    let radioDevices = [];
+    dialog2.addEventListener("close", () => {
+      revision++;
+      clearTimeout(timer3);
+      waitingForBluetooth = false;
+    });
+    async function refresh2(scan = false) {
+      const request = ++revision;
+      clearTimeout(timer3);
+      const selectedTransport = $("rnode-transport").value;
+      const bluetooth = selectedTransport !== "usb";
+      const result = await api(
+        bluetooth ? "radio/bluetooth" : "radio/ports",
+        bluetooth ? { scan } : {}
+      );
+      if (request !== revision || !dialog2.open || $("rnode-transport").value !== selectedTransport)
+        return;
+      if (!bluetooth && !result.supported) {
+        const available = await api("radio/bluetooth", {});
+        if (request !== revision || !dialog2.open) return;
+        if (available.supported) {
+          $("rnode-transport").value = "ble";
+          $("rnode-port").value = "";
+          connectionControls();
+          return refresh2();
+        }
+      }
+      $("rnode-form").querySelector('[type="submit"]').disabled = !result.supported;
+      $("rnode-ports").replaceChildren();
+      radioDevices = result.devices || [];
+      for (const device of bluetooth ? radioDevices : result.ports || [])
+        $("rnode-ports").append(
+          new Option(
+            bluetooth ? `${device.name} \xB7 ${device.transport === "ble" ? "BLE" : "Classic"}` : device.description,
+            bluetooth ? device.address : device.port
+          )
+        );
+      if (bluetooth) {
+        if (scan && (!result.permitted || !result.enabled)) {
+          waitingForBluetooth = true;
+          permissionDeadline = Date.now() + 45e3;
+        }
+        $("rnode-bluetooth-status").textContent = !result.supported ? "Bluetooth RNodes currently require Android." : !result.permitted ? "Allow Bluetooth access when prompted." : !result.enabled ? "Turn Bluetooth on when prompted." : result.error || (result.scanning ? "Scanning\u2026 choose a radio address from the list." : "Choose a paired or discovered radio, or enter its address.");
+        if (waitingForBluetooth && Date.now() > permissionDeadline)
+          waitingForBluetooth = false;
+        if (waitingForBluetooth && result.permitted && result.enabled) {
+          waitingForBluetooth = false;
+          return refresh2(true);
+        }
+        if (result.scanning || waitingForBluetooth)
+          timer3 = setTimeout(
+            () => refresh2().catch((error) => {
+              $("rnode-error").textContent = error.message;
+            }),
+            1e3
+          );
+      } else {
+        $("rnode-bluetooth-status").textContent = "";
+        if (!$("rnode-port").value && result.ports?.length === 1)
+          $("rnode-port").value = result.ports[0].port;
+      }
+    }
+    $("rnode-transport").onchange = () => {
+      $("rnode-port").value = "";
+      connectionControls();
+      refresh2().catch((error) => showToast(error.message));
+    };
+    $("rnode-port").oninput = () => {
+      const device = radioDevices.find(
+        (device2) => device2.address.toLowerCase() === $("rnode-port").value.toLowerCase()
+      );
+      if (device) $("rnode-transport").value = device.transport;
+    };
+    $("rnode-refresh").onclick = () => refresh2(true).catch((error) => showToast(error.message));
+    return refresh2;
+  }
+  function populateRadio(item, station) {
+    $("rnode-options").value = JSON.stringify(item?.options || {}, null, 2);
+    const radio = {
+      name: "RNode",
+      transport: "usb",
+      serialPort: "",
+      band: "900",
+      frequency: 915e6,
+      bandwidth: 5e5,
+      sf: 10,
+      cr: 5,
+      txpower: 0,
+      receiveOnly: false,
+      ...item
+    };
+    if (station)
+      for (const key2 of ["frequency", "bandwidth", "sf", "cr"])
+        radio[key2] = station[key2];
+    for (const [id, key2] of [
+      ["name", "name"],
+      ["transport", "transport"],
+      ["port", "serialPort"],
+      ["band", "band"],
+      ["bandwidth", "bandwidth"],
+      ["sf", "sf"],
+      ["cr", "cr"],
+      ["power", "txpower"]
+    ])
+      $("rnode-" + id).value = radio[key2];
+    $("rnode-frequency").value = radio.frequency / 1e6;
+    bandLimits();
+    $("rnode-receive").checked = radio.receiveOnly;
+    $("rnode-profile").textContent = station ? "Profile from " + station.name : "";
+    $("rnode-error").textContent = "";
+    connectionControls();
+  }
 
-  // ui/stations-ui.js
+  // ../stations-ui.js
   init_core();
 
-  // ui/station-transfer.js
+  // ../station-transfer.js
   function stationTransfer(api2, {
     owner,
     url,
@@ -18201,14 +18444,14 @@
     return { done, cancel };
   }
 
-  // ui/stations-ui.js
+  // ../stations-ui.js
   function initStations({ onProfile } = {}) {
     const dialog2 = document.createElement("dialog");
     dialog2.id = "stations-dialog";
     dialog2.innerHTML = `<div class="dialog-top"><h2>Radio stations</h2><button type="button" aria-label="Close">\xD7</button></div>
     <div class="station-position"><button type="button" id="lora-automatic">Automatic LoRa mode</button><button type="button" id="lora-automatic-stop" hidden>Stop automatic mode</button></div>
     <p id="lora-automatic-status" role="status"></p>
-    <p>Nearby radio profiles to try. An advertisement does not confirm reception or coverage.</p>
+    <p>Choose a nearby station to try its radio settings.</p>
     <div class="station-position"><label>Latitude<input id="stations-lat" type="number" min="-90" max="90" step="any"></label>
     <label>Longitude<input id="stations-lon" type="number" min="-180" max="180" step="any"></label>
     <button type="button" id="stations-sort">Sort by distance</button>
@@ -18227,17 +18470,14 @@
     document.body.append(dialog2);
     dialog2.querySelector("button").onclick = () => dialog2.close();
     let timer3;
-    let locationRequest;
-    let transfer;
+    let revision = 0;
     dialog2.addEventListener("close", () => {
+      revision++;
       clearTimeout(timer3);
-      transfer?.cancel();
-      locationRequest?.cancel();
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) locationRequest?.cancel();
     });
     async function render() {
+      clearTimeout(timer3);
+      const request = ++revision;
       const lat = $("stations-lat").value.trim();
       const lon = $("stations-lon").value.trim();
       const position = lat || lon ? {
@@ -18246,6 +18486,7 @@
       } : {};
       try {
         const result = await api("stations/list", position);
+        if (request !== revision || !dialog2.open) return;
         $("stations-status").textContent = `${result.stations.length} stations \xB7 ${result.profiles.length} radio profiles. Directory: ${result.compiled_at ? new Date(result.compiled_at * 1e3).toLocaleDateString() : "not imported"}. ${result.refresh.phase === "loading" ? "Updating\u2026" : result.refresh.error || ""}`;
         $("stations-results").innerHTML = result.stations.length ? `<div class="station-table-scroll"><table class="station-table"><thead><tr><th>Station</th><th>Distance</th><th>MHz / kHz</th><th>SF / CR</th><th>Last heard</th><th>Location</th><th>Radio</th></tr></thead><tbody>${result.stations.slice(0, 500).map((s, index) => {
           const lat2 = Number(s.latitude), lon2 = Number(s.longitude);
@@ -18265,6 +18506,7 @@
         if (result.refresh.phase === "loading" && dialog2.open)
           timer3 = setTimeout(render, 1e3);
       } catch (error) {
+        if (request !== revision || !dialog2.open) return;
         $("stations-status").textContent = error.message;
       }
     }
@@ -18273,7 +18515,18 @@
       render();
       renderAutomaticLoRa(model.network.autoLora);
     };
+    bindLocation(dialog2, render);
+    bindDirectoryImport(render);
+    bindRadioTransfer(dialog2, render);
+  }
+  function bindLocation(dialog2, render) {
+    let locationRequest;
+    dialog2.addEventListener("close", () => locationRequest?.cancel());
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) locationRequest?.cancel();
+    });
     $("lora-automatic").onclick = async () => {
+      if (locationRequest) return;
       const button = $("lora-automatic");
       button.disabled = true;
       $("lora-automatic-status").textContent = "Getting location\u2026";
@@ -18310,6 +18563,7 @@
     };
     $("stations-sort").onclick = render;
     $("stations-locate").onclick = async () => {
+      if (locationRequest || $("lora-automatic").disabled) return;
       const button = $("stations-locate");
       button.disabled = true;
       $("stations-location-status").textContent = "Getting your location\u2026";
@@ -18328,6 +18582,8 @@
         button.disabled = false;
       }
     };
+  }
+  function bindDirectoryImport(render) {
     $("stations-web").onclick = async () => {
       try {
         await api("stations/refresh", {});
@@ -18350,6 +18606,10 @@
         event.target.value = "";
       }
     };
+  }
+  function bindRadioTransfer(dialog2, render) {
+    let transfer;
+    dialog2.addEventListener("close", () => transfer?.cancel());
     $("stations-cancel").onclick = () => {
       transfer?.cancel();
       $("stations-cancel").disabled = true;
@@ -18404,7 +18664,7 @@
     };
   }
 
-  // ui/settings.js
+  // ../settings.js
   init_core();
   var interfaceDrafts = [];
   var editingIndex = null;
@@ -18419,6 +18679,16 @@
     KISSInterface: "KISS",
     AX25KISSInterface: "AX.25 KISS"
   };
+  function saveInterfaceDraft(item, index) {
+    if (index === null) {
+      interfaceDrafts.push(item);
+    } else {
+      const original = interfaceDrafts[index];
+      item.enabled = original.enabled ?? Boolean(original.host);
+      interfaceDrafts[index] = item;
+    }
+    renderInterfaces();
+  }
   function renderInterfaces() {
     $("interface-list").replaceChildren();
     $("radio-interface-list").replaceChildren();
@@ -18565,14 +18835,14 @@
       fallbackPort: Number($("fallback-port").value),
       media: $("media").value,
       announceMinutes: Number($("announce-minutes").value),
-      interfaces: interfaceDrafts,
+      interfaces: structuredClone(interfaceDrafts),
       propagationServers: $("propagation-servers").value.split(/[\s,;]+/).filter(Boolean),
       deliveryMode: $("delivery-mode").value,
       mailboxCheckMinutes: Number($("mailbox-check-minutes").value)
     };
     try {
       const result = await api("settings", settings);
-      model.settings = structuredClone(settings);
+      model.settings = settings;
       $("settings-dialog").close();
       showToast(
         result.restartRequired ? "Interfaces applied; restart ciXnet to change transport forwarding" : "Settings saved and interfaces applied"
@@ -18590,6 +18860,19 @@
         showToast(error.message);
       }
     };
+    bindSettingsTabs();
+    bindRadioSettings();
+    bindDeliverySettings();
+    bindInterfaceEditor();
+    $("settings-open").onclick = openSettings;
+    $("mobile-settings-open").onclick = openSettings;
+    $("settings-form").onsubmit = saveSettings;
+    $("settings-identity").onclick = () => {
+      $("settings-dialog").close();
+      onManageIdentity(model.active);
+    };
+  }
+  function bindSettingsTabs() {
     const tabs2 = [...document.querySelectorAll("[data-settings-tab]")];
     const sectionScroll = /* @__PURE__ */ new Map();
     function selectTab(tab, focus = false) {
@@ -18633,13 +18916,9 @@
       },
       true
     );
-    openRNode = initRNode({
-      onSave: (item, index) => {
-        if (index === null) interfaceDrafts.push(item);
-        else interfaceDrafts[index] = item;
-        renderInterfaces();
-      }
-    });
+  }
+  function bindRadioSettings() {
+    openRNode = initRNode({ onSave: saveInterfaceDraft });
     $("interface-type").onchange = () => {
       const type = $("interface-type").value;
       const socket = [
@@ -18666,6 +18945,8 @@
         );
       }
     });
+  }
+  function bindDeliverySettings() {
     $("propagation-add").onclick = () => {
       const address = $("propagation-discovered").value;
       if (!address) return;
@@ -18690,13 +18971,8 @@
         $("settings-error").textContent = error.message;
       }
     };
-    $("settings-open").onclick = openSettings;
-    $("mobile-settings-open").onclick = openSettings;
-    $("settings-form").onsubmit = saveSettings;
-    $("settings-identity").onclick = () => {
-      $("settings-dialog").close();
-      onManageIdentity(model.active);
-    };
+  }
+  function bindInterfaceEditor() {
     $("interface-add").onclick = () => {
       const name = $("interface-name").value.trim();
       if (!name) return $("interface-name").focus();
@@ -18729,8 +19005,7 @@
         port,
         enabled: true
       };
-      if (editingIndex === null) interfaceDrafts.push(item);
-      else interfaceDrafts[editingIndex] = item;
+      saveInterfaceDraft(item, editingIndex);
       editingIndex = null;
       $("interface-add").textContent = "Add";
       $("interface-name").value = "";
@@ -18738,37 +19013,34 @@
       $("interface-port").value = "4242";
       $("interface-options").value = "";
       $("settings-error").textContent = "";
-      renderInterfaces();
     };
   }
 
-  // ui/shell.js
+  // ../shell.js
   init_core();
   function renderWelcome(onCompose) {
     clearAttachmentPreviews();
-    $("detail").innerHTML = `<div class="welcome"><div class="eyebrow small">WELCOME TO YOUR NETWORK</div>
-    <h1>Good connections start here.</h1><p class="muted">A place for your people, wherever the network takes you.<br>
-    Choose a contact to open a conversation.</p><button class="primary" id="welcome-compose">\uFF0B New conversation</button>
-    <div class="welcome-note"><span>\u25CC</span><div id="welcome-status"></div></div></div>`;
+    $("detail").innerHTML = `<div class="welcome">
+    <h1>Messages</h1>
+    <p class="muted">Choose a contact or start a conversation with an LXMF address.</p>
+    <button class="primary" id="welcome-compose">+ New conversation</button>
+    <div class="welcome-note"><div id="welcome-status" role="status"></div></div></div>`;
     $("welcome-compose").onclick = onCompose;
     updateWelcomeStatus();
   }
   function updateWelcomeStatus() {
     if (!$("welcome-status")) return;
-    const running = model.network.phase === "running";
-    $("welcome-status").innerHTML = `<strong>Your identity is ready.</strong><br>
-    Reticulum is ${escapeHTML(model.network.phase)}.
-    ${running ? "LXMF direct messaging is enabled." : "Waiting for the local networking core."}`;
+    const phase = model.network.phase;
+    $("welcome-status").textContent = phase === "running" ? "Reticulum is running." : phase === "starting" ? "Starting Reticulum\u2026" : "Open Connections to check your network.";
   }
   function renderAnnounceWelcome() {
     clearAttachmentPreviews();
-    $("detail").innerHTML = `<div class="welcome"><div class="eyebrow small">NETWORK DISCOVERY</div>
-    <h1>See who\u2019s out there.</h1><p class="muted">Select a received announce to see its destination and identity.</p>
-    <div class="welcome-note"><span>\u25CC</span><div>Live announces appear as they arrive.
-    An empty list means none have been received.</div></div></div>`;
+    $("detail").innerHTML = `<div class="welcome">
+    <h1>Network announces</h1>
+    <p class="muted">Choose an announce to see who sent it and which services they offer.</p></div>`;
   }
 
-  // ui/app.js
+  // ../app.js
   var lastPollError = "";
   var pollTimer;
   var pollRunning = false;
@@ -18821,6 +19093,16 @@
       renderAnnounces();
     }
   }
+  function clearIdentityState() {
+    model.messages = [];
+    model.pinnedContacts = [];
+    model.blockedContacts = [];
+    model.chatPreferences = {};
+    model.appearances = {};
+    model.peerNames = {};
+    model.draftPeer = null;
+    model.ownAddress = null;
+  }
   async function selectIdentity(profile) {
     try {
       await ensureIdentityUnlocked(profile);
@@ -18829,19 +19111,16 @@
       return;
     }
     model.active = profile;
-    model.messages = [];
-    model.chatPreferences = {};
-    model.appearances = {};
-    model.peerNames = {};
-    model.draftPeer = null;
-    model.ownAddress = null;
+    clearIdentityState();
     $("identity-screen").classList.add("hidden");
     $("client").classList.remove("hidden");
     syncIdentityUI();
     showTab("contacts");
     try {
       await activateMessaging(profile);
+      if (model.active !== profile) return;
       await refreshHistory();
+      if (model.active !== profile) return;
       renderConversations();
       const notification = (new URLSearchParams(location.hash.slice(1)).get("message") || "").match(/^([0-9a-f]{32}):([0-9a-f]{32})$/);
       if (notification && notification[1] === profile.id) {
@@ -18861,7 +19140,6 @@
     pollRunning = true;
     clearTimeout(pollTimer);
     try {
-      if (document.hidden) return;
       await refreshNetwork();
       renderUpdate(model.network.updates);
       if (model.active) {
@@ -18875,7 +19153,9 @@
         const settingsOpen = $("settings-dialog").open;
         const historyVisible = model.tab === "contacts" && !settingsOpen || settingsOpen && !$("settings-panel-messages").hidden;
         if (historyVisible) await refreshHistory();
+        if (model.active?.id !== owner) return;
         if (model.tab !== "groups") await refreshGroupUnread();
+        if (model.active?.id !== owner) return;
         if (model.tab === "contacts") {
           renderConversations();
           renderMessages();
@@ -18902,6 +19182,45 @@
     initDownloads();
     initAbout();
     initProtection();
+    bindNotificationLinks();
+    bindNavigation2();
+    bindIdentitySwitch();
+    try {
+      const state = await api("state");
+      model.token = state.token;
+      model.profiles = state.profiles;
+      model.settings = state.settings;
+      model.pairedPhone = state.paired_phone || null;
+      if (model.pairedPhone) {
+        for (const id of ["create-open", "import-open"]) {
+          $(id).disabled = true;
+          $(id).title = "Create or import identities on the phone";
+        }
+      }
+      initPairing();
+      await loadIcons();
+      renderProfiles();
+      if (/Android/.test(navigator.userAgent) && !new URLSearchParams(location.hash.slice(1)).has("message")) {
+        const saved = readView(localStorage);
+        const profile = model.profiles.find((item) => item.id === saved?.owner);
+        if (profile) {
+          await selectIdentity(profile);
+          if (model.active?.id === profile.id) {
+            showTab(saved.tab);
+            if (saved.tab === "contacts" && saved.peer)
+              openConversation(saved.peer);
+          }
+        }
+      }
+      initUserActivity(document, () => api("activity", {}));
+      poll();
+    } catch (error) {
+      $("profiles").textContent = `Could not start the client: ${error.message}`;
+      $("create-open").disabled = true;
+      $("import-open").disabled = true;
+    }
+  }
+  function bindNotificationLinks() {
     window.addEventListener("hashchange", async () => {
       const notification = (new URLSearchParams(location.hash.slice(1)).get("message") || "").match(/^([0-9a-f]{32}):([0-9a-f]{32})$/);
       if (!notification || !model.active) return;
@@ -18918,6 +19237,8 @@
         showToast("Select the identity for this message");
       }
     });
+  }
+  function bindNavigation2() {
     initIdentities({ onSelect: selectIdentity });
     initMessaging({
       onBack: () => showTab("contacts")
@@ -18976,6 +19297,8 @@
       else if (model.tab === "groups")
         renderGroups().catch((error) => showToast(error.message));
     };
+  }
+  function bindIdentitySwitch() {
     $("identity-switch").onclick = async () => {
       try {
         localStorage.removeItem("cixnet-mobile-view");
@@ -18997,10 +19320,7 @@
       clearMessageDraft();
       model.active = null;
       model.conversation = null;
-      model.messages = [];
-      model.chatPreferences = {};
-      model.appearances = {};
-      model.peerNames = {};
+      clearIdentityState();
       $("detail").replaceChildren();
       $("list-content").replaceChildren();
       $("client").classList.add("hidden");
@@ -19014,40 +19334,6 @@
         showToast(error.message);
       }
     };
-    try {
-      const state = await api("state");
-      model.token = state.token;
-      model.profiles = state.profiles;
-      model.settings = state.settings;
-      model.pairedPhone = state.paired_phone || null;
-      if (model.pairedPhone) {
-        for (const id of ["create-open", "import-open"]) {
-          $(id).disabled = true;
-          $(id).title = "Create or import identities on the phone";
-        }
-      }
-      initPairing();
-      await loadIcons();
-      renderProfiles();
-      if (/Android/.test(navigator.userAgent) && !new URLSearchParams(location.hash.slice(1)).has("message")) {
-        const saved = readView(localStorage);
-        const profile = model.profiles.find((item) => item.id === saved?.owner);
-        if (profile) {
-          await selectIdentity(profile);
-          if (model.active?.id === profile.id) {
-            showTab(saved.tab);
-            if (saved.tab === "contacts" && saved.peer)
-              openConversation(saved.peer);
-          }
-        }
-      }
-      initUserActivity(document, () => api("activity", {}));
-      poll();
-    } catch (error) {
-      $("profiles").textContent = `Could not start the client: ${error.message}`;
-      $("create-open").disabled = true;
-      $("import-open").disabled = true;
-    }
   }
   start().catch((error) => {
     $("profiles").textContent = `Could not initialize the interface: ${error.message}`;

@@ -74,7 +74,6 @@ export function initBrowser(callbacks) {
   window.addEventListener("message", receiveFrameNavigation);
   const body = document.querySelector(".app-body");
   const resize = $("sidebar-resize");
-  /** Clamp and persist the sidebar width while updating its accessible value. */
   const saveWidth = (value) => {
     const width = Math.max(180, Math.min(430, value));
     body.style.setProperty("--sidebar-width", width + "px");
@@ -95,22 +94,17 @@ export function initBrowser(callbacks) {
     saveWidth(260);
   }
   $("sidebar-toggle").onclick = toggleSidebar;
-  /** Start a captured sidebar drag so resizing continues outside the handle. */
   resize.onpointerdown = (event) => {
     resize.setPointerCapture(event.pointerId);
-    /** Update sidebar width from the pointer's position within the application. */
     resize.onpointermove = (move) =>
       saveWidth(move.clientX - body.getBoundingClientRect().left);
-    /** Stop resizing when the captured pointer is released. */
     resize.onpointerup = () => {
       resize.onpointermove = null;
     };
-    /** Clear the drag handler if pointer capture ends unexpectedly. */
     resize.onlostpointercapture = () => {
       resize.onpointermove = null;
     };
   };
-  /** Resize the sidebar with keyboard controls and suppress page scrolling. */
   resize.onkeydown = (event) => {
     if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
       event.preventDefault();
@@ -131,10 +125,7 @@ export function leaveBrowser() {
   pendingNavigation = null;
   generation++;
   clearTimeout(timer);
-  if (currentJob)
-    api("browser/cancel", currentJob).catch(() => {
-      /** Ignore cancellation errors after the user has already left the page. */
-    });
+  if (currentJob) api("browser/cancel", currentJob).catch(() => {});
   currentJob = null;
 }
 
@@ -155,6 +146,26 @@ export function renderBrowse() {
     <button type="button" id="browser-external" title="Open in external browser" aria-label="Open in external browser">↗</button><button type="button" id="browser-dns" title="Name servers">DNS</button><button type="button" id="browser-source" title="View source" aria-label="View source">&lt;/&gt;</button><button type="button" id="browser-stop" hidden aria-label="Stop loading">×</button></div><p id="browser-status" role="status"></p></header>
     <div id="browser-document" class="micron-document"><h1>Browse the network</h1><p>Choose a discovered node or enter its page destination address.</p><p>Use the node address, not its identity hash or messaging address.</p></div></section>`;
   $("browser-dns").onclick = () => renderDNS();
+  bindSiteControls(state);
+  bindNavigation(state);
+  $("browser-source").onclick = () => showPageSource(state);
+  renderBrowseNodes();
+  if (state.index >= 0) paint(state.history[state.index]);
+  updateButtons();
+  const owner = model.active.id;
+  api("browser/bookmarks", { owner })
+    .then((result) => {
+      if (model.active?.id !== owner) return;
+      state.bookmarks = result.bookmarks;
+      if (model.tab === "browse") {
+        renderBrowseNodes();
+        updateButtons();
+      }
+    })
+    .catch((error) => showToast(error.message));
+}
+
+function bindSiteControls(state) {
   $("browser-external").onclick = async () => {
     const page = state.history[state.index];
     if (!page) return;
@@ -168,6 +179,13 @@ export function renderBrowse() {
         identify: page.identify,
         launch: true,
       });
+      if (
+        !model.active ||
+        state !== session() ||
+        state.history[state.index] !== page ||
+        model.tab !== "browse"
+      )
+        return;
       if (result.launched) {
         showToast("External browser bridge opened. Keep ciXnet running.");
         return;
@@ -196,6 +214,12 @@ export function renderBrowse() {
         identify: !page.identify,
       });
       page.identify = choice.identify;
+      if (
+        state.history[state.index] !== page ||
+        !model.active ||
+        state !== session()
+      )
+        return;
       $("browser-identify").setAttribute("aria-pressed", String(page.identify));
       showToast(
         page.identify
@@ -206,22 +230,20 @@ export function renderBrowse() {
       showToast(error.message);
     }
   };
-  /** Navigate to the entered address without submitting the form to the web server. */
+}
+
+function bindNavigation(state) {
   $("browser-address-form").onsubmit = (event) => {
     event.preventDefault();
     openBrowserURL($("browser-address").value);
   };
   $("browser-nodes").onclick = toggleSidebar;
-  /** Move to the previous entry in this identity's browser history. */
   $("browser-back").onclick = () => showHistory(state.index - 1);
-  /** Move to the next entry in this identity's browser history. */
   $("browser-forward").onclick = () => showHistory(state.index + 1);
-  /** Fetch the current history entry again without adding a duplicate entry. */
   $("browser-reload").onclick = () => {
     if (state.index >= 0)
       openBrowserURL(state.history[state.index].url, null, true);
   };
-  /** Cancel the pending request and show that navigation has stopped. */
   $("browser-stop").onclick = () => {
     if (frameContext?.frame.isConnected && frameContext.channel) {
       frameContext.frame.contentWindow.postMessage(
@@ -234,56 +256,39 @@ export function renderBrowse() {
     $("browser-stop").hidden = true;
   };
   $("browser-bookmark").onclick = bookmarkCurrent;
-  /** Display retained page source without issuing another remote request. */
-  $("browser-source").onclick = async () => {
-    if (state.index < 0) return;
-    const page = state.history[state.index];
-    const owner = model.active.id;
-    try {
-      const source = page.frame
-        ? (
-            await api("browser/source", {
-              owner,
-              url: page.sourceResolved || page.resolved,
-              source_id: page.sourceId,
-              identify: page.identify,
-            })
-          ).source
-        : page.source;
-      if (model.active?.id !== owner || model.tab !== "browse") return;
-      const dialog = document.createElement("dialog");
-      dialog.className = "source-dialog";
-      const close = document.createElement("button");
-      close.textContent = "Close source";
-      const pre = document.createElement("pre");
-      pre.textContent = source;
-      /** Close the temporary page-source dialog. */
-      close.onclick = () => dialog.close();
-      /** Remove the temporary source dialog after it closes. */
-      dialog.onclose = () => dialog.remove();
-      dialog.append(close, pre);
-      document.body.append(dialog);
-      dialog.showModal();
-    } catch (error) {
-      showToast(error.message);
-    }
-  };
-  renderBrowseNodes();
-  if (state.index >= 0) paint(state.history[state.index]);
-  updateButtons();
-  const owner = model.active.id;
-  api("browser/bookmarks", { owner })
-    .then((result) => {
-      /** Restore bookmarks only if the same identity is still active. */
+}
 
-      if (model.active?.id !== owner) return;
-      state.bookmarks = result.bookmarks;
-      if (model.tab === "browse") {
-        renderBrowseNodes();
-        updateButtons();
-      }
-    })
-    .catch((error) => showToast(error.message));
+async function showPageSource(state) {
+  if (state.index < 0) return;
+  const page = state.history[state.index];
+  const owner = model.active.id;
+  try {
+    const source = page.frame
+      ? (
+          await api("browser/source", {
+            owner,
+            url: page.sourceResolved || page.resolved,
+            source_id: page.sourceId,
+            identify: page.identify,
+          })
+        ).source
+      : page.source;
+    if (model.active?.id !== owner || model.tab !== "browse") return;
+    if (state.history[state.index] !== page) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "source-dialog";
+    const close = document.createElement("button");
+    close.textContent = "Close source";
+    const pre = document.createElement("pre");
+    pre.textContent = source;
+    close.onclick = () => dialog.close();
+    dialog.onclose = () => dialog.remove();
+    dialog.append(close, pre);
+    document.body.append(dialog);
+    dialog.showModal();
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 /** Synchronize browser controls with the current history and bookmark state. */
@@ -340,14 +345,12 @@ export function renderBrowseNodes() {
     state.bookmarks,
     [...selectedKinds],
     state.history[state.index]?.url,
-    nodes.map(
-      /** Index announced display names by their destination address. */ ({
-        address,
-        display_name,
-        kind,
-        received,
-      }) => ({ address, display_name, kind, freshness: freshness(received) }),
-    ),
+    nodes.map(({ address, display_name, kind, received }) => ({
+      address,
+      display_name,
+      kind,
+      freshness: freshness(received),
+    })),
     query,
     model.active.id,
     discoveredPage,
@@ -387,110 +390,16 @@ export function renderBrowseNodes() {
     heading.textContent = title;
     $("list-content").append(heading);
     if (title === "Discovered nodes") {
-      const filters = document.createElement("div");
-      filters.className = "browse-kind-filters";
-      filters.setAttribute("role", "group");
-      filters.setAttribute("aria-label", "Show discovered services");
-      for (const item of browseKinds) {
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.className =
-          "browse-kind-filter entry-" +
-          { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
-        const enabled = selectedKinds.has(item.kind);
-        toggle.setAttribute("aria-label", item.label);
-        toggle.setAttribute("aria-pressed", String(enabled));
-        toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
-        toggle.innerHTML = serviceIcon(item.icon);
-        toggle.onclick = () => {
-          if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
-          else selectedKinds.add(item.kind);
-          try {
-            saveBrowseKinds(localStorage, selectedKinds);
-          } catch {
-            /* Storage may be disabled. */
-          }
-          renderBrowseNodes();
-          $("list-content")
-            .querySelector(`[aria-label="${item.label}"]`)
-            ?.focus();
-        };
-        filters.append(toggle);
-      }
-      heading.classList.add("browser-discovered-heading");
-      heading.append(filters);
+      appendFilters(heading, selectedKinds);
     }
-    let count = 0;
     let matching = entries.filter((item) =>
       `${item.name} ${item.url}`.toLowerCase().includes(query),
     );
     if (title === "Discovered nodes") {
-      const pages = Math.max(1, Math.ceil(matching.length / 100));
-      discoveredPage = Math.min(discoveredPage, pages - 1);
-      const navigation = document.createElement("div");
-      navigation.className = "announce-page";
-      navigation.setAttribute("aria-label", "Discovered node pages");
-      const count = document.createElement("span");
-      count.textContent = `${discoveredPage + 1} / ${pages} · ${matching.length}`;
-      for (const [label, direction] of [
-        ["Previous", -1],
-        ["Next", 1],
-      ]) {
-        const button = document.createElement("button");
-        button.textContent = label;
-        button.disabled =
-          direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
-        button.onclick = () => {
-          discoveredPage += direction;
-          renderBrowseNodes();
-          $("list-content").scrollTop = 0;
-        };
-        navigation.append(button);
-      }
-      navigation.insertBefore(count, navigation.lastChild);
-      $("list-content").append(navigation);
-      matching = matching.slice(
-        discoveredPage * 100,
-        (discoveredPage + 1) * 100,
-      );
+      matching = paginateNodes(matching);
     }
-    for (const entry of matching) {
-      const button = document.createElement("button");
-      button.className = "browser-site";
-      button.title = entry.url;
-      if (entry.received) applyFreshness(button, entry.received);
-      const name = document.createElement("strong");
-      name.textContent = entry.name
-        .replace(/^nomadpl:\/\//, "")
-        .replace(/\/$/, "")
-        .replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "…");
-      const address = document.createElement("small");
-      const kind =
-        entry.kind === "lxmf"
-          ? "station"
-          : entry.url.startsWith("nomadpl://")
-            ? "nomadpl"
-            : "nomadnet";
-      button.classList.add("entry-" + kind);
-      const selected = entry.url === state.history[state.index]?.url;
-      button.classList.toggle("entry-selected", selected);
-      button.setAttribute("aria-current", selected ? "page" : "false");
-      address.className = "entry-kind";
-      address.textContent = {
-        station: "Station",
-        nomadpl: "NomadPL",
-        nomadnet: "NomadNet",
-      }[kind];
-      button.append(name, address);
-      /** Open a conversation for a station or navigate to the selected site. */
-      button.onclick = () =>
-        kind === "station"
-          ? onMessage(entry.address)
-          : openBrowserURL(entry.url);
-      $("list-content").append(button);
-      count++;
-    }
-    if (!count) {
+    for (const entry of matching) appendNode(entry, state);
+    if (!matching.length) {
       const empty = document.createElement("p");
       empty.className = "browser-list-empty";
       empty.textContent = query
@@ -503,6 +412,148 @@ export function renderBrowseNodes() {
       $("list-content").append(empty);
     }
   }
+}
+
+function appendFilters(heading, selectedKinds) {
+  const filters = document.createElement("div");
+  filters.className = "browse-kind-filters";
+  filters.setAttribute("role", "group");
+  filters.setAttribute("aria-label", "Show discovered services");
+  for (const item of browseKinds) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className =
+      "browse-kind-filter entry-" +
+      { lxmf: "station", node: "nomadnet", nomadpl: "nomadpl" }[item.kind];
+    const enabled = selectedKinds.has(item.kind);
+    toggle.setAttribute("aria-label", item.label);
+    toggle.setAttribute("aria-pressed", String(enabled));
+    toggle.title = `${enabled ? "Hide" : "Show"} ${item.label}`;
+    toggle.innerHTML = serviceIcon(item.icon);
+    toggle.onclick = () => {
+      if (selectedKinds.has(item.kind)) selectedKinds.delete(item.kind);
+      else selectedKinds.add(item.kind);
+      try {
+        saveBrowseKinds(localStorage, selectedKinds);
+      } catch {
+        /* Storage may be disabled. */
+      }
+      renderBrowseNodes();
+      $("list-content").querySelector(`[aria-label="${item.label}"]`)?.focus();
+    };
+    filters.append(toggle);
+  }
+  heading.classList.add("browser-discovered-heading");
+  heading.append(filters);
+}
+
+function paginateNodes(matching) {
+  const pages = Math.max(1, Math.ceil(matching.length / 100));
+  discoveredPage = Math.min(discoveredPage, pages - 1);
+  const navigation = document.createElement("div");
+  navigation.className = "announce-page";
+  navigation.setAttribute("aria-label", "Discovered node pages");
+  const count = document.createElement("span");
+  count.textContent = `${discoveredPage + 1} / ${pages} · ${matching.length}`;
+  for (const [label, direction] of [
+    ["Previous", -1],
+    ["Next", 1],
+  ]) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.disabled =
+      direction < 0 ? discoveredPage === 0 : discoveredPage === pages - 1;
+    button.onclick = () => {
+      discoveredPage += direction;
+      renderBrowseNodes();
+      $("list-content").scrollTop = 0;
+    };
+    navigation.append(button);
+  }
+  navigation.insertBefore(count, navigation.lastChild);
+  $("list-content").append(navigation);
+  return matching.slice(discoveredPage * 100, (discoveredPage + 1) * 100);
+}
+
+function appendNode(entry, state) {
+  const button = document.createElement("button");
+  button.className = "browser-site";
+  button.title = entry.url;
+  if (entry.received) applyFreshness(button, entry.received);
+  const name = document.createElement("strong");
+  name.textContent = entry.name
+    .replace(/^nomadpl:\/\//, "")
+    .replace(/\/$/, "")
+    .replace(/[0-9a-f]{32}/gi, (hash) => hash.slice(0, 6) + "…");
+  const address = document.createElement("small");
+  const kind =
+    entry.kind === "lxmf"
+      ? "station"
+      : entry.url.startsWith("nomadpl://")
+        ? "nomadpl"
+        : "nomadnet";
+  button.classList.add("entry-" + kind);
+  const selected = entry.url === state.history[state.index]?.url;
+  button.classList.toggle("entry-selected", selected);
+  button.setAttribute("aria-current", selected ? "page" : "false");
+  address.className = "entry-kind";
+  address.textContent = {
+    station: "Station",
+    nomadpl: "NomadPL",
+    nomadnet: "NomadNet",
+  }[kind];
+  button.append(name, address);
+  button.onclick = () =>
+    kind === "station" ? onMessage(entry.address) : openBrowserURL(entry.url);
+  $("list-content").append(button);
+}
+
+function paintFrame(page) {
+  const frame = document.createElement("iframe");
+  frame.title = "NomadPL page";
+  frame.className = "nomadpl-frame";
+  frame.setAttribute(
+    "sandbox",
+    "allow-scripts allow-forms allow-same-origin allow-downloads",
+  );
+  frameContext = {
+    frame,
+    owner: model.active.id,
+    origin: new URL(page.frame).origin,
+    id: crypto.randomUUID(),
+    logicalHost: new URL(page.url).hostname,
+    destination: new URL(page.resolved || page.url).hostname,
+  };
+  const context = frameContext;
+  context.finishActivity = beginActivity("Loading NomadPL page");
+  finishLoading = () => context.finishActivity();
+  frame.onload = () => {
+    if (frameContext !== context || !frame.isConnected) return;
+    context.finishActivity();
+    context.loading = false;
+    $("browser-stop").hidden = true;
+    const loaded = Date.now();
+    setTimeout(() => {
+      if (
+        frameContext !== context ||
+        !frame.isConnected ||
+        (context.reportAt && context.reportAt >= loaded - 1000)
+      )
+        return;
+      context.unsynced = true;
+      $("browser-status").textContent =
+        "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
+      updateButtons();
+    }, 1200);
+  };
+  page.frameRun = frameContext.id;
+  page.navId = null;
+  frame.src = page.frame;
+  $("browser-document").replaceChildren(frame);
+  $("browser-status").textContent = "Loading NomadPL page…";
+  $("browser-stop").hidden = false;
+  updateButtons();
+  renderBrowseNodes();
 }
 
 /** Display a stored page using the appropriate native renderer or isolated frame. */
@@ -524,57 +575,7 @@ function paint(page) {
     updateButtons();
     return;
   }
-  if (page.frame) {
-    const frame = document.createElement("iframe");
-    frame.title = "NomadPL page";
-    frame.className = "nomadpl-frame";
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-forms allow-same-origin allow-downloads",
-    );
-    frameContext = {
-      frame,
-      owner: model.active.id,
-      origin: new URL(page.frame).origin,
-      id: crypto.randomUUID(),
-      logicalHost: new URL(page.url).hostname,
-      destination: new URL(page.resolved || page.url).hostname,
-    };
-    const context = frameContext;
-    context.finishActivity = beginActivity("Loading NomadPL page");
-    finishLoading = () => context.finishActivity();
-    /** Wait briefly for the frame's navigation report before applying the fallback state. */
-    frame.onload = () => {
-      if (frameContext !== context || !frame.isConnected) return;
-      context.finishActivity();
-      context.loading = false;
-      $("browser-stop").hidden = true;
-      const loaded = Date.now();
-      setTimeout(() => {
-        /** Apply a load fallback only if the frame has not reported newer navigation. */
-
-        if (
-          frameContext !== context ||
-          !frame.isConnected ||
-          (context.reportAt && context.reportAt >= loaded - 1000)
-        )
-          return;
-        context.unsynced = true;
-        $("browser-status").textContent =
-          "Navigation sync unavailable: this page may block scripts or have left NomadPL.";
-        updateButtons();
-      }, 1200);
-    };
-    page.frameRun = frameContext.id;
-    page.navId = null;
-    frame.src = page.frame;
-    $("browser-document").replaceChildren(frame);
-    $("browser-status").textContent = "Loading NomadPL page…";
-    $("browser-stop").hidden = false;
-    updateButtons();
-    renderBrowseNodes();
-    return;
-  }
+  if (page.frame) return paintFrame(page);
   try {
     const root = $("browser-document");
     const owner = model.active.id;
@@ -681,6 +682,16 @@ function navigateLink(target, fields = [], base = null, origin = null) {
   openBrowserURL(target, data, false, false, base);
 }
 
+function rememberPage(state, page, replace) {
+  if (replace && state.index >= 0) state.history[state.index] = page;
+  else {
+    state.history.splice(state.index + 1);
+    state.history.push(page);
+    if (state.history.length > 30) state.history.shift();
+    state.index = state.history.length - 1;
+  }
+}
+
 /** Start navigation and ignore results that belong to a superseded request. */
 export async function openBrowserURL(
   url,
@@ -735,7 +746,6 @@ export async function openBrowserURL(
     if (ticket === generation) pendingNavigation = null;
   };
   finishLoading = finish;
-  /** Check that this request still belongs to the visible identity and navigation. */
   const active = () => ticket === generation && model.active?.id === owner;
   try {
     const choice = await api("browser/identify", { owner, url, base });
@@ -751,77 +761,24 @@ export async function openBrowserURL(
       source: sourceView,
     });
     if (!active()) {
-      api("browser/cancel", { owner, id: job.id }).catch(() => {
-        /** Ignore cancellation failure once a superseding navigation owns the display. */
-      });
+      api("browser/cancel", { owner, id: job.id }).catch(() => {});
       return;
     }
     currentJob = { owner, id: job.id };
-    /** Read the page job's progress until it completes, fails or is replaced. */
-    const poll = async () => {
-      if (!active()) return;
-      try {
-        const result = await api("browser/status", { owner, id: job.id });
-        if (!active()) return;
-        if (result.phase === "done") {
-          if (result.download) {
-            const response = await apiResponse("browser/download", {
-              owner,
-              id: job.id,
-            });
-            if (!response.ok)
-              throw new Error("Could not retrieve the downloaded file");
-            if (!active()) return;
-            const blob = await response.blob();
-            api("browser/cancel", { owner, id: job.id }).catch(() => {});
-            await saveBlob(blob, result.download.name);
-            currentJob = null;
-            $("browser-stop").hidden = true;
-            finish();
-            $("browser-status").textContent =
-              `Downloaded ${result.download.name} · ${result.download.size.toLocaleString()} bytes`;
-            return;
-          }
-          const page = {
-            url: result.requested_url || result.url,
-            resolved: result.url,
-            source: result.source,
-            frame: result.frame,
-            sourceView,
-            identify,
-            identityURL: choice.url,
-          };
-          // History now owns the page; the receiver can release its transfer copy.
-          api("browser/cancel", { owner, id: job.id }).catch(() => {});
-          if (replace && state.index >= 0) state.history[state.index] = page;
-          else {
-            state.history.splice(state.index + 1);
-            state.history.push(page);
-            if (state.history.length > 30) state.history.shift();
-            state.index = state.history.length - 1;
-          }
-          currentJob = null;
-          $("browser-stop").hidden = true;
-          finish();
-          paint(page);
-          if (anchor !== null) jump(anchor);
-          return;
-        }
-        if (["error", "cancelled"].includes(result.phase))
-          throw new Error(result.error || "Request cancelled");
-        $("browser-status").textContent =
-          `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}… ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
-        timer = setTimeout(poll, 700);
-      } catch (error) {
-        if (active()) {
-          $("browser-status").textContent = error.message;
-          $("browser-stop").hidden = true;
-          finish();
-          currentJob = null;
-        }
-      }
-    };
-    await poll();
+    await pollPage({ owner, id: job.id }, active, finish, (result) => {
+      const page = {
+        url: result.requested_url || result.url,
+        resolved: result.url,
+        source: result.source,
+        frame: result.frame,
+        sourceView,
+        identify,
+        identityURL: choice.url,
+      };
+      rememberPage(state, page, replace);
+      paint(page);
+      if (anchor !== null) jump(anchor);
+    });
   } catch (error) {
     if (active()) {
       $("browser-status").textContent = error.message;
@@ -829,6 +786,54 @@ export async function openBrowserURL(
       finish();
     }
   }
+}
+
+async function pollPage(job, active, finish, showPage) {
+  const poll = async () => {
+    if (!active()) return;
+    try {
+      const result = await api("browser/status", job);
+      if (!active()) return;
+      if (result.phase === "done") {
+        if (result.download) {
+          await savePageDownload(job, result.download, active);
+          if (!active()) return;
+        }
+        api("browser/cancel", job).catch(() => {});
+        currentJob = null;
+        $("browser-stop").hidden = true;
+        finish();
+        if (!result.download) showPage(result);
+        return;
+      }
+      if (["error", "cancelled"].includes(result.phase))
+        throw new Error(result.error || "Request cancelled");
+      $("browser-status").textContent =
+        `${{ finding_path: "Finding route", connecting: "Establishing encrypted link", requesting: "Waiting for page", receiving: "Receiving page" }[result.phase] || result.phase}… ${result.progress ? `${Math.round(result.progress * 100)}%` : ""}`;
+      timer = setTimeout(poll, 700);
+    } catch (error) {
+      if (active()) {
+        $("browser-status").textContent = error.message;
+        $("browser-stop").hidden = true;
+        finish();
+        if (currentJob) api("browser/cancel", job).catch(() => {});
+        currentJob = null;
+      }
+    }
+  };
+  await poll();
+}
+
+async function savePageDownload(job, download, active) {
+  const response = await apiResponse("browser/download", job);
+  if (!response.ok) throw new Error("Could not retrieve the downloaded file");
+  if (!active()) return;
+  const blob = await response.blob();
+  if (!active()) return;
+  await saveBlob(blob, download.name);
+  if (!active()) return;
+  $("browser-status").textContent =
+    `Downloaded ${download.name} · ${download.size.toLocaleString()} bytes`;
 }
 
 /** Save or remove the visible page in the current identity's bookmarks. */
@@ -889,7 +894,6 @@ export async function renderDNS(address = null) {
       const remove = document.createElement("button");
       row.textContent = `.${server.suffix} → ${server.address} `;
       remove.textContent = "Remove";
-      /** Remove this explicitly selected DNS authority suffix. */
       remove.onclick = async () => {
         try {
           await api("dns/save", { owner, suffix: server.suffix, remove: true });
@@ -904,7 +908,6 @@ export async function renderDNS(address = null) {
     for (const server of result.discovered) {
       const button = document.createElement("button");
       button.textContent = `${server.name} · ${server.address}`;
-      /** Copy a discovered authority address into the form without trusting it automatically. */
       button.onclick = () => {
         $("dns-address").value = server.address;
         $("dns-suffix").focus();
@@ -914,7 +917,6 @@ export async function renderDNS(address = null) {
     if (!result.discovered.length)
       $("dns-discovered").textContent =
         "No DNS announcements yet. You can add a known server address.";
-    /** Save the user's explicit suffix and authority selection. */
     $("dns-form").onsubmit = async (event) => {
       event.preventDefault();
       try {
@@ -1019,6 +1021,10 @@ function receiveFrameNavigation(event) {
     return;
   }
 
+  recordFrameNavigation(context, data);
+}
+
+function recordFrameNavigation(context, data) {
   if (
     data.type !== "cixnet-navigation" ||
     typeof data.href !== "string" ||

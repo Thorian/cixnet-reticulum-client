@@ -3,6 +3,8 @@
 import json
 import re
 
+MAX_DRAFT_BYTES = 64 * 1024
+
 
 class DraftStore:
     def __init__(self, messaging):
@@ -43,7 +45,7 @@ class DraftStore:
 
     def validate(self, owner, key, text):
         target = self.target(owner, key)
-        if not isinstance(text, str) or len(text.encode("utf-8")) > 65536:
+        if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_DRAFT_BYTES:
             raise ValueError("Draft must be text of at most 64 KiB")
         return target, text
 

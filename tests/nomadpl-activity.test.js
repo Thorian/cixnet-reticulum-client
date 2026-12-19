@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
-test("NomadPL reports form navigation, suppresses repeat submission and tracks dynamic requests", async () => {
+async function openPage() {
   const source = await readFile(
     new URL("../ui/nomadpl-bridge.js", import.meta.url),
     "utf8",
@@ -33,16 +33,20 @@ test("NomadPL reports form navigation, suppresses repeat submission and tracks d
     window,
     URL,
     FormData: class {
-      /** Expose a synthetic successful text field for cross-destination search. */
       constructor() {
         this.fields = [["q", "radio & pages"]];
       }
-      /** Match the browser FormData iteration contract. */
+
       [Symbol.iterator]() {
         return this.fields[Symbol.iterator]();
       }
     },
   });
+  return { events, reports, pending, window };
+}
+
+test("NomadPL routes messaging and page links through the client", async () => {
+  const { events, reports } = await openPage();
   const messagingAddress = "abcdef0123456789abcdef0123456789";
   for (const href of [
     `lxmf://${messagingAddress}`,
@@ -64,6 +68,10 @@ test("NomadPL reports form navigation, suppresses repeat submission and tracks d
     assert.equal(reports.at(-1).type, "cixnet-open");
     assert.equal(reports.at(-1).href, href);
   }
+});
+
+test("NomadPL encodes GET fields and blocks duplicate submissions until pageshow", async () => {
+  const { events, reports } = await openPage();
   const form = { target: "" };
   const searchEvent = {
     target: {
@@ -101,6 +109,10 @@ test("NomadPL reports form navigation, suppresses repeat submission and tracks d
   submit();
   assert.equal(prevented, 1);
   events.pageshow.forEach((fn) => fn());
+});
+
+test("NomadPL stays busy until both requests finish, including a rejected fetch", async () => {
+  const { window, reports, pending } = await openPage();
   const first = window.fetch("/first");
   const second = window.fetch("/second");
   assert.equal(reports.at(-1).type, "cixnet-loading");

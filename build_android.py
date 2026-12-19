@@ -142,7 +142,14 @@ def main():
     parser.add_argument("--retdns", type=Path)
     parser.add_argument("--nomadpl", type=Path)
     parser.add_argument("--stage-only", action="store_true")
+    parser.add_argument("--pyserial-wheel", type=Path, help="Local pyserial 3.5 wheel")
     args = parser.parse_args()
+    extra = []
+    if args.pyserial_wheel:
+        wheel = args.pyserial_wheel.resolve()
+        if not wheel.is_file() or wheel.name != "pyserial-3.5-py2.py3-none-any.whl":
+            parser.error("Expected pyserial-3.5-py2.py3-none-any.whl")
+        extra.append("-PpyserialWheel=" + wheel.as_posix())
     check_dependencies(
         name
         for name in ("rns", "lxmf", "retdns", "nomadpl")
@@ -196,6 +203,7 @@ def main():
             "--no-daemon",
             "--console=plain",
             "-PbuildPython=" + sys.executable,
+            *extra,
             "assembleDebug",
         ],
         cwd=project,

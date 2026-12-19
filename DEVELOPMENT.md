@@ -2,6 +2,43 @@
 
 The client shares its Python receiver and web interface across the browser preview, Windows package and Android app. Linux packaging uses the same desktop launcher.
 
+## Run from source
+
+Use Python 3.12 and Git. Create a virtual environment in this folder:
+
+```text
+python -m venv .venv
+```
+
+Activate it on Windows:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Or on Linux:
+
+```sh
+. .venv/bin/activate
+```
+
+Install the dependencies and start the browser preview:
+
+```text
+python -m pip install -r requirements.txt
+python server.py
+```
+
+Open **http://127.0.0.1:8765/**. The JavaScript bundle is included, so Node.js is needed only when changing the frontend. Companion libraries are pinned to Git revisions in requirements.txt.
+
+The preview stores its data under `%LOCALAPPDATA%/cixnet-preview` on Windows and `~/.local/share/cixnet-preview` on Linux. Use `--data PATH` for a separate directory. The packaged desktop uses its own `ciXnet` data folder; it does not automatically import development data.
+
+For a source checkout of a dependency, use `--reticulum-source`, `--lxmf-path`, `--retdns-source` or `--nomadpl-source`.
+
+Keep the local API on loopback. Use phone pairing for remote access.
+
+Custom DNS authorities must support retdns 0.3 signed-announce replies. The default `.cix` authority already supports them.
+
 ## Where to look
 
 | File | Responsibility |
@@ -37,7 +74,7 @@ The single browser asset also avoids ES-module fetching problems in the desktop 
 
 ## Tests
 
-From this directory:
+Install the test dependencies with `python -m pip install -r requirements-dev.txt` and `npm ci`. Then run these commands from the project directory.
 
 ```text
 python -m unittest discover -s tests -v
@@ -56,7 +93,7 @@ The integration suite starts two independent temporary Reticulum/LXMF processes 
 - Polling schedules the next request after the current cycle finishes. Identity switches discard stale responses. Unchanged conversation rows stay mounted to preserve focus and click targets.
 - Incoming messages render as text. Icon names resolve against the bundled catalog; received colors must be fixed-size RGB values. Do not render arbitrary peer HTML or CSS.
 - Outgoing payloads and attachments commit atomically before delivery. The durable outbox resumes after restart and tracks each relay separately. Only recipient proof completes delivery; relay acceptance completes that copy. Legacy messages without saved payloads remain labelled `interrupted`.
-- User keys and history remain outside the source directory under the selected `--data` directory. Windows Hello protects interface access on supported Windows devices. Android biometric integration is unfinished; saved keys and history remain unencrypted at rest.
+- User keys and history remain outside the source directory under the selected `--data` directory. Windows Hello protects interface access on supported Windows devices. The client stores keys and history unencrypted on disk.
 
 ## Commenting convention
 
@@ -94,7 +131,7 @@ Advanced link options accept Reticulum configuration fields as a JSON object. Te
 
 The receiver checks the latest stable GitHub release once every 24 hours. The last attempt is saved in the data folder, including failed offline attempts. Settings has a switch to disable automatic checks and a Check now button. Closing a version prompt dismisses that version; a later release can prompt again. Checks never download an application package automatically.
 
-After the user chooses Download update, ciXnet verifies the asset size and GitHub SHA-256 digest. Android opens the system installer and checks the app ID and signing certificate. The user may need to allow ciXnet to install updates. Portable Windows builds stage the new bundle, close the client, replace the application folder, and restart using the same data folder. The previous bundle is retained beside it as .previous; a failed folder replacement restores it. Source installations use the release page and are updated manually.
+After the user chooses Download update, ciXnet verifies the asset size and GitHub SHA-256 digest. Android opens the system installer and checks the app ID and signing certificate. The user may need to allow ciXnet to install updates. Portable Windows builds stage the new bundle, close the client, replace the application folder, and restart using the same data folder. The installer keeps the old folder beside the new one with a `.previous` suffix. If that name is taken, it adds a unique identifier. A failed folder swap restores the old application. Source installations use the release page and are updated manually.
 
 Version information comes from package.json, which both native build paths include. Keep its version aligned with Android versionName and increase Android versionCode for each release.
 
@@ -122,3 +159,15 @@ Implemented the gaps found in this comparison:
 - Custom divider characters and inherited divider colours.
 
 Character-art blocks retain their spacing and scale to fit. These renderer changes are local changes after 0.2.0. Compatibility tests cover parsing, anchors and partial request scheduling; phone layout and real-network partial refresh still need device testing.
+
+## Phone pairing
+
+The phone opens an authenticated Reticulum link to the desktop listener. Each device remembers the other’s identity. The phone checks the desktop’s permissions before dispatching API calls. See `pairing.py` for the allowed operations.
+
+Transfers use 48 KiB chunks and a 16 MiB limit. A transfer expires after two minutes without progress. The last chunk releases its download slot. Revoking a device clears its pending transfers.
+
+The receiver records write requests by device and request ID. A retry with the same payload returns the saved result. If a write was interrupted before the result was saved, check the conversation before retrying.
+
+## Development credits
+
+We used OpenAI Codex to help write, debug and test ciXnet.

@@ -68,6 +68,23 @@ def _sideband_attachments(message):
                     image=image,
                 )
             )
+    audio = (message.fields or {}).get(LXMF.FIELD_AUDIO)
+    if audio is not None:
+        if (
+            not isinstance(audio, (list, tuple))
+            or len(audio) != 2
+            or type(audio[0]) is not int
+            or not isinstance(audio[1], bytes)
+        ):
+            raise ValueError("Invalid Sideband audio")
+        files.append(
+            dict(
+                name="voice.opus" if audio[0] == 16 else "voice.audio",
+                data=base64.b64encode(audio[1]).decode("ascii"),
+                image=False,
+                audio=audio[0],
+            )
+        )
     return files
 
 
@@ -87,6 +104,33 @@ def _sideband_names(db):
         if len(names) > MAX_MESSAGES:
             raise ValueError("Too many Sideband contacts")
     return names
+
+
+def _decode_sideband(data, method, ident, source, destination):
+    packed = data
+    if method == LXMF.LXMessage.PAPER:
+        try:
+            paper = umsgpack.unpackb(data)
+        except Exception as error:
+            raise ValueError("Invalid Sideband paper message") from error
+        if (
+            not isinstance(paper, list)
+            or len(paper) != 2
+            or not isinstance(paper[0], bytes)
+        ):
+            raise ValueError("Invalid Sideband paper message")
+        packed = paper[0]
+    try:
+        message = LXMF.LXMessage.unpack_from_bytes(packed, original_method=method)
+    except Exception as error:
+        raise ValueError("Could not decode a Sideband LXMF message") from error
+    if (
+        message.hash != ident
+        or message.source_hash != source
+        or message.destination_hash != destination
+    ):
+        raise ValueError("Sideband message does not match its database record")
+    return message
 
 
 def _sideband(db, owner):
@@ -118,31 +162,7 @@ def _sideband(db, owner):
             raise ValueError(
                 "Sideband history does not belong to the selected identity"
             )
-        if not isinstance(data, bytes) or len(data) > MAX_BYTES:
-            raise ValueError("Invalid Sideband message data")
-        packed = data
-        if method == LXMF.LXMessage.PAPER:
-            try:
-                paper = umsgpack.unpackb(data)
-            except Exception as error:
-                raise ValueError("Invalid Sideband paper message") from error
-            if (
-                not isinstance(paper, list)
-                or len(paper) != 2
-                or not isinstance(paper[0], bytes)
-            ):
-                raise ValueError("Invalid Sideband paper message")
-            packed = paper[0]
-        try:
-            message = LXMF.LXMessage.unpack_from_bytes(packed, original_method=method)
-        except Exception as error:
-            raise ValueError("Could not decode a Sideband LXMF message") from error
-        if (
-            message.hash != ident
-            or message.source_hash != source
-            or message.destination_hash != destination
-        ):
-            raise ValueError("Sideband message does not match its database record")
+        message = _decode_sideband(data, method, ident, source, destination)
         files = _sideband_attachments(message)
         metadata = {
             "source_format": "sideband/sqlite-lxm",
@@ -150,26 +170,7 @@ def _sideband(db, owner):
             "method": method,
         }
         if extra is not None:
-            if not isinstance(extra, bytes):
-                raise ValueError("Invalid Sideband message extras")
             metadata["extras"] = base64.b64encode(extra).decode("ascii")
-        audio = (message.fields or {}).get(LXMF.FIELD_AUDIO)
-        if audio is not None:
-            if (
-                not isinstance(audio, (list, tuple))
-                or len(audio) != 2
-                or type(audio[0]) is not int
-                or not isinstance(audio[1], bytes)
-            ):
-                raise ValueError("Invalid Sideband audio")
-            files.append(
-                dict(
-                    name="voice.opus" if audio[0] == 16 else "voice.audio",
-                    data=base64.b64encode(audio[1]).decode("ascii"),
-                    image=False,
-                    audio=audio[0],
-                )
-            )
         messages.append(
             dict(
                 id=ident.hex(),

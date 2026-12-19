@@ -22,3 +22,12 @@ test("Restore a mobile view and clear it after identity logout", () => {
   storage.setItem("cixnet-mobile-view", "broken");
   assert.equal(readView(storage), null);
 });
+
+test("stored address arrays cannot masquerade as a destination", () => {
+  const owner = "a".repeat(32);
+  const view = { owner, tab: "contacts", peer: [owner] };
+  const storage = { getItem: () => JSON.stringify(view) };
+  assert.equal(readView(storage).peer, null);
+  view.owner = [owner];
+  assert.equal(readView(storage), null);
+});

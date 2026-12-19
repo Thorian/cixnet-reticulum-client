@@ -27,6 +27,24 @@ class GatewayTests(unittest.TestCase):
         self.internet.prepare.return_value = "default"
         self.gateway = FallbackGateway(self.network, self.internet, lambda: self.now)
 
+    def test_shutdown_releases_queued_and_late_gateway_connections(self):
+        queued, late = Mock(), Mock()
+        self.internet.open_socket.side_effect = [queued, late]
+        self.gateway._connect(0, "localhost", 4242)
+        self.gateway.close()
+        queued.close.assert_called_once()
+        self.gateway._connect(0, "localhost", 4242)
+        late.close.assert_called_once()
+        self.assertTrue(self.gateway.results.empty())
+
+    def test_failed_socket_setup_counts_as_a_failed_attempt(self):
+        connection = self.internet.open_socket.return_value
+        connection.settimeout.side_effect = OSError("disconnected")
+        self.gateway._connect(0, "localhost", 4242)
+        self.gateway._collect(self.now)
+        connection.close.assert_called_once()
+        self.assertEqual(self.gateway.phase, "retrying")
+
     def test_preconnected_interface_starts_only_its_existing_socket_reader(self):
         interface = object.__new__(ConnectedTCPInterface)
         with (

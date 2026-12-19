@@ -75,7 +75,25 @@ def _validate(app, text):
         or identity.hash.hex() != owner
     ):
         raise ValueError("Backup key does not match its identity")
-    # Stage profile/settings/history through their normal validators before writing live data.
+    profile, settings, history, validated_drafts = _stage_profile(
+        archive, owner, key, profile
+    )
+    bookmarks, dns, identification = _browser_settings(app, archive)
+    return (
+        owner,
+        key,
+        profile,
+        settings,
+        history,
+        bookmarks,
+        dns,
+        identification,
+        validated_drafts,
+    )
+
+
+def _stage_profile(archive, owner, key, profile):
+    """Run the normal profile and message validators in a temporary store."""
     with tempfile.TemporaryDirectory() as directory:
         profiles = ProfileStore(directory)
         profiles.create(profile.get("nickname"), key)
@@ -95,10 +113,15 @@ def _validate(app, text):
                 if not isinstance(draft, list) or len(draft) != 2:
                     raise ValueError("Invalid backed-up draft")
                 validated_drafts.append(messages.drafts.validate(owner, *draft))
-            import_history(messages, owner, json.dumps(archive.get("history")))
+            history = json.dumps(archive.get("history"), ensure_ascii=False)
+            import_history(messages, owner, history)
             history = export_history(messages, owner).decode("utf-8")
         finally:
             messages.db.close()
+    return profile, settings, history, validated_drafts
+
+
+def _browser_settings(app, archive):
     bookmarks = archive.get("bookmarks", [])
     dns = archive.get("dns", [])
     identification = archive.get("identification", {})
@@ -146,17 +169,7 @@ def _validate(app, text):
                 address(target.removeprefix("nomadpl://"))
             else:
                 address(target)
-    return (
-        owner,
-        key,
-        profile,
-        settings,
-        history,
-        bookmarks,
-        dns,
-        identification,
-        validated_drafts,
-    )
+    return bookmarks, dns, identification
 
 
 def restore_profile(app, text, restore_settings=False):

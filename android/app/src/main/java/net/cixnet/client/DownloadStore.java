@@ -81,68 +81,73 @@ final class DownloadStore {
           if (activeConnection != null) activeConnection.disconnect();
         });
     dialog.show();
-    worker.execute(
-        () -> {
-          HttpURLConnection connection = null;
-          boolean started = false;
-          try {
-            if (output != null) throw new IOException("Another file is being saved");
-            // Java does not resolve Chromium's wildcard .localhost names. Keep the
-            // validated Host header while connecting directly to the loopback server.
-            URL local =
-                new URL(
-                    target
-                        .buildUpon()
-                        .encodedAuthority("127.0.0.1:" + target.getPort())
-                        .build()
-                        .toString());
-            connection = (HttpURLConnection) local.openConnection();
-            activeConnection = connection;
-            connection.setRequestProperty("Host", target.getEncodedAuthority());
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(600000);
-            connection.setInstanceFollowRedirects(false);
-            int status = connection.getResponseCode();
-            if (status != 200) throw new IOException("Download failed (" + status + ")");
-            long total = connection.getContentLengthLong();
-            if (total > 512L * 1024 * 1024) throw new IOException("File is too large");
-            activeId = UUID.randomUUID().toString();
-            started = true;
-            begin(name, mime == null ? "application/octet-stream" : mime);
-            long count = 0;
-            try (InputStream input = connection.getInputStream()) {
-              byte[] bytes = new byte[32768];
-              int length;
-              while ((length = input.read(bytes)) != -1) {
-                if (cancelled.get()) throw new IOException("Download cancelled");
-                count += length;
-                if (count > 512L * 1024 * 1024) throw new IOException("File is too large");
-                output.write(bytes, 0, length);
-                int percent = total > 0 ? (int) (100 * count / total) : 0;
-                activity.runOnUiThread(
-                    () -> {
-                      bar.setIndeterminate(total <= 0);
-                      bar.setProgress(percent);
-                    });
-              }
-            }
-            if (total >= 0 && count != total) throw new IOException("File transfer was incomplete");
-            if (cancelled.get()) throw new IOException("Download cancelled");
-            publish();
-            activity.runOnUiThread(
-                () ->
-                    Toast.makeText(activity, "Saved to Downloads/ciXnet", Toast.LENGTH_LONG)
-                        .show());
-          } catch (Exception error) {
-            if (started) discard();
-            activity.runOnUiThread(
-                () -> Toast.makeText(activity, error.getMessage(), Toast.LENGTH_LONG).show());
-          } finally {
-            if (connection != null) connection.disconnect();
-            activeConnection = null;
-            activity.runOnUiThread(dialog::dismiss);
-          }
-        });
+    worker.execute(() -> saveDownload(target, name, mime, cancelled, bar, dialog));
+  }
+
+  private void saveDownload(
+      Uri target,
+      String name,
+      String mime,
+      AtomicBoolean cancelled,
+      ProgressBar bar,
+      AlertDialog dialog) {
+    HttpURLConnection connection = null;
+    boolean started = false;
+    try {
+      if (output != null) throw new IOException("Another file is being saved");
+      // Java does not resolve Chromium's wildcard .localhost names. Keep the
+      // validated Host header while connecting directly to the loopback server.
+      URL local =
+          new URL(
+              target
+                  .buildUpon()
+                  .encodedAuthority("127.0.0.1:" + target.getPort())
+                  .build()
+                  .toString());
+      connection = (HttpURLConnection) local.openConnection();
+      activeConnection = connection;
+      connection.setRequestProperty("Host", target.getEncodedAuthority());
+      connection.setConnectTimeout(15000);
+      connection.setReadTimeout(600000);
+      connection.setInstanceFollowRedirects(false);
+      int status = connection.getResponseCode();
+      if (status != 200) throw new IOException("Download failed (" + status + ")");
+      long total = connection.getContentLengthLong();
+      if (total > 512L * 1024 * 1024) throw new IOException("File is too large");
+      activeId = UUID.randomUUID().toString();
+      started = true;
+      begin(name, mime == null ? "application/octet-stream" : mime);
+      long count = 0;
+      try (InputStream input = connection.getInputStream()) {
+        byte[] bytes = new byte[32768];
+        int length;
+        while ((length = input.read(bytes)) != -1) {
+          if (cancelled.get()) throw new IOException("Download cancelled");
+          count += length;
+          if (count > 512L * 1024 * 1024) throw new IOException("File is too large");
+          output.write(bytes, 0, length);
+          int percent = total > 0 ? (int) (100 * count / total) : 0;
+          activity.runOnUiThread(
+              () -> {
+                bar.setIndeterminate(total <= 0);
+                bar.setProgress(percent);
+              });
+        }
+      }
+      if (total >= 0 && count != total) throw new IOException("File transfer was incomplete");
+      if (cancelled.get()) throw new IOException("Download cancelled");
+      publish();
+      activity.runOnUiThread(
+          () -> Toast.makeText(activity, "Saved to Downloads/ciXnet", Toast.LENGTH_LONG).show());
+    } catch (Exception error) {
+      if (started) discard();
+      activity.runOnUiThread(
+          () -> Toast.makeText(activity, error.getMessage(), Toast.LENGTH_LONG).show());
+    } finally {
+      if (connection != null) connection.disconnect();
+      activeConnection = null;
+      activity.runOnUiThread(dialog::dismiss);
+    }
   }
 
   DownloadStore(Activity activity) {

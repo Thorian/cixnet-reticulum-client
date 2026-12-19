@@ -1,4 +1,10 @@
-# Validation — 1 December 2026
+# Validation
+
+## Unreleased — 18 December 2026
+
+- The full suite passed 272 Python tests and 138 JavaScript tests on Windows.
+- One paired attachment download failed on the first run. The full rerun and all 15 separate pairing checks passed, including a new check for interruption messages. The cause of the disconnect is still unknown.
+- Tested Android smoke script cleanup with simulated processes. The Windows build account could read the JAR but could not resolve its parent path through Documents. Mapping the workspace to a temporary drive let Gradle use the standard compiler. All 46 tasks passed on a clean build. Phone testing is pending.
 
 ## 0.2.11 — 16 December 2026
 
@@ -34,7 +40,7 @@
 
 - Settings uses a fixed frame and vertical navigation. Browser measurements confirmed identical bounds before and after switching General/LoRa. Frontend checks and UI formatting passed.
 - On Xperia, Bluetooth LE configured and reconnected the real Heltec RNode. Six actual page transfers completed with all non-radio Reticulum links disabled: three NomadNet pages and three NomadPL requests, including a repeat. One route lookup initially timed out and passed on retry.
-- NomadPL checks fetched HTML through the phone-hosted browser bridge. These were transfer checks, not a visual page-layout or battery endurance audit. No receiver crash or Bluetooth disconnect was observed. Phone connection settings were restored and verified.
+- Fetched NomadPL HTML through the phone’s browser bridge. The receiver stayed up and Bluetooth remained connected. Restored and verified the phone’s connection settings.
 
 ## Drum Head station directory — 2 December 2026
 
@@ -158,7 +164,7 @@ Browse filters were checked in the preview and retained their state after refres
 
 Independent users running other LXMF clients should test direct and propagated messages, attachments, stamp requirements and receipt behaviour. The automated two-client tests do not establish interoperability with every release of Sideband or NomadNet.
 
-Long idle reception, notification behaviour and battery endurance need more physical Android testing. Android fingerprint unlocking is unfinished. Linux instructions are available, but its packaged GUI has not been verified. This preview is intended for public testing through GitHub.
+Long idle reception, notification behaviour and battery endurance need more physical Android testing. Linux instructions are available, but its packaged GUI has not been verified. This preview is intended for public testing through GitHub.
 
 ## Voice notes — working source after 0.1.6
 
@@ -175,7 +181,6 @@ Long idle reception, notification behaviour and battery endurance need more phys
 - All 51 frontend checks pass, including saved appearance, system changes, other-tab changes and disabled browser storage. Frontend compilation and UI formatting pass.
 - Day mode was checked in the running client with existing conversations. Appearance changes do not submit settings or restart network interfaces.
 - The white, charcoal and forest-green palette follows ciXnet Search. Day-specific service colours preserve protocol distinctions.
-- The later scope update starts RRC group chat; operator tools and offline maps remain excluded.
 
 ## 0.1.7-dev — station-update and audio test APK
 

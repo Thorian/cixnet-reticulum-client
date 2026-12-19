@@ -1,24 +1,15 @@
-# External browser bridge
+# Open a page in your browser
 
-Open a NomadPL HTML page in Browse, then use the external-browser arrow beside
-the address bar. ciXnet asks the operating system to open its default browser;
-choose Chrome as your default if desired. Native Micron pages remain in ciXnet.
+Open a NomadNet or NomadPL page in **Browse**. Select the arrow beside the address bar to open the page in your usual browser. Keep ciXnet running while you browse.
 
-A name such as `nomadpl://home.cix/` becomes
-`http://home.cix.localhost:<port>/`. Literal destination hashes also work.
-This is a loopback HTTP gateway: no VPN, public DNS, hosts-file edits, or public
-listening port. The ciXnet receiver must remain running, with the identity unlocked.
-Saved anonymous gateway ports are reused where available, so browser bookmarks
-can work across restarts. Another program occupying the port forces a new port.
+## Save a bookmark
 
-Identified sites use an additional random hostname component to isolate their
-identity capability from other local applications. These names last for the
-receiver session. Closing/locking the identity revokes existing gateway requests.
-Relative resources and forms use the same origin; pages receive their original
-HTML, without the embedded client's navigation script.
+Bookmark the address in your browser. For example, `nomadpl://home.cix/` normally opens at `http://home.cix.localhost:8781/`. If you identify yourself to a site, the address includes your identity hash. Use the bookmark for the identity you want to browse with.
 
-The browser bridge does not make a remote page trustworthy. Ordinary browser
-site isolation applies, and an external browser's cookies/history are its own.
-Android browser support for `.localhost` names must be checked on a real device.
+ciXnet remembers these addresses across restarts. If a page asks you to unlock an identity, unlock it in ciXnet and reload the page. Your browser keeps its own cookies and history.
 
-A green activity banner appears while a bridged page is opening or submitting a request. It clears when the request completes or fails, and when returning with the browser’s Back button.
+## If a bookmark stops working
+
+- Start ciXnet and reload the bookmark on the same device.
+- If ciXnet reports that its browser port is busy, close the other program using that port and try again.
+- If you saved the bookmark with an older version of ciXnet, open the page from **Browse** and save the new address.

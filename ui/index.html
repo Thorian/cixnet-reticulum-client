@@ -668,9 +668,8 @@
                 </select>
               </label>
               <p class="muted">
-                Each relay is a separate mailbox. Keep leaving copies until all
-                have one, or the recipient confirms receipt. Up to eight relays;
-                saved across restarts.
+                Choose up to eight relay mailboxes. ciXnet keeps trying until
+                each has a copy or the recipient’s device confirms delivery.
               </p>
               <label
                 >Check mailboxes every (minutes)
@@ -746,17 +745,16 @@
               <p>Control who can open your identity on this device.</p>
             </header>
             <div class="settings-card">
-              <h4>Lock this identity</h4>
+              <h4>Identity access</h4>
               <p id="protection-status" role="status"></p>
-              <button type="button" id="protection-enable">
+              <button type="button" id="protection-enable" hidden>
                 Enable Windows Hello</button
-              ><button type="button" id="protection-disable">
+              ><button type="button" id="protection-disable" hidden>
                 Disable protection
               </button>
-              <p class="notice">
-                Locking hides this identity’s interface while background
-                reception continues. Saved identity and message files are not
-                encrypted by this lock.
+              <p class="notice" id="protection-note" hidden>
+                Messages still arrive while locked. Windows Hello protects
+                access to the app. Files on disk remain unencrypted.
               </p>
             </div>
           </section>
@@ -786,24 +784,7 @@
         <span>ciXnet gateway</span><strong>Not configured</strong>
       </div>
     </dialog>
-    <dialog id="compose-dialog">
-      <div class="dialog-top">
-        <h2>New conversation</h2>
-        <button data-close aria-label="Close">×</button>
-      </div>
-      <p class="muted">
-        Messaging will use LXMF. The messaging engine is not included in this
-        build yet.
-      </p>
-      <label
-        >Destination address<input
-          id="destination"
-          placeholder="32 hexadecimal characters"
-          maxlength="32"
-          autocomplete="off"
-      /></label>
-      <p id="destination-result" class="muted"></p>
-    </dialog>
+    <dialog id="compose-dialog"></dialog>
     <dialog id="manage-dialog">
       <div class="dialog-top">
         <h2>Manage identity</h2>
@@ -829,8 +810,7 @@
             required
         /></label>
         <p class="field-hint">
-          Published in your LXMF announces. This is a name, not a verified
-          identity.
+          Other people see this name when you announce your identity.
         </p>
         <input id="manage-icon" type="hidden" value="account" /><label
           >Avatar icon<input

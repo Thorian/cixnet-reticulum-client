@@ -112,16 +112,16 @@ try {
     }
     if ((Split-Path -Parent $stage) -ne (Split-Path -Parent $target) -or
         !(Split-Path -Leaf $stage).StartsWith('.cixnet-update-')) { throw 'Invalid staging path' }
-    # The previous bundle is the only recursive removal target, beside the current bundle.
-    if ([IO.Path]::GetFullPath($backup) -ne ($target + '.previous')) { throw 'Invalid backup path' }
-    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
-    Move-Item -LiteralPath $target -Destination $backup
-    try { Move-Item -LiteralPath (Join-Path $stage 'ciXnet') -Destination $target }
-    catch { Move-Item -LiteralPath $backup -Destination $target; throw }
-    Remove-Item -LiteralPath $stage
+    if (Test-Path -LiteralPath $backup) {
+        $backup += '.' + [guid]::NewGuid().ToString('N')
+    }
+    [IO.Directory]::Move($target, $backup)
+    try { [IO.Directory]::Move((Join-Path $stage 'ciXnet'), $target) }
+    catch { [IO.Directory]::Move($backup, $target); throw }
+    [IO.Directory]::Delete($stage)
     Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $Configuration) 'install-request.json') -ErrorAction SilentlyContinue
     Start-Process -FilePath (Join-Path $target 'ciXnet.exe') -ArgumentList $config.arguments -WindowStyle Normal
 } catch {
-    $_.Exception.Message | Set-Content -LiteralPath $log
+    [IO.File]::WriteAllText($log, $_.Exception.Message)
 }
 """

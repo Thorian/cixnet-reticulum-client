@@ -16,7 +16,6 @@ from outbox import RECEIPT_TYPE
 
 class OutboxTests(unittest.TestCase):
     def setUp(self):
-        """Create isolated temporary state for this test's assertions."""
         self.temp = tempfile.TemporaryDirectory()
         self.app = Messaging(Path(self.temp.name))
         self.owner = "a" * 32
@@ -38,12 +37,10 @@ class OutboxTests(unittest.TestCase):
         self.app.db.commit()
 
     def tearDown(self):
-        """Close test resources and remove their temporary storage."""
         self.app.db.close()
         self.temp.cleanup()
 
     def batch(self, count):
-        """Create a queued delivery batch with the fixture's chosen relay conditions."""
         routes = {
             server: (
                 Mock(),
@@ -59,10 +56,55 @@ class OutboxTests(unittest.TestCase):
         self.app.outbox.active.add(self.owner)
         return routes
 
+    def test_unpacked_fields_count_toward_outbox_limit(self):
+        box = self.app.outbox
+        self.app.profiles[self.owner] = dict(icon="account", color="green")
+        with self.app.db:
+            self.app.db.execute("UPDATE outbox SET fields=?", (bytes(1024),))
+        with (
+            patch.object(box, "MAX_BYTES", 1024),
+            patch.object(box, "prepare", return_value=None),
+        ):
+            with self.assertRaisesRegex(ValueError, "outbox is full"):
+                box.enqueue(self.owner, self.peer, "Next", [])
+
+    def test_inactive_owners_do_not_block_receipts(self):
+        self.mailbox_router()
+        with self.app.db:
+            self.app.db.executemany(
+                "INSERT INTO receipt_requests VALUES (?,?,?)",
+                [(str(i), self.ident, self.peer) for i in range(4)]
+                + [(self.owner, self.ident, self.peer)],
+            )
+        with patch.object(self.app.outbox, "enqueue") as enqueue:
+            self.app.outbox.prepare_receipts()
+            enqueue.assert_called_once_with(
+                self.owner, self.peer, "Delivery receipt", [], receipt_for=self.ident
+            )
+
+    def test_new_relay_list_starts_a_full_mailbox_round(self):
+        box = self.app.outbox
+        box.sync_rounds[self.owner] = 1
+        box.sync_index[self.owner] = 2
+        box.configure({"propagationServers": self.servers})
+        router = self.mailbox_router()
+        with patch("outbox.RNS.Transport.has_path", return_value=True):
+            box.sync_due()
+        router.set_outbound_propagation_node.assert_called_once_with(
+            bytes.fromhex(self.servers[0])
+        )
+        self.assertEqual(box.sync_rounds[self.owner], 2)
+
+    def test_failed_route_cleanup_does_not_skip_other_relays(self):
+        routes = self.batch(3)
+        routes[self.servers[0]][0].cancel_outbound.side_effect = OSError("offline")
+        with self.assertLogs("outbox", level="WARNING"):
+            self.app.outbox.cancel(self.owner, self.ident)
+        for router, message in routes.values():
+            router.cancel_outbound.assert_called_once_with(message.hash)
+        self.assertEqual(self.app.history(self.owner)[0]["status"], "cancelled")
+
     def test_one_relay_receipt_does_not_cancel_other_copies(self):
-        """
-        Complete only the acknowledged relay copy while retaining other deliveries.
-        """
         routes = self.batch(3)
         first = self.servers[0]
         self.app.outbox.finish_route(
@@ -82,7 +124,6 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(self.app.history(self.owner)[0]["status"], "stored_on_relays")
 
     def test_unreachable_relay_remains_pending_after_restart(self):
-        """Restore pending work for a relay that was unavailable at shutdown."""
         routes = self.batch(2)
         for server, (router, message) in routes.items():
             self.app.outbox.finish_route(self.ident, self.owner, server, message, True)
@@ -95,9 +136,6 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(self.app.history(self.owner)[0]["status"], "queued")
 
     def test_only_signed_receipt_from_expected_recipient_completes_all_copies(self):
-        """
-        Require an authenticated recipient receipt before clearing every pending copy.
-        """
         routes = self.batch(2)
         receipt = Mock(
             signature_validated=True,
@@ -121,9 +159,6 @@ class OutboxTests(unittest.TestCase):
             router.cancel_outbound.assert_called_once_with(message.hash)
 
     def test_unknown_recipient_and_attachment_are_saved_before_any_delivery(self):
-        """
-        Persist outgoing content before resolving or attempting an unknown destination.
-        """
         self.app.profiles[self.owner] = dict(icon="account", color="green")
         self.app.routers[self.owner] = (Mock(), Mock())
         with patch.object(self.app.outbox, "prepare", return_value=None):
@@ -173,7 +208,6 @@ class OutboxTests(unittest.TestCase):
         )
 
     def test_newly_reachable_relay_joins_an_existing_transfer(self):
-        """Add a newly reachable relay without discarding an ongoing transfer."""
         routes = self.batch(1)
         server = self.servers[1]
         router, message = Mock(), Mock()
@@ -193,13 +227,11 @@ class OutboxTests(unittest.TestCase):
         self.assertIn(self.ident, self.app.pending)
 
     def mailbox_router(self):
-        """Build a controlled router for testing mailbox scheduling decisions."""
         router, destination = Mock(propagation_transfer_state=0), Mock()
         self.app.routers[self.owner] = (router, destination)
         return router
 
     def test_configured_interval_schedules_next_mailbox_round(self):
-        """Honor the selected interval when scheduling the next mailbox check."""
         outbox = self.app.outbox
         outbox.configure(
             {"propagationServers": self.servers[:1], "mailboxCheckMinutes": 2}
@@ -213,9 +245,6 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(outbox.sync_next[self.owner], 220)
 
     def test_announce_checks_that_mailbox_first_and_suppresses_recent_repeats(self):
-        """
-        Prioritize an announced mailbox without repeatedly scheduling the same check.
-        """
         router = self.mailbox_router()
         outbox = self.app.outbox
         server = self.servers[2]
@@ -247,9 +276,6 @@ class OutboxTests(unittest.TestCase):
             self.assertEqual(outbox.sync_next[self.owner], 0)
 
     def test_busy_transfer_preserves_announced_mailbox_for_next_check(self):
-        """
-        Retain a pending mailbox announcement while another transfer occupies the link.
-        """
         router = self.mailbox_router()
         outbox = self.app.outbox
         server = self.servers[1]
@@ -270,7 +296,6 @@ class OutboxTests(unittest.TestCase):
             )
 
     def test_unknown_relay_announce_does_not_schedule_mailbox_checks(self):
-        """Ignore mailbox scheduling hints from relays the user has not configured."""
         self.mailbox_router()
         self.app.outbox.path_available("9" * 32)
         self.assertEqual(self.app.outbox.sync_priority, {})

@@ -1,15 +1,18 @@
 const key = "cixnet-mobile-view";
 const tabs = new Set(["contacts", "browse", "announces", "groups"]);
 
+function isAddress(value) {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
+
 export function readView(storage) {
   try {
     const value = JSON.parse(storage.getItem(key));
-    if (!value || !/^[0-9a-f]{32}$/.test(value.owner) || !tabs.has(value.tab))
-      return null;
+    if (!value || !isAddress(value.owner) || !tabs.has(value.tab)) return null;
     return {
       owner: value.owner,
       tab: value.tab,
-      peer: /^[0-9a-f]{32}$/.test(value.peer) ? value.peer : null,
+      peer: isAddress(value.peer) ? value.peer : null,
     };
   } catch {
     return null;
