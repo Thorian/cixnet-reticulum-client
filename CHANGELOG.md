@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.13 — 25 December 2026
+
+- Add a little Santa hat to the ciXnet title for Christmas.
+- Show the Contacts unread badge while using Browse, Groups or Announces.
+- Add native incoming-message notifications on Windows and Linux. Muted chats and duplicate deliveries stay silent.
+
 ## 0.2.12 — Field test
 
 - Fixed a chat search bug where pressing Enter twice loaded two results at once.

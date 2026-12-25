@@ -6,6 +6,7 @@ import {
   chatInfo,
 } from "./chat-settings.js";
 import { setupChatScroll, updateChatScroll } from "./chat-scroll.js";
+import { showContactUnread } from "./contact-unread.js";
 import { savedDrafts } from "./saved-drafts.js";
 import { dayKey, dateSeparator } from "./message-dates.js";
 import { chatSearch } from "./chat-search.js";
@@ -196,6 +197,7 @@ export async function refreshHistory() {
   }
   model.pinnedContacts = result.pinned || [];
   model.chatPreferences = result.preferences || {};
+  showContactUnread();
   model.blockedContacts = result.blocked || [];
   model.appearances = result.appearances || {};
   model.peerNames = result.names || {};
@@ -210,6 +212,7 @@ function peerAvatar(peer) {
 
 /** Update the filtered conversation list without replacing unchanged rows. */
 export function renderConversations() {
+  showContactUnread();
   if (model.tab !== "contacts") return;
   const query = $("search").value.trim().toLocaleLowerCase();
   scheduleSearch(query);

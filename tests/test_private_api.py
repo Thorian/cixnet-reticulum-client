@@ -17,6 +17,18 @@ from http_api import Application, Handler
 
 
 class PrivateApiTests(unittest.TestCase):
+    def test_unread_refresh_does_not_load_history_or_activate_router(self):
+        app = Application.__new__(Application)
+        app.profiles = Mock()
+        app.profiles.get.return_value = {"id": "owner"}
+        app.protection = Mock()
+        app.messaging = Mock()
+        app.messaging.preferences.all.return_value = {"peer": {"unread": 2}}
+        result = app.post("/api/messaging/history", {"owner": "owner", "unread_only": True})
+        self.assertEqual(result, {"preferences": {"peer": {"unread": 2}}})
+        app.messaging.history.assert_not_called()
+        app.messaging.activate.assert_not_called()
+
     def test_history_reuses_saved_peer_names_between_discovery_refreshes(self):
         app = Application.__new__(Application)
         app.profiles = Mock()

@@ -1,4 +1,5 @@
 import { readView, saveView } from "./resume-state.js";
+import { refreshContactUnread, showContactUnread } from "./contact-unread.js";
 import { clearAttachmentPreviews } from "./attachments-ui.js";
 import { initUpdates, renderUpdate } from "./updates-ui.js";
 import { initDialogs } from "./dialogs.js";
@@ -121,6 +122,7 @@ function clearIdentityState() {
   model.pinnedContacts = [];
   model.blockedContacts = [];
   model.chatPreferences = {};
+  showContactUnread();
   model.appearances = {};
   model.peerNames = {};
   model.draftPeer = null;
@@ -187,6 +189,7 @@ async function poll() {
         (model.tab === "contacts" && !settingsOpen) ||
         (settingsOpen && !$("settings-panel-messages").hidden);
       if (historyVisible) await refreshHistory();
+      else await refreshContactUnread();
       if (model.active?.id !== owner) return;
       if (model.tab !== "groups") await refreshGroupUnread();
       if (model.active?.id !== owner) return;

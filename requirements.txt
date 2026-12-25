@@ -4,3 +4,4 @@ retdns @ git+https://github.com/Thorian/retdns.git@ab53473b486866679464386074eda
 nomadpl @ git+https://github.com/Thorian/nomadpl.git@f197ac4f2da605e42c013edd4ff1d875c06ca718
 cbor2==5.6.5
 pyserial==3.5
+Windows-Toasts==1.4.0; sys_platform == "win32"

@@ -3409,3 +3409,57 @@ body.using-phone .identity-screen {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
+
+/* Christmas 2026: remove this decoration in the next release. */
+.holiday-logo {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.holiday-logo img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.holiday-hat {
+  position: absolute;
+  right: 26%;
+  top: -5%;
+  width: 10%;
+  height: 25%;
+  background: #d7333d;
+  border-radius: 90% 15% 10% 10%;
+  transform: rotate(15deg);
+  pointer-events: none;
+}
+.holiday-hat::before {
+  content: "";
+  position: absolute;
+  right: -12%;
+  top: -8%;
+  width: 35%;
+  aspect-ratio: 1;
+  background: #fff8ed;
+  border-radius: 50%;
+}
+.holiday-hat::after {
+  content: "";
+  position: absolute;
+  left: -8%;
+  bottom: -12%;
+  width: 116%;
+  height: 27%;
+  background: #fff8ed;
+  border-radius: 4px;
+}
+.rail-brand .holiday-letter {
+  position: relative;
+  color: inherit;
+}
+.holiday-letter .holiday-hat {
+  left: -0.12em;
+  top: -0.4em;
+  width: 0.65em;
+  height: 0.55em;
+}

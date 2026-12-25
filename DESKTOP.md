@@ -10,6 +10,11 @@ If you see **LAN unavailable**, another copy of Reticulum may be using the disco
 
 Minimise the window to keep receiving messages. Closing ciXnet stops the receiver.
 
+Incoming messages show a native desktop notification, including while minimized.
+Muted conversations and duplicate deliveries remain silent. Message text stays
+inside the client. On Linux, install `libnotify-bin` for desktop notifications.
+Windows notification settings and Do Not Disturb control whether banners and sounds appear.
+
 ## Where your data lives
 
 - Windows — `%LOCALAPPDATA%/ciXnet`

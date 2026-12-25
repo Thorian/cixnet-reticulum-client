@@ -15,7 +15,7 @@ analysis = Analysis(
     pathex=[str(root)],
     binaries=web_binaries + auth_binaries,
     datas=web_data + auth_data + runtime_data + [(str(root / "ui"), "ui"), (str(root / "LICENSE"), "."), (str(root / "package.json"), ".")],
-    hiddenimports=web_imports + auth_imports + ["server"] + collect_submodules("RNS.Interfaces")
+    hiddenimports=web_imports + auth_imports + ["server"] + collect_submodules("windows_toasts") + collect_submodules("RNS.Interfaces")
         + collect_submodules("LXMF") + collect_submodules("retdns")
         + collect_submodules("nomadpl"),
     excludes=["PyQt5", "PyQt6", "PySide2", "PySide6", "cefpython3", "tkinter"],

@@ -459,6 +459,8 @@ class Application:
         }
         if path in messaging_routes:
             profile = self.profiles.get(body.get("owner"))
+            if path.endswith("/history") and body.get("unread_only") is True:
+                return {"preferences": self.messaging.preferences.all(profile["id"])}
             identity = self.messaging.activate(profile)
             if path.endswith("/activate"):
                 if profile["id"] not in self.messaging.last_announced:
