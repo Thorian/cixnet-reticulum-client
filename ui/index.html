@@ -15,13 +15,10 @@
     <main id="identity-screen" class="identity-screen">
       <div class="identity-card">
         <div class="eyebrow">INDEPENDENT CONNECTIONS</div>
-        <img
-          class="brand"
-          src="logo.svg"
-          width="296"
-          height="82"
-          alt="ciXnet"
-        />
+        <span class="brand holiday-logo">
+          <img src="logo.svg" width="296" height="82" alt="ciXnet" />
+          <span class="holiday-hat" aria-hidden="true"></span>
+        </span>
         <h1>Your identity. Your network.</h1>
         <p class="muted">Each identity has its own saved conversations.</p>
         <div id="profiles"></div>
@@ -39,7 +36,10 @@
     </main>
     <main id="client" class="client hidden">
       <aside class="rail">
-        <span class="rail-brand" aria-label="ciXnet">ci<span>X</span>net</span>
+        <span class="rail-brand" aria-label="ciXnet"
+          >ci<span>X</span>ne<span class="holiday-letter"
+            >t<span class="holiday-hat" aria-hidden="true"></span></span
+        ></span>
         <button
           id="sidebar-toggle"
           aria-label="Toggle sidebar"
@@ -67,7 +67,12 @@
       </aside>
       <section class="workspace">
         <header class="topbar">
-          <img src="logo.svg" width="137" height="38" alt="ciXnet" />
+          <span class="holiday-logo"
+            ><img src="logo.svg" width="137" height="38" alt="ciXnet" /><span
+              class="holiday-hat"
+              aria-hidden="true"
+            ></span
+          ></span>
           <div class="top-right">
             <button
               id="mobile-settings-open"

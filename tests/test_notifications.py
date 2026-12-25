@@ -15,6 +15,20 @@ from messaging import Messaging
 
 
 class NotificationTests(unittest.TestCase):
+    def test_muted_delivery_is_saved_without_notification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            receiver = Messaging(Path(directory))
+            peer = (b"p" * 16).hex()
+            receiver.preferences.update("owner", peer, {"muted_until": -1})
+            receiver.on_message = Mock()
+            event = Mock(signature_validated=True, fields={}, hash=b"m" * 32,
+                         source_hash=b"p" * 16)
+            event.content_as_string.return_value = "Muted message"
+            receiver.receive("owner", event)
+            receiver.on_message.assert_not_called()
+            self.assertEqual(len(receiver.history("owner")), 1)
+            receiver.db.close()
+
     def test_new_delivery_is_committed_before_notification_and_duplicates_are_silent(
         self,
     ):

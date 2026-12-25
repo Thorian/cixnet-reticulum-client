@@ -32,7 +32,7 @@
     mod
   ));
 
-  // ../dialogs.js
+  // ui/dialogs.js
   function dialogSnapshot(dialog2) {
     const form = [...dialog2.querySelectorAll("form")].find(
       (f) => guardedForms.has(f.id)
@@ -127,7 +127,7 @@
   }
   var baselines, guardedForms;
   var init_dialogs = __esm({
-    "ui:dialogs.js"() {
+    "ui/dialogs.js"() {
       baselines = /* @__PURE__ */ new WeakMap();
       guardedForms = /* @__PURE__ */ new Set([
         "settings-form",
@@ -138,7 +138,7 @@
     }
   });
 
-  // ../activity.js
+  // ui/activity.js
   function paint() {
     if (document.hidden) return;
     if (!indicator) {
@@ -187,7 +187,7 @@
   }
   var activities, indicator, clock;
   var init_activity = __esm({
-    "ui:activity.js"() {
+    "ui/activity.js"() {
       activities = /* @__PURE__ */ new Map();
       if (typeof document !== "undefined") {
         document.addEventListener("visibilitychange", syncClock);
@@ -195,7 +195,7 @@
     }
   });
 
-  // ../core.js
+  // ui/core.js
   function escapeHTML(value) {
     const replacements = {
       "&": "&amp;",
@@ -302,7 +302,7 @@
   }
   var model, $, tokenRefresh, pendingActions, actionLabels, toastTimer;
   var init_core = __esm({
-    "ui:core.js"() {
+    "ui/core.js"() {
       init_dialogs();
       init_activity();
       model = {
@@ -351,10 +351,10 @@
     }
   });
 
-  // ../text-drafts.js
+  // ui/text-drafts.js
   var TextDrafts;
   var init_text_drafts = __esm({
-    "ui:text-drafts.js"() {
+    "ui/text-drafts.js"() {
       TextDrafts = class {
         constructor(store = null) {
           this.store = store;
@@ -443,7 +443,7 @@
     }
   });
 
-  // ../saved-drafts.js
+  // ui/saved-drafts.js
   var saved_drafts_exports = {};
   __export(saved_drafts_exports, {
     flushDrafts: () => flushDrafts,
@@ -463,7 +463,7 @@
   }
   var composers;
   var init_saved_drafts = __esm({
-    "ui:saved-drafts.js"() {
+    "ui/saved-drafts.js"() {
       init_core();
       init_text_drafts();
       composers = /* @__PURE__ */ new Set();
@@ -474,9 +474,9 @@
     }
   });
 
-  // ../vendor/qrcode.cjs
+  // ui/vendor/qrcode.cjs
   var require_qrcode = __commonJS({
-    "ui:vendor/qrcode.cjs"(exports, module) {
+    "ui/vendor/qrcode.cjs"(exports, module) {
       var qrcode = (function() {
         var qrcode2 = function(typeNumber, errorCorrectionLevel) {
           var PAD0 = 236;
@@ -2161,9 +2161,9 @@
     }
   });
 
-  // ../vendor/jsqr.cjs
+  // ui/vendor/jsqr.cjs
   var require_jsqr = __commonJS({
-    "ui:vendor/jsqr.cjs"(exports, module) {
+    "ui/vendor/jsqr.cjs"(exports, module) {
       (function webpackUniversalModuleDefinition(root, factory) {
         if (typeof exports === "object" && typeof module === "object")
           module.exports = factory();
@@ -12180,7 +12180,7 @@
     }
   });
 
-  // ../resume-state.js
+  // ui/resume-state.js
   var key = "cixnet-mobile-view";
   var tabs = /* @__PURE__ */ new Set(["contacts", "browse", "announces", "groups"]);
   function isAddress(value) {
@@ -12215,10 +12215,41 @@
     }
   }
 
-  // ../attachments-ui.js
+  // ui/contact-unread.js
+  init_core();
+  function showContactUnread() {
+    const total = Object.values(model.chatPreferences || {}).reduce(
+      (sum, preference) => sum + (preference.unread || 0),
+      0
+    );
+    for (const button of document.querySelectorAll('[data-tab="contacts"]')) {
+      let badge = button.querySelector(".contact-tab-unread");
+      if (!total) {
+        badge?.remove();
+        continue;
+      }
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "chat-unread contact-tab-unread";
+        button.append(badge);
+      }
+      badge.textContent = total > 99 ? "99+" : String(total);
+      badge.setAttribute("aria-label", `${total} unread messages`);
+    }
+  }
+  async function refreshContactUnread() {
+    const owner = model.active?.id;
+    if (!owner) return;
+    const result = await api("messaging/history", { owner, unread_only: true });
+    if (model.active?.id !== owner) return;
+    model.chatPreferences = result.preferences || {};
+    showContactUnread();
+  }
+
+  // ui/attachments-ui.js
   init_core();
 
-  // ../downloads.js
+  // ui/downloads.js
   init_core();
   var nativePort;
   var activeDialog;
@@ -12362,7 +12393,7 @@
     });
   }
 
-  // ../codec2-format.js
+  // ui/codec2-format.js
   var codec2Modes = Object.freeze({
     1: { name: "450PWB", bytes: 3, samples: 640, rate: 16e3 },
     2: { name: "450", bytes: 3, samples: 320, rate: 8e3 },
@@ -12405,7 +12436,7 @@
     return new Blob([bytes], { type: "audio/wav" });
   }
 
-  // ../codec2-audio.js
+  // ui/codec2-audio.js
   async function decodeCodec2(blob, mode, signal) {
     const format = codec2Format(mode, blob.size);
     const buffer = await blob.arrayBuffer();
@@ -12433,7 +12464,7 @@
     });
   }
 
-  // ../attachments-ui.js
+  // ui/attachments-ui.js
   var MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
   function fittedDimensions(width, height, maxEdge) {
     const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -12627,7 +12658,7 @@
     row.append(player);
   }
 
-  // ../updates-ui.js
+  // ui/updates-ui.js
   init_core();
   var dialog;
   var shownVersion = "";
@@ -12701,13 +12732,13 @@
     }
   }
 
-  // ../app.js
+  // ui/app.js
   init_dialogs();
 
-  // ../groups-ui.js
+  // ui/groups-ui.js
   init_saved_drafts();
 
-  // ../message-dates.js
+  // ui/message-dates.js
   function dayKey(timestamp) {
     const date = new Date(timestamp * 1e3);
     return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
@@ -12735,7 +12766,7 @@
     return row;
   }
 
-  // ../group-message.js
+  // ui/group-message.js
   init_core();
   function renderGroupHistory(log, room, history2) {
     if (log.dataset.room === room && log.dataset.history === history2) return;
@@ -12776,10 +12807,10 @@
     }).reverse();
   }
 
-  // ../groups-ui.js
+  // ui/groups-ui.js
   init_core();
 
-  // ../group-directory.js
+  // ui/group-directory.js
   function publicRooms(entries = []) {
     const rooms = /* @__PURE__ */ new Map();
     for (const entry of entries) {
@@ -12818,7 +12849,7 @@
     );
   }
 
-  // ../groups-ui.js
+  // ui/groups-ui.js
   var roomDrafts = savedDrafts();
   var directoryVisible = false;
   var selectedHub = null;
@@ -13253,10 +13284,10 @@
     document.querySelector(".app-body").classList.add("mobile-content");
   }
 
-  // ../app.js
+  // ui/app.js
   init_core();
 
-  // ../user-activity.js
+  // ui/user-activity.js
   function initUserActivity(document2, report, now = () => Date.now()) {
     let lastSent = -Infinity;
     const touch = (force = false) => {
@@ -13272,7 +13303,7 @@
     touch(true);
   }
 
-  // ../icons.js
+  // ui/icons.js
   init_core();
   var iconCatalog = {};
   var avatarPalette = {
@@ -13369,9 +13400,9 @@
     return `<span class="mdi-glyph" aria-hidden="true">${escapeHTML(iconCatalog[name] || iconCatalog.web || "\u2022")}</span>`;
   }
 
-  // ../pairing-ui.js
-  var import_qrcode = __toESM(require_qrcode());
-  var import_jsqr = __toESM(require_jsqr());
+  // ui/pairing-ui.js
+  var import_qrcode = __toESM(require_qrcode(), 1);
+  var import_jsqr = __toESM(require_jsqr(), 1);
   init_core();
   var timer;
   var stream;
@@ -13599,7 +13630,7 @@
     }
   }
 
-  // ../about-ui.js
+  // ui/about-ui.js
   init_core();
   function initAbout() {
     const content = $("about-content");
@@ -13652,7 +13683,7 @@
     };
   }
 
-  // ../protection-ui.js
+  // ui/protection-ui.js
   init_core();
   var busy2 = false;
   async function verify(profile, action) {
@@ -13725,7 +13756,7 @@
     }
   }
 
-  // ../identity-ui.js
+  // ui/identity-ui.js
   init_core();
   var onSelectIdentity;
   var editingIdentity;
@@ -13982,7 +14013,7 @@
     }
   }
 
-  // ../micron-anchors.js
+  // ui/micron-anchors.js
   function jumpMicronAnchor(root, anchor, origin = null) {
     try {
       anchor = decodeURIComponent(anchor);
@@ -14005,7 +14036,7 @@
     }
   }
 
-  // ../micron-partials.js
+  // ui/micron-partials.js
   var assetQueue = Promise.resolve();
   function queueNativeAsset(operation) {
     const result = assetQueue.catch(() => {
@@ -14133,7 +14164,7 @@
     }
   }
 
-  // ../announce-freshness.js
+  // ui/announce-freshness.js
   function freshness(received, now = Date.now() / 1e3) {
     const age = Math.max(0, now - Number(received));
     if (!Number.isFinite(age)) return 4;
@@ -14147,7 +14178,7 @@
       element.title = `Last heard ${new Date(received * 1e3).toLocaleString()} \xB7 ${element.title}`;
   }
 
-  // ../lxmf-links.js
+  // ui/lxmf-links.js
   function lxmfAddress(value) {
     if (typeof value !== "string" || value.length > 2048) return null;
     const link = value.trim();
@@ -14155,7 +14186,7 @@
     return match ? match[1].toLowerCase() : null;
   }
 
-  // ../nomadnet-links.js
+  // ui/nomadnet-links.js
   function nomadnetLink(value) {
     if (typeof value !== "string" || !/^nomadnet:\/\//i.test(value)) return null;
     if (value.length > 2048) throw new Error("NomadNet link is too long");
@@ -14181,7 +14212,7 @@
     };
   }
 
-  // ../browse-filters.js
+  // ui/browse-filters.js
   var browseKinds = [
     { kind: "lxmf", label: "Stations", icon: "account" },
     { kind: "node", label: "NomadNet", icon: "text-box-outline" },
@@ -14231,10 +14262,10 @@
     return nodes;
   }
 
-  // ../browser-ui.js
+  // ui/browser-ui.js
   init_activity();
 
-  // ../micron-images.js
+  // ui/micron-images.js
   init_core();
   function imageMime(bytes) {
     const starts = (values) => values.every((value, index) => bytes[index] === value);
@@ -14345,10 +14376,10 @@
     enqueue(!page.images.has(target));
   }
 
-  // ../browser-ui.js
+  // ui/browser-ui.js
   init_core();
 
-  // ../micron.js
+  // ui/micron.js
   function micronColor(value) {
     if (/^g[0-9]{2}$/.test(value || "")) {
       const shade = Math.round(Number(value.slice(1)) * 255 / 100);
@@ -14913,7 +14944,7 @@
     return data;
   }
 
-  // ../browser-ui.js
+  // ui/browser-ui.js
   var sessions = /* @__PURE__ */ new Map();
   var generation = 0;
   var timer2 = null;
@@ -15835,7 +15866,7 @@
     };
   }
 
-  // ../chat-settings.js
+  // ui/chat-settings.js
   init_core();
   var chatColors = [
     ["sage", "Sage", "#88ad91"],
@@ -16035,7 +16066,7 @@
     }
   }
 
-  // ../chat-scroll.js
+  // ui/chat-scroll.js
   init_core();
   function setupChatScroll(box, refreshed, loadUnread) {
     const button = $("chat-jump");
@@ -16091,10 +16122,10 @@
     });
   }
 
-  // ../messaging-ui.js
+  // ui/messaging-ui.js
   init_saved_drafts();
 
-  // ../chat-search.js
+  // ui/chat-search.js
   init_core();
   function chatSearch(owner, peer, load) {
     const bar = $("chat-search"), field = $("chat-search-text"), count = $("chat-search-count");
@@ -16214,7 +16245,7 @@
     }
   }
 
-  // ../conversation-actions.js
+  // ui/conversation-actions.js
   init_core();
   function sortPinned(messages, pins = []) {
     const pinned = new Set(pins);
@@ -16459,10 +16490,10 @@
     form.requestSubmit();
   }
 
-  // ../messaging-ui.js
+  // ui/messaging-ui.js
   init_activity();
 
-  // ../conversation-search.js
+  // ui/conversation-search.js
   function conversationMatches(messages, query, nameOf, draftPeer = null, savedMatches = []) {
     const term = query.trim().toLocaleLowerCase();
     const latest2 = /* @__PURE__ */ new Map();
@@ -16488,7 +16519,7 @@
     return [...matches.values()].sort((a, b) => b.timestamp - a.timestamp);
   }
 
-  // ../delivery-status.js
+  // ui/delivery-status.js
   function deliveryStatus(status) {
     return {
       queued: {
@@ -16517,10 +16548,10 @@
     }[status] || { mark: "", tone: "pending", label: status || "" };
   }
 
-  // ../messaging-ui.js
+  // ui/messaging-ui.js
   init_core();
 
-  // ../opus-audio.js
+  // ui/opus-audio.js
   function oggCRC(bytes) {
     let crc = 0;
     for (const byte of bytes) {
@@ -16658,7 +16689,7 @@
     }
   }
 
-  // ../audio-ui.js
+  // ui/audio-ui.js
   var activeDialog2;
   function stopVoiceCapture() {
     activeDialog2?.close();
@@ -16832,7 +16863,7 @@
     return recorder;
   }
 
-  // ../camera-ui.js
+  // ui/camera-ui.js
   function stopCamera(stream2) {
     stream2?.getTracks().forEach((track) => track.stop());
   }
@@ -16971,7 +17002,7 @@
     );
   }
 
-  // ../messaging-ui.js
+  // ui/messaging-ui.js
   var onBack;
   var listSignature = "";
   var textDrafts = savedDrafts();
@@ -17078,6 +17109,7 @@
     }
     model.pinnedContacts = result.pinned || [];
     model.chatPreferences = result.preferences || {};
+    showContactUnread();
     model.blockedContacts = result.blocked || [];
     model.appearances = result.appearances || {};
     model.peerNames = result.names || {};
@@ -17088,6 +17120,7 @@
     );
   }
   function renderConversations() {
+    showContactUnread();
     if (model.tab !== "contacts") return;
     const query = $("search").value.trim().toLocaleLowerCase();
     scheduleSearch(query);
@@ -17771,7 +17804,7 @@
     clearAttachmentPreviews();
   }
 
-  // ../discovery-updates.js
+  // ui/discovery-updates.js
   function applyDiscovery(previous, change) {
     if (!change.reset && !change.updated.length && !change.removed.length)
       return previous;
@@ -17783,7 +17816,7 @@
     return [...entries.values()].sort((a, b) => b.received - a.received);
   }
 
-  // ../automatic-location.js
+  // ui/automatic-location.js
   function automaticLocation({
     locate,
     send,
@@ -17821,7 +17854,7 @@
     return sync;
   }
 
-  // ../station-location.js
+  // ui/station-location.js
   function stationLocation(geolocation) {
     let watch;
     let settled = false;
@@ -17877,7 +17910,7 @@
     };
   }
 
-  // ../automatic-lora.js
+  // ui/automatic-lora.js
   function automaticLoRaText(state) {
     if (!state?.enabled) return state?.error || "Automatic LoRa is off";
     if (state.error) return state.error;
@@ -17898,10 +17931,10 @@
     if (stop) stop.hidden = !state?.enabled;
   }
 
-  // ../network-ui.js
+  // ui/network-ui.js
   init_core();
 
-  // ../announce-time.js
+  // ui/announce-time.js
   function announceTime(received, now = Date.now() / 1e3) {
     const seconds = Math.max(0, Math.floor(now - received));
     return seconds < 300 ? `${seconds}s ago` : new Date(received * 1e3).toLocaleTimeString([], {
@@ -17910,7 +17943,7 @@
     });
   }
 
-  // ../connection-status.js
+  // ui/connection-status.js
   function connectionCounts(network) {
     const lan = network.interfaces.filter((item) => item.type === "AutoInterface").reduce((sum, item) => sum + item.peers, 0);
     const tcp = network.interfaces.filter(
@@ -17943,7 +17976,7 @@
     };
   }
 
-  // ../network-ui.js
+  // ui/network-ui.js
   var syncRadioLocation = automaticLocation({
     locate: () => stationLocation(navigator.geolocation),
     send: (position) => api("radio/automatic/location", position),
@@ -18192,7 +18225,7 @@
     });
   }
 
-  // ../rnode-ui.js
+  // ui/rnode-ui.js
   init_core();
   function initRNode({ onSave }) {
     const dialog2 = document.createElement("dialog");
@@ -18385,10 +18418,10 @@
     connectionControls();
   }
 
-  // ../stations-ui.js
+  // ui/stations-ui.js
   init_core();
 
-  // ../station-transfer.js
+  // ui/station-transfer.js
   function stationTransfer(api2, {
     owner,
     url,
@@ -18444,7 +18477,7 @@
     return { done, cancel };
   }
 
-  // ../stations-ui.js
+  // ui/stations-ui.js
   function initStations({ onProfile } = {}) {
     const dialog2 = document.createElement("dialog");
     dialog2.id = "stations-dialog";
@@ -18664,7 +18697,7 @@
     };
   }
 
-  // ../settings.js
+  // ui/settings.js
   init_core();
   var interfaceDrafts = [];
   var editingIndex = null;
@@ -19016,7 +19049,7 @@
     };
   }
 
-  // ../shell.js
+  // ui/shell.js
   init_core();
   function renderWelcome(onCompose) {
     clearAttachmentPreviews();
@@ -19040,7 +19073,7 @@
     <p class="muted">Choose an announce to see who sent it and which services they offer.</p></div>`;
   }
 
-  // ../app.js
+  // ui/app.js
   var lastPollError = "";
   var pollTimer;
   var pollRunning = false;
@@ -19098,6 +19131,7 @@
     model.pinnedContacts = [];
     model.blockedContacts = [];
     model.chatPreferences = {};
+    showContactUnread();
     model.appearances = {};
     model.peerNames = {};
     model.draftPeer = null;
@@ -19153,6 +19187,7 @@
         const settingsOpen = $("settings-dialog").open;
         const historyVisible = model.tab === "contacts" && !settingsOpen || settingsOpen && !$("settings-panel-messages").hidden;
         if (historyVisible) await refreshHistory();
+        else await refreshContactUnread();
         if (model.active?.id !== owner) return;
         if (model.tab !== "groups") await refreshGroupUnread();
         if (model.active?.id !== owner) return;

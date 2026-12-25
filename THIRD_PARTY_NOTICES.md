@@ -20,6 +20,8 @@ Sideband's public source was consulted to identify the existing LXMF appearance 
 
 ## Additional notices and tools
 
+Windows desktop notifications use Windows-Toasts 1.4.0 (Apache-2.0) and its PyWinRT dependencies. Their licence files are included with desktop builds.
+
 The About page links official projects and includes offline notices under ui/licenses for Python, cryptography, CFFI, pycparser, Reticulum, LXMF, MDI, and ciXnet. SQLite/OpenSSL references are provided. Native packaging requires checking the complete bundled dependency set again.
 
 Prettier 3.6.2, esbuild 0.25.12, and Ruff 0.17.4 are MIT-licensed development tools. The unminified generated browser bundle and source map are included alongside original module sources.

@@ -2,11 +2,11 @@
 
 Use ciXnet to send messages, photos, files and voice notes over Reticulum. You can connect over Wi-Fi, the internet or a LoRa radio. The app is free for Windows and Android.
 
-## Download 0.2.12 (field test)
+## Download 0.2.13
 
-- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.12/ciXnet-debug.apk)**
-- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.12/ciXnet-windows.zip)**
-- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.12)
+- **[Download for Android — APK](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.13/ciXnet-debug.apk)**
+- **[Download for Windows — ZIP](https://github.com/Thorian/cixnet-reticulum-client/releases/download/v0.2.13/ciXnet-windows.zip)**
+- [Release notes and checksums](https://github.com/Thorian/cixnet-reticulum-client/releases/tag/v0.2.13)
 
 **Android 8 or later** — Open the APK and allow installation from your browser if prompted. To update, install it over your existing copy.
 

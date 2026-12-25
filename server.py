@@ -211,12 +211,31 @@ def main(
         application.updates.android_installer = on_install_update
         application.updates.platform = "android"
     server.application = application
+    desktop_notifications = None
+    if on_message is None and sys.platform in ("win32", "linux"):
+        import webbrowser
+
+        from desktop_notifications import DesktopNotifications
+
+        def open_message(owner, peer):
+            if args.desktop_parent:
+                request = profiles.directory / "notification-open.json"
+                temporary = request.with_suffix(".tmp")
+                temporary.write_text(json.dumps({"owner": owner, "peer": peer}))
+                temporary.replace(request)
+            else:
+                webbrowser.open(f"http://127.0.0.1:{port}/#message={owner}:{peer}", new=0)
+
+        desktop_notifications = DesktopNotifications(open_message)
+        messaging.on_message = desktop_notifications.received
     try:
         application.updates.start()
         application.groups.start()
         _signal_ready(server, args, on_ready, stop_event)
         server.serve_forever()
     finally:
+        if desktop_notifications is not None:
+            desktop_notifications.close()
         application.auto_lora.close()
         application.updates.close()
         application.groups.close()

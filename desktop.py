@@ -242,8 +242,23 @@ def run_window(directory, url, receiver):
 
     def watch_update():
         request = directory / "updates" / "install-request.json"
+        notification = directory / "notification-open.json"
+        # Do not open a stale conversation left by a previous desktop session.
+        notification.unlink(missing_ok=True)
         handled = None
         while not finished.wait(1):
+            try:
+                target = json.loads(notification.read_text("utf-8"))
+                notification.unlink()
+                import re
+
+                owner, peer = target["owner"], target["peer"]
+                if re.fullmatch(r"[0-9a-f]{32}", owner) and re.fullmatch(r"[0-9a-f]{32}", peer):
+                    window.restore()
+                    window.show()
+                    window.evaluate_js("location.hash = " + json.dumps(f"message={owner}:{peer}"))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
             try:
                 modified = request.stat().st_mtime_ns
                 if (

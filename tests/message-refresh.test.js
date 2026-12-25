@@ -176,6 +176,7 @@ test("Unrelated announces and delivery progress leave conversation rows in place
   globalThis.document = {
     getElementById: (id) => (id === "list-content" ? list : search),
     createElement: (tag) => new Element(tag),
+    querySelectorAll: () => [],
   };
   Object.assign(model, {
     active: { id: "owner" },
@@ -212,8 +213,11 @@ test("Unrelated announces and delivery progress leave conversation rows in place
 test("a slower history refresh cannot roll back newer messages", async (t) => {
   const previous = { ...model };
   const original = globalThis.fetch;
+  const savedDocument = globalThis.document;
+  globalThis.document = { querySelectorAll: () => [] };
   t.after(() => {
     globalThis.fetch = original;
+    globalThis.document = savedDocument;
     Object.assign(model, previous);
   });
   const requests = [];

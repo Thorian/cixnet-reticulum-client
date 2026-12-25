@@ -26,6 +26,7 @@ test("hidden UI makes no requests and unrelated tabs do not reload history", asy
     api: async () => ({ locked: false }),
     refreshNetwork: async () => calls.push("network"),
     refreshHistory: async () => calls.push("history"),
+    refreshContactUnread: async () => calls.push("contacts-unread"),
     refreshGroupUnread: async () => calls.push("unread"),
     renderUpdate: noop,
     renderConversations: noop,
@@ -45,6 +46,7 @@ test("hidden UI makes no requests and unrelated tabs do not reload history", asy
   await context.poll();
   assert.ok(calls.includes("network"));
   assert.ok(!calls.includes("history"));
+  assert.ok(calls.includes("contacts-unread"));
   model.tab = "contacts";
   calls.length = 0;
   await context.poll();
@@ -62,7 +64,9 @@ test("hidden UI makes no requests and unrelated tabs do not reload history", asy
   await context.poll();
   assert.deepEqual(calls, []);
   context.pollRunning = false;
-  context.refreshNetwork = async () => { document.hidden = true; };
+  context.refreshNetwork = async () => {
+    document.hidden = true;
+  };
   await context.poll();
   assert.ok(!calls.includes("schedule"));
 });
